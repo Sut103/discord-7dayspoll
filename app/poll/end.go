@@ -21,10 +21,6 @@ func userID(interaction *discordgo.Interaction) string {
 	if interaction.Member != nil && interaction.Member.User != nil {
 		return interaction.Member.User.ID
 	}
-	// Member is nil in DMs, where polls can also be created.
-	if interaction.User != nil {
-		return interaction.User.ID
-	}
 	return ""
 }
 
@@ -57,7 +53,7 @@ func isFinalized(poll *discordgo.Poll) bool {
 
 var (
 	messageIDPattern   = regexp.MustCompile(`^\d{17,20}$`)
-	messageLinkPattern = regexp.MustCompile(`^https?://(?:canary\.|ptb\.)?(?:discord|discordapp)\.com/channels/(?:\d+|@me)/(\d+)/(\d+)$`)
+	messageLinkPattern = regexp.MustCompile(`^https?://(?:canary\.|ptb\.)?(?:discord|discordapp)\.com/channels/\d+/(\d+)/(\d+)$`)
 
 	errInvalidMessageReference = errors.New("invalid poll message reference")
 )

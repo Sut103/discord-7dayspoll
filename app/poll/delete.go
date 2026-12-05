@@ -34,10 +34,6 @@ func deletePollWithEvent(session pollSession, guildID string, pollMessage *disco
 		return deletionResult{}
 	}
 	result := deletionResult{pollDeleted: true}
-	// Guild scheduled events and their link messages only exist for polls created in a guild.
-	if guildID == "" {
-		return result
-	}
 
 	eventIDs, err := deleteLinkedEvents(session, guildID, pollMessage, botUserID)
 	if err != nil {

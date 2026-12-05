@@ -23,10 +23,6 @@ var (
 )
 
 func findScheduledEvent(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string, i18n I18n) (*discordgo.GuildScheduledEvent, string) {
-	// Guild scheduled events only exist for polls created in a guild.
-	if guildID == "" {
-		return nil, i18n.PollEditEventNotFound
-	}
 	events, err := linkedEvents(session, guildID, pollMessage, botUserID)
 	if err != nil {
 		log.Println("Failed to fetch the poll's scheduled events:", err)
