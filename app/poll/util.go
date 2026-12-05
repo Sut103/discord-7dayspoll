@@ -43,6 +43,9 @@ type I18n struct {
 	PollEditStartTimeLabel    string
 	PollEditEndTimeLabel      string
 	PollGuildOnly             string
+	PollEventPreparing        string
+	PollCreateFailed          string
+	PollEventCreateFailed     string
 }
 
 var i18nByLocale = map[discordgo.Locale]I18n{

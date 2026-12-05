@@ -1,6 +1,10 @@
 package poll
 
-import "github.com/bwmarrin/discordgo"
+import (
+	"errors"
+
+	"github.com/bwmarrin/discordgo"
+)
 
 type scheduledEventEdit struct {
 	guildID string
@@ -30,6 +34,13 @@ type fakePollSession struct {
 	interactionResponseEditResult *discordgo.Message
 	interactionResponseEditErr    error
 	interactionResponseEditData   *discordgo.WebhookEdit
+
+	requestWithBucketIDResult   []byte
+	requestWithBucketIDErr      error
+	requestWithBucketIDMethod   string
+	requestWithBucketIDURL      string
+	requestWithBucketIDData     interface{}
+	requestWithBucketIDBucketID string
 
 	channelMessageResult    *discordgo.Message
 	channelMessageErr       error
@@ -84,6 +95,9 @@ func (f *fakePollSession) InteractionResponse(interaction *discordgo.Interaction
 	if f.interactionResponseErr != nil {
 		return nil, f.interactionResponseErr
 	}
+	if f.interactionResponseResult == nil {
+		return nil, errors.New("fakePollSession: no interaction response configured")
+	}
 	return f.interactionResponseResult, nil
 }
 
@@ -113,6 +127,18 @@ func (f *fakePollSession) InteractionResponseEdit(interaction *discordgo.Interac
 		return nil, f.interactionResponseEditErr
 	}
 	return f.interactionResponseEditResult, nil
+}
+
+func (f *fakePollSession) RequestWithBucketID(method, urlStr string, data interface{}, bucketID string, options ...discordgo.RequestOption) ([]byte, error) {
+	f.calls = append(f.calls, "RequestWithBucketID")
+	f.requestWithBucketIDMethod = method
+	f.requestWithBucketIDURL = urlStr
+	f.requestWithBucketIDData = data
+	f.requestWithBucketIDBucketID = bucketID
+	if f.requestWithBucketIDErr != nil {
+		return nil, f.requestWithBucketIDErr
+	}
+	return f.requestWithBucketIDResult, nil
 }
 
 func (f *fakePollSession) ChannelMessage(channelID, messageID string, options ...discordgo.RequestOption) (*discordgo.Message, error) {

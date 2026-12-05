@@ -19,7 +19,7 @@ func guildPollInteraction(opts ...*discordgo.ApplicationCommandInteractionDataOp
 
 func newGuildPollSession() *fakePollSession {
 	return &fakePollSession{
-		interactionResponseResult:       &discordgo.Message{ID: "msg-1"},
+		requestWithBucketIDResult:       []byte(`{"id":"msg-1"}`),
 		guildScheduledEventCreateResult: &discordgo.GuildScheduledEvent{ID: "event-1"},
 	}
 }
@@ -189,7 +189,7 @@ func TestNativePoll_AppliesEventTimes(t *testing.T) {
 				t.Fatalf("nativePoll returned unexpected error: %v", err)
 			}
 
-			wantCalls := []string{"InteractionRespond", "InteractionResponse", "GuildScheduledEventCreate", "FollowupMessageCreate"}
+			wantCalls := []string{"InteractionRespond", "RequestWithBucketID", "GuildScheduledEventCreate", "InteractionResponseEdit"}
 			if !reflect.DeepEqual(fake.calls, wantCalls) {
 				t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
 			}
@@ -215,7 +215,7 @@ func TestNativePoll_DoesNotShowTimesInPoll(t *testing.T) {
 		t.Fatalf("nativePoll returned unexpected error: %v", err)
 	}
 
-	poll := fake.interactionRespondArg.Data.Poll
+	poll := postedPoll(t, fake)
 	texts := []string{poll.Question.Text}
 	for _, answer := range poll.Answers {
 		texts = append(texts, answer.Media.Text)
@@ -248,7 +248,7 @@ func TestNativePoll_ClampUsesSpecifiedStartTime(t *testing.T) {
 			if err := nativePoll(fake, interaction, pollNow(t)); err != nil {
 				t.Fatalf("nativePoll returned unexpected error: %v", err)
 			}
-			if got := fake.interactionRespondArg.Data.Poll.Duration; got != tt.wantDuration {
+			if got := postedPoll(t, fake).Duration; got != tt.wantDuration {
 				t.Errorf("Duration = %d, want %d", got, tt.wantDuration)
 			}
 		})
