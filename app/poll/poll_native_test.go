@@ -11,25 +11,39 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-func TestNativePoll_DM_HappyPath(t *testing.T) {
-	fake := &fakePollSession{}
-	interaction := newInteraction(discordgo.EnglishUS)
-	interaction.GuildID = ""
+func TestNativePoll_OutsideGuild_IsRejected(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		locale discordgo.Locale
+		opts   []*discordgo.ApplicationCommandInteractionDataOption
+	}{
+		{"english", discordgo.EnglishUS, nil},
+		{"japanese", discordgo.Japanese, nil},
+		{"invalid options are not validated first", discordgo.EnglishUS, []*discordgo.ApplicationCommandInteractionDataOption{stringOption("start-date", "not-a-date")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newGuildPollSession()
+			interaction := newInteraction(tt.locale, tt.opts...)
+			interaction.GuildID = ""
 
-	err := NativePoll(fake, interaction)
-	if err != nil {
-		t.Fatalf("NativePoll returned unexpected error: %v", err)
-	}
+			if err := NativePoll(fake, interaction); err != nil {
+				t.Fatalf("NativePoll returned unexpected error: %v", err)
+			}
 
-	wantCalls := []string{"InteractionRespond"}
-	if !reflect.DeepEqual(fake.calls, wantCalls) {
-		t.Fatalf("calls = %v, want %v (guild-only calls must not happen in a DM)", fake.calls, wantCalls)
-	}
-
-	gotDuration := fake.interactionRespondArg.Data.Poll.Duration
-	wantDuration := defaultDurationDays * 24
-	if gotDuration != wantDuration {
-		t.Errorf("Duration = %d, want %d (unclamped default)", gotDuration, wantDuration)
+			if wantCalls := []string{"InteractionRespond"}; !reflect.DeepEqual(fake.calls, wantCalls) {
+				t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+			}
+			data := fake.interactionRespondArg.Data
+			if data.Poll != nil {
+				t.Error("a poll was posted")
+			}
+			if data.Flags != discordgo.MessageFlagsEphemeral {
+				t.Errorf("Flags = %v, want ephemeral", data.Flags)
+			}
+			if want := GetI18n(tt.locale).PollGuildOnly; want == "" || data.Content != want {
+				t.Errorf("Content = %q, want %q", data.Content, want)
+			}
+		})
 	}
 }
 

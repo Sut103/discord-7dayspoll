@@ -81,6 +81,7 @@ func TestGetI18n(t *testing.T) {
 		PollEditDateLabel:         "Date (MM/DD)",
 		PollEditStartTimeLabel:    "Start time (HH:MM)",
 		PollEditEndTimeLabel:      "End time (HH:MM)",
+		PollGuildOnly:             "This command can only be used in a server.",
 	}
 	japanese := I18n{
 		Weekdays:                  []string{"日", "月", "火", "水", "木", "金", "土"},
@@ -118,6 +119,7 @@ func TestGetI18n(t *testing.T) {
 		PollEditDateLabel:         "開催日（MM/DD）",
 		PollEditStartTimeLabel:    "開始時刻（HH:MM）",
 		PollEditEndTimeLabel:      "終了時刻（HH:MM）",
+		PollGuildOnly:             "このコマンドはサーバー内でのみ使用できます。",
 	}
 
 	tests := []struct {

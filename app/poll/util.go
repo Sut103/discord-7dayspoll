@@ -42,6 +42,7 @@ type I18n struct {
 	PollEditDateLabel         string
 	PollEditStartTimeLabel    string
 	PollEditEndTimeLabel      string
+	PollGuildOnly             string
 }
 
 var i18nByLocale = map[discordgo.Locale]I18n{
@@ -81,6 +82,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEditDateLabel:         "Date (MM/DD)",
 		PollEditStartTimeLabel:    "Start time (HH:MM)",
 		PollEditEndTimeLabel:      "End time (HH:MM)",
+		PollGuildOnly:             "This command can only be used in a server.",
 	},
 	discordgo.Japanese: {
 		Weekdays:                  []string{"日", "月", "火", "水", "木", "金", "土"},
@@ -118,6 +120,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEditDateLabel:         "開催日（MM/DD）",
 		PollEditStartTimeLabel:    "開始時刻（HH:MM）",
 		PollEditEndTimeLabel:      "終了時刻（HH:MM）",
+		PollGuildOnly:             "このコマンドはサーバー内でのみ使用できます。",
 	},
 }
 

@@ -357,7 +357,7 @@ func TestDeleteAutocomplete_FiltersByQuery(t *testing.T) {
 	}
 }
 
-func TestDeleteAutocomplete_DirectMessageExecutor(t *testing.T) {
+func TestDeleteAutocomplete_UserOnlyExecutorGetsNoChoices(t *testing.T) {
 	fake := &fakePollSession{channelMessagesResult: []*discordgo.Message{
 		creatorPollMessage(testPollMessageID, "予定調整", testCreatorID),
 	}}
@@ -370,8 +370,8 @@ func TestDeleteAutocomplete_DirectMessageExecutor(t *testing.T) {
 		t.Fatalf("deleteAutocomplete returned unexpected error: %v", err)
 	}
 
-	if got := autocompleteChoices(t, fake); len(got) != 1 {
-		t.Errorf("choices = %v, want the executor's poll", choiceNames(got))
+	if got := autocompleteChoices(t, fake); len(got) != 0 {
+		t.Errorf("choices = %v, want none without Member", choiceNames(got))
 	}
 }
 
@@ -553,6 +553,24 @@ func TestEditAutocomplete_WithoutMessageOption(t *testing.T) {
 
 	if got := autocompleteChoices(t, fake); len(got) != 0 {
 		t.Errorf("choices = %v, want none", choiceNames(got))
+	}
+}
+
+func TestEditAutocomplete_UserOnlyExecutorGetsNoChoices(t *testing.T) {
+	fake := &fakePollSession{channelMessagesResult: []*discordgo.Message{
+		creatorPollMessage(testPollMessageID, "予定調整", testCreatorID),
+	}}
+	interaction := newEditAutocompleteInteraction(focusedOption("message", ""))
+	interaction.Member = nil
+	interaction.User = &discordgo.User{ID: testCreatorID}
+	cache := newCandidateCache(time.Minute)
+
+	if err := cache.editAutocomplete(fake, interaction, testBotUserID); err != nil {
+		t.Fatalf("editAutocomplete returned unexpected error: %v", err)
+	}
+
+	if got := autocompleteChoices(t, fake); len(got) != 0 {
+		t.Errorf("choices = %v, want none without Member", choiceNames(got))
 	}
 }
 

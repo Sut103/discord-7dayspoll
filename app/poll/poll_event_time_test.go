@@ -299,31 +299,3 @@ func TestNativePoll_RejectsInvalidEventTimes(t *testing.T) {
 		}
 	}
 }
-
-func TestNativePoll_DM_IgnoresEventTimes(t *testing.T) {
-	for _, tt := range []struct{ name, start, end string }{
-		{"invalid format", "24:00", "７pm"},
-		{"invalid range", "22:00", "02:00"},
-		{"valid", "19:00", "21:00"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			fake := &fakePollSession{}
-			interaction := newInteraction(discordgo.Japanese, finalDayOptions(timeOptions(tt.start, tt.end)...)...)
-
-			if err := nativePoll(fake, interaction, pollNow(t)); err != nil {
-				t.Fatalf("nativePoll returned unexpected error: %v", err)
-			}
-
-			if wantCalls := []string{"InteractionRespond"}; !reflect.DeepEqual(fake.calls, wantCalls) {
-				t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
-			}
-			data := fake.interactionRespondArg.Data
-			if data.Poll == nil || data.Flags == discordgo.MessageFlagsEphemeral {
-				t.Errorf("response = %+v, want a public poll", data)
-			}
-			if got, want := data.Poll.Duration, defaultDurationDays*24; got != want {
-				t.Errorf("Duration = %d, want %d (unclamped)", got, want)
-			}
-		})
-	}
-}

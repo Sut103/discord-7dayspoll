@@ -52,6 +52,29 @@ func TestRegister_RegistersExactlyPollEndDeleteAndEditCommands(t *testing.T) {
 	}
 }
 
+func TestRegister_RestrictsEveryCommandToGuildContext(t *testing.T) {
+	fake := &fakeCommandSession{}
+
+	if err := Register(fake, testAppID); err != nil {
+		t.Fatalf("Register() returned unexpected error: %v", err)
+	}
+
+	commands := fake.bulkOverwriteCalls[0].commands
+	if len(commands) == 0 {
+		t.Fatal("no commands registered")
+	}
+	wantContexts := []discordgo.InteractionContextType{discordgo.InteractionContextGuild}
+	for _, cmd := range commands {
+		if cmd.Contexts == nil {
+			t.Errorf("command %q: Contexts is nil, want %v", cmd.Name, wantContexts)
+			continue
+		}
+		if !slices.Equal(*cmd.Contexts, wantContexts) {
+			t.Errorf("command %q: Contexts = %v, want %v", cmd.Name, *cmd.Contexts, wantContexts)
+		}
+	}
+}
+
 func TestRegister_BulkOverwriteFails_ReturnsError(t *testing.T) {
 	wantErr := errors.New("bulk overwrite failed")
 	fake := &fakeCommandSession{

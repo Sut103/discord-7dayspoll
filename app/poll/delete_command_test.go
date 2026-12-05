@@ -24,6 +24,13 @@ func newDeletablePollMessage() *discordgo.Message {
 	return message
 }
 
+func userOnlyInteraction(id string) *discordgo.Interaction {
+	interaction := newCreatorInteraction()
+	interaction.Member = nil
+	interaction.User = &discordgo.User{ID: id}
+	return interaction
+}
+
 func inGuild(interaction *discordgo.Interaction) *discordgo.Interaction {
 	interaction.GuildID = testGuildID
 	return interaction
@@ -351,6 +358,7 @@ func TestDeleteFromMessage_Rejections(t *testing.T) {
 		want        string
 	}{
 		{"a bystander", newBystanderInteraction(), newDeletablePollMessage(), i18n.PollDeleteNoPermission},
+		{"an invoker identified only by User", userOnlyInteraction(testCreatorID), newDeletablePollMessage(), i18n.PollDeleteNoPermission},
 		{"Manage Messages does not stand in for the creator", newModeratorInteraction(), newDeletablePollMessage(), i18n.PollDeleteNoPermission},
 		{"a bystander learns nothing about a message without a poll", newBystanderInteraction(), withoutPoll(), i18n.PollDeleteNoPermission},
 		{"a bystander learns nothing about an ended poll", newBystanderInteraction(), ended(), i18n.PollDeleteNoPermission},
@@ -376,23 +384,6 @@ func TestDeleteFromMessage_Rejections(t *testing.T) {
 			assertEphemeralRejection(t, fake, tt.want)
 		})
 	}
-}
-
-func TestDeleteFromMessage_DMCreator(t *testing.T) {
-	fake := &fakePollSession{}
-	interaction := &discordgo.Interaction{
-		Type:      discordgo.InteractionApplicationCommand,
-		ChannelID: testPollChannelID,
-		Locale:    discordgo.EnglishUS,
-		User:      &discordgo.User{ID: testCreatorID},
-	}
-	interaction = withDeleteMessageCommandData(interaction, newDeletablePollMessage())
-
-	if err := DeleteFromMessage(fake, interaction, testBotUserID); err != nil {
-		t.Fatalf("DeleteFromMessage returned unexpected error: %v", err)
-	}
-
-	assertConfirmationShown(t, fake)
 }
 
 func TestIsDeleteButton(t *testing.T) {
@@ -555,28 +546,6 @@ func TestHandleDeleteButton_ConfirmTargetNotFound(t *testing.T) {
 		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
 	}
 	assertEphemeralRejection(t, fake, i18n.PollTargetNotFound)
-}
-
-func TestHandleDeleteButton_ConfirmInDMSkipsEventAndLink(t *testing.T) {
-	fake := newConfirmSession()
-	i18n := GetI18n(discordgo.EnglishUS)
-	interaction := withButtonData(&discordgo.Interaction{
-		ChannelID: testPollChannelID,
-		Locale:    discordgo.EnglishUS,
-		User:      &discordgo.User{ID: testCreatorID},
-	}, "poll-delete:confirm:"+testPollMessageID)
-
-	if err := HandleDeleteButton(fake, interaction, testBotUserID); err != nil {
-		t.Fatalf("HandleDeleteButton returned unexpected error: %v", err)
-	}
-
-	wantCalls := []string{"ChannelMessage", "InteractionRespond", "ChannelMessageDelete", "InteractionResponseEdit"}
-	if !reflect.DeepEqual(fake.calls, wantCalls) {
-		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
-	}
-	if got := editedContent(t, fake); got != i18n.PollDeleteSuccess {
-		t.Errorf("content = %q, want %q", got, i18n.PollDeleteSuccess)
-	}
 }
 
 func TestHandleDeleteButton_ConfirmPollDeleteFails(t *testing.T) {
