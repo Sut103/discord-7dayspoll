@@ -81,17 +81,16 @@ func NativePoll(session pollSession, interaction *discordgo.Interaction) error {
 
 func nativePoll(session pollSession, interaction *discordgo.Interaction, now time.Time) error {
 	i18n := GetI18n(interaction.Locale)
+	if interaction.GuildID == "" {
+		return respondEphemeral(session, interaction, i18n.PollGuildOnly)
+	}
 	opts, err := parsePollOptions(interaction, i18n, now)
 	if err != nil {
 		return err
 	}
-	inGuild := interaction.GuildID != ""
-	var scheduledStart, eventEnd time.Time
-	if inGuild {
-		scheduledStart, eventEnd, err = resolvePollEventSchedule(opts)
-		if err != nil {
-			return respondEphemeral(session, interaction, pollEventTimeRejection(err, i18n))
-		}
+	scheduledStart, eventEnd, err := resolvePollEventSchedule(opts)
+	if err != nil {
+		return respondEphemeral(session, interaction, pollEventTimeRejection(err, i18n))
 	}
 	durationDays := defaultDurationDays
 	if d, ok := opts.OptMap["duration"]; ok {
@@ -114,15 +113,11 @@ func nativePoll(session pollSession, interaction *discordgo.Interaction, now tim
 	}
 	durationHours := durationDays * 24
 	// A poll shouldn't outlive the scheduled event linked to it, so clamp the
-	// duration to the time remaining before the event's start (only relevant
-	// when an event will actually be created, i.e. not in a DM). eventStart is
+	// duration to the time remaining before the event's start. eventStart is
 	// reused below when actually creating the event, so the two can never
 	// disagree on when the event starts.
-	var eventStart time.Time
-	if inGuild {
-		eventStart = resolveEventStartTime(scheduledStart, now)
-		durationHours = clampPollDurationToEvent(durationHours, eventStart, now)
-	}
+	eventStart := resolveEventStartTime(scheduledStart, now)
+	durationHours = clampPollDurationToEvent(durationHours, eventStart, now)
 	body := discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{
@@ -138,11 +133,6 @@ func nativePoll(session pollSession, interaction *discordgo.Interaction, now tim
 	if err != nil {
 		log.Println(err)
 		return err
-	}
-
-	// Guild scheduled events cannot be created from DMs; GuildID is empty in that case.
-	if !inGuild {
-		return nil
 	}
 
 	message, err := session.InteractionResponse(interaction)
