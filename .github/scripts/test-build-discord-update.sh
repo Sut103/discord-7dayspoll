@@ -43,6 +43,12 @@ description_units() {
   echo "${n:-0}"
 }
 
+description_fits() {
+  local n
+  n=$(description_units)
+  [ "$n" -ge 1 ] && [ "$n" -le 4096 ]
+}
+
 body_with_notice() {
   printf '## 目的\n\n目的本文\n\n## ユーザー影響\n\n影響本文\n\n## お知らせ\n\n%s\n\n## テスト結果\n\nok\n' "$1"
 }
@@ -99,13 +105,7 @@ check "truncate: exactly 4096 units is kept" out_jq --arg v "$exact" '.embeds[0]
 long=$(jq -nr '"a" * 4097')
 build "$(printf '## お知らせ\n\n%s\n' "$long")"
 check "truncate: 4097 units gets suffix" out_jq --arg s "$suffix" '.embeds[0].description | endswith($s)'
-total=$((total + 1))
-if [ "$(description_units)" -ge 1 ] && [ "$(description_units)" -le 4096 ]; then
-  echo "ok   truncate: 4097 units fits in 4096"
-else
-  echo "FAIL truncate: 4097 units fits in 4096"
-  failures=$((failures + 1))
-fi
+check "truncate: 4097 units fits in 4096" description_fits
 
 check_emoji_boundary() {
   local label=$1 lead=$2 desc
@@ -115,13 +115,7 @@ check_emoji_boundary() {
   check "$label: ends with suffix" out_jq --arg s "$suffix" '.embeds[0].description | endswith($s)'
   check "$label: no lone surrogate or replacement char" out_jq '.embeds[0].description | explode | all(. != 65533 and (. < 55296 or . > 57343))'
   check "$label: body is a prefix of the input" out_jq --arg d "$desc" --arg s "$suffix" '.embeds[0].description | .[:(length - ($s | length))] as $head | $d | startswith($head)'
-  total=$((total + 1))
-  if [ "$(description_units)" -ge 1 ] && [ "$(description_units)" -le 4096 ]; then
-    echo "ok   $label: fits in 4096 units"
-  else
-    echo "FAIL $label: fits in 4096 units"
-    failures=$((failures + 1))
-  fi
+  check "$label: fits in 4096 units" description_fits
 }
 
 check_emoji_boundary "emoji straddling the budget" 4084

@@ -26,8 +26,10 @@ jq -c '
         | (.kept | implode) + $suffix
       end;
 
+  def is_heading($name): test("^## " + $name + "[ \\t]*$");
+
   def section($lines; $name):
-    ($lines | map(test("^## " + $name + "[ \\t]*$")) | index(true)) as $start
+    ($lines | map(is_heading($name)) | index(true)) as $start
     | if $start == null then ""
       else
         $lines[$start + 1:]
@@ -39,7 +41,13 @@ jq -c '
       end;
 
   def has_heading($lines; $name):
-    $lines | any(test("^## " + $name + "[ \\t]*$"));
+    $lines | any(is_heading($name));
+
+  def payload($pr; $extra):
+    {
+      embeds: [{title: (($pr.title // "") | truncate(256)), url: $pr.html_url} + $extra],
+      allowed_mentions: {parse: []}
+    };
 
   def fail_missing($names):
     ("error: missing or empty PR body section(s): " + ($names | join(", ")) + "\n") | halt_error(1);
@@ -49,28 +57,14 @@ jq -c '
   | if has_heading($lines; "お知らせ") then
       section($lines; "お知らせ") as $notice
       | if $notice == "" then fail_missing(["お知らせ"])
-        else {
-          embeds: [{
-            title: (($pr.title // "") | truncate(256)),
-            url: $pr.html_url,
-            description: ($notice | truncate(4096))
-          }],
-          allowed_mentions: {parse: []}
-        }
+        else payload($pr; {description: ($notice | truncate(4096))})
         end
     else
       [{name: "目的"}, {name: "ユーザー影響"}]
       | map(. + {value: section($lines; .name)}) as $fields
       | ($fields | map(select(.value == "") | .name)) as $missing
       | if ($missing | length) > 0 then fail_missing($missing)
-        else {
-          embeds: [{
-            title: (($pr.title // "") | truncate(256)),
-            url: $pr.html_url,
-            fields: ($fields | map(.value |= truncate(1024)))
-          }],
-          allowed_mentions: {parse: []}
-        }
+        else payload($pr; {fields: ($fields | map(.value |= truncate(1024)))})
         end
     end
 '
