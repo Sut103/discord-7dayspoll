@@ -42,7 +42,7 @@ You can combine these parameters as needed:
 - `/poll title:Game Night start-date:05/15 days:5 duration:7` - Creates a poll titled "Game Night" with 5 days starting from May 15th, open for 7 days
 - `/poll days:3 start-time:19:00 end-time:21:00` - Creates a poll with 3 days whose event runs from 19:00 to 21:00 on the final day
 
-`start-time` and `end-time` are interpreted in the time zone matching your Discord language setting (for example, Asia/Tokyo for Japanese). The start must be before the end, and a range that crosses midnight is not accepted. Invalid times are rejected with a message only you can see, and no poll is created. In a DM no event is created, so both options are ignored.
+`start-time` and `end-time` are interpreted in the time zone matching your Discord language setting (for example, Asia/Tokyo for Japanese). The start must be before the end, and a range that crosses midnight is not accepted. Invalid times are rejected with a message only you can see, and no poll is created.
 
 ### Ending a poll early
 A poll normally closes when its duration runs out. To close it sooner, either:
@@ -58,7 +58,7 @@ To remove a poll together with its linked event, either:
 - Right-click (long-press on mobile) the poll message and choose **Apps → Delete Poll**
 - Run `/poll-delete message:[link or ID]` — start typing and the unfinished polls you created in the current channel are offered as suggestions
 
-After a confirmation button is pressed, the poll message, the linked scheduled event, and the message that links to the event are deleted. In a DM, only the poll is deleted.
+After a confirmation button is pressed, the poll message, the linked scheduled event, and the message that links to the event are deleted.
 
 Only the member who created the poll can delete it. Unlike ending a poll, the "Manage Messages" permission does not allow deleting someone else's poll. A poll that has already ended cannot be deleted. `/poll-delete` only accepts a message in the channel you run it from.
 
