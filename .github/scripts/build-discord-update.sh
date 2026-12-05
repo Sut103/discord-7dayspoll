@@ -38,20 +38,39 @@ jq -c '
         | gsub("\\A\\s+|\\s+\\z"; "")
       end;
 
+  def has_heading($lines; $name):
+    $lines | any(test("^## " + $name + "[ \\t]*$"));
+
+  def fail_missing($names):
+    ("error: missing or empty PR body section(s): " + ($names | join(", ")) + "\n") | halt_error(1);
+
   . as $pr
   | ((.body // "") | gsub("\r\n"; "\n") | gsub("\r"; "\n") | split("\n")) as $lines
-  | [{name: "目的"}, {name: "ユーザー影響"}]
-  | map(. + {value: section($lines; .name)}) as $fields
-  | ($fields | map(select(.value == "") | .name)) as $missing
-  | if ($missing | length) > 0
-    then ("error: missing or empty PR body section(s): " + ($missing | join(", ")) + "\n") | halt_error(1)
-    else {
-      embeds: [{
-        title: (($pr.title // "") | truncate(256)),
-        url: $pr.html_url,
-        fields: ($fields | map(.value |= truncate(1024)))
-      }],
-      allowed_mentions: {parse: []}
-    }
+  | if has_heading($lines; "お知らせ") then
+      section($lines; "お知らせ") as $notice
+      | if $notice == "" then fail_missing(["お知らせ"])
+        else {
+          embeds: [{
+            title: (($pr.title // "") | truncate(256)),
+            url: $pr.html_url,
+            description: ($notice | truncate(4096))
+          }],
+          allowed_mentions: {parse: []}
+        }
+        end
+    else
+      [{name: "目的"}, {name: "ユーザー影響"}]
+      | map(. + {value: section($lines; .name)}) as $fields
+      | ($fields | map(select(.value == "") | .name)) as $missing
+      | if ($missing | length) > 0 then fail_missing($missing)
+        else {
+          embeds: [{
+            title: (($pr.title // "") | truncate(256)),
+            url: $pr.html_url,
+            fields: ($fields | map(.value |= truncate(1024)))
+          }],
+          allowed_mentions: {parse: []}
+        }
+        end
     end
 '
