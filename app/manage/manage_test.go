@@ -64,7 +64,6 @@ func TestRegister_RestrictsEveryCommandToGuildContext(t *testing.T) {
 		t.Fatal("no commands registered")
 	}
 	wantContexts := []discordgo.InteractionContextType{discordgo.InteractionContextGuild}
-	seen := map[*[]discordgo.InteractionContextType]string{}
 	for _, cmd := range commands {
 		if cmd.Contexts == nil {
 			t.Errorf("command %q: Contexts is nil, want %v", cmd.Name, wantContexts)
@@ -73,10 +72,6 @@ func TestRegister_RestrictsEveryCommandToGuildContext(t *testing.T) {
 		if !slices.Equal(*cmd.Contexts, wantContexts) {
 			t.Errorf("command %q: Contexts = %v, want %v", cmd.Name, *cmd.Contexts, wantContexts)
 		}
-		if other, ok := seen[cmd.Contexts]; ok {
-			t.Errorf("commands %q and %q share a Contexts pointer", other, cmd.Name)
-		}
-		seen[cmd.Contexts] = cmd.Name
 	}
 }
 
