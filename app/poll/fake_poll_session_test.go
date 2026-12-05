@@ -1,10 +1,6 @@
 package poll
 
-import (
-	"errors"
-
-	"github.com/bwmarrin/discordgo"
-)
+import "github.com/bwmarrin/discordgo"
 
 type scheduledEventEdit struct {
 	guildID string
@@ -19,17 +15,10 @@ type fakePollSession struct {
 	interactionRespondErr error
 	interactionRespondArg *discordgo.InteractionResponse
 
-	interactionResponseResult *discordgo.Message
-	interactionResponseErr    error
-
 	guildScheduledEventCreateResult  *discordgo.GuildScheduledEvent
 	guildScheduledEventCreateErr     error
 	guildScheduledEventCreateGuildID string
 	guildScheduledEventCreateParams  *discordgo.GuildScheduledEventParams
-
-	followupMessageCreateResult *discordgo.Message
-	followupMessageCreateErr    error
-	followupMessageCreateData   *discordgo.WebhookParams
 
 	interactionResponseEditResult *discordgo.Message
 	interactionResponseEditErr    error
@@ -88,26 +77,6 @@ func (f *fakePollSession) InteractionRespond(interaction *discordgo.Interaction,
 	f.calls = append(f.calls, "InteractionRespond")
 	f.interactionRespondArg = resp
 	return f.interactionRespondErr
-}
-
-func (f *fakePollSession) InteractionResponse(interaction *discordgo.Interaction, options ...discordgo.RequestOption) (*discordgo.Message, error) {
-	f.calls = append(f.calls, "InteractionResponse")
-	if f.interactionResponseErr != nil {
-		return nil, f.interactionResponseErr
-	}
-	if f.interactionResponseResult == nil {
-		return nil, errors.New("fakePollSession: no interaction response configured")
-	}
-	return f.interactionResponseResult, nil
-}
-
-func (f *fakePollSession) FollowupMessageCreate(interaction *discordgo.Interaction, wait bool, data *discordgo.WebhookParams, options ...discordgo.RequestOption) (*discordgo.Message, error) {
-	f.calls = append(f.calls, "FollowupMessageCreate")
-	f.followupMessageCreateData = data
-	if f.followupMessageCreateErr != nil {
-		return nil, f.followupMessageCreateErr
-	}
-	return f.followupMessageCreateResult, nil
 }
 
 func (f *fakePollSession) GuildScheduledEventCreate(guildID string, event *discordgo.GuildScheduledEventParams, options ...discordgo.RequestOption) (*discordgo.GuildScheduledEvent, error) {

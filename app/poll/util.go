@@ -86,6 +86,9 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEditStartTimeLabel:    "Start time (HH:MM)",
 		PollEditEndTimeLabel:      "End time (HH:MM)",
 		PollGuildOnly:             "This command can only be used in a server.",
+		PollEventPreparing:        "Preparing the event…",
+		PollCreateFailed:          "Failed to create the poll. Please try again.",
+		PollEventCreateFailed:     "The poll was posted, but its event could not be created.",
 	},
 	discordgo.Japanese: {
 		Weekdays:                  []string{"日", "月", "火", "水", "木", "金", "土"},
@@ -124,6 +127,9 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEditStartTimeLabel:    "開始時刻（HH:MM）",
 		PollEditEndTimeLabel:      "終了時刻（HH:MM）",
 		PollGuildOnly:             "このコマンドはサーバー内でのみ使用できます。",
+		PollEventPreparing:        "イベントを準備しています…",
+		PollCreateFailed:          "投票を作成できませんでした。もう一度お試しください。",
+		PollEventCreateFailed:     "投票は投稿しましたが、イベントを作成できませんでした。",
 	},
 }
 
