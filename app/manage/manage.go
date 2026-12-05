@@ -19,6 +19,9 @@ func Register(session commandSession, appID string) error {
 		poll.EditMessageCommand(),
 		poll.EditSlashCommand(),
 	}
+	for _, command := range commands {
+		command.Contexts = &[]discordgo.InteractionContextType{discordgo.InteractionContextGuild}
+	}
 	if _, err := session.ApplicationCommandBulkOverwrite(appID, "", commands); err != nil {
 		return err
 	}
