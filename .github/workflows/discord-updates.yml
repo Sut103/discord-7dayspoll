@@ -75,6 +75,10 @@ jobs:
             exit 1
           fi
 
+          if jq -e '.embeds[0] | has("fields")' "$payload" > /dev/null; then
+            echo "::notice::PR #$PR_NUMBER has no 'お知らせ' section. Falling back to '目的' and 'ユーザー影響'."
+          fi
+
           curl --silent --show-error --fail-with-body --proto '=https' --max-time 30 \
             --request POST \
             --header 'Content-Type: application/json' \
