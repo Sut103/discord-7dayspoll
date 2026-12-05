@@ -142,7 +142,16 @@ func (f *fakePollSession) ChannelMessages(channelID string, limit int, beforeID,
 	if f.channelMessagesErr != nil {
 		return nil, f.channelMessagesErr
 	}
-	return f.channelMessagesResult, nil
+	if afterID == "" {
+		return f.channelMessagesResult, nil
+	}
+	var newer []*discordgo.Message
+	for _, message := range f.channelMessagesResult {
+		if message != nil && message.ID > afterID {
+			newer = append(newer, message)
+		}
+	}
+	return newer, nil
 }
 
 func (f *fakePollSession) PollExpire(channelID, messageID string) (*discordgo.Message, error) {
