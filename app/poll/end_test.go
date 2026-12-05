@@ -71,12 +71,12 @@ func TestUserID(t *testing.T) {
 			want:        "member-1",
 		},
 		{
-			name:        "DM interaction falls back to User.ID",
+			name:        "an interaction with only User yields empty string",
 			interaction: &discordgo.Interaction{User: &discordgo.User{ID: "dm-user-1"}},
-			want:        "dm-user-1",
+			want:        "",
 		},
 		{
-			name: "Member wins when both are set",
+			name: "Member is used when both are set",
 			interaction: &discordgo.Interaction{
 				Member: &discordgo.Member{User: &discordgo.User{ID: "member-1"}},
 				User:   &discordgo.User{ID: "dm-user-1"},
@@ -84,12 +84,12 @@ func TestUserID(t *testing.T) {
 			want: "member-1",
 		},
 		{
-			name: "Member without User falls back to User",
+			name: "Member without User yields empty string even when User is set",
 			interaction: &discordgo.Interaction{
 				Member: &discordgo.Member{},
 				User:   &discordgo.User{ID: "dm-user-1"},
 			},
-			want: "dm-user-1",
+			want: "",
 		},
 		{
 			name:        "neither set yields empty string",
@@ -171,7 +171,7 @@ func TestHasManageMessages(t *testing.T) {
 			want: false,
 		},
 		{
-			name:        "DM has no Member, so never true",
+			name:        "no Member, so never true",
 			interaction: &discordgo.Interaction{User: &discordgo.User{ID: "dm-user-1"}},
 			want:        false,
 		},
@@ -228,14 +228,8 @@ func TestCanEndPoll(t *testing.T) {
 			want:    false,
 		},
 		{
-			name:        "in a DM the creator is still recognized",
+			name:        "the creator identified only by User cannot end it",
 			interaction: &discordgo.Interaction{User: &discordgo.User{ID: "creator-1"}},
-			message:     pollByCreator,
-			want:        true,
-		},
-		{
-			name:        "in a DM a non-creator has no Manage Messages to fall back on",
-			interaction: &discordgo.Interaction{User: &discordgo.User{ID: "someone-else"}},
 			message:     pollByCreator,
 			want:        false,
 		},
@@ -369,9 +363,9 @@ func TestResolveMessageID(t *testing.T) {
 			want:  "222222222222222222",
 		},
 		{
-			name:  "a DM link uses @me in place of a guild ID",
-			input: "https://discord.com/channels/@me/" + currentChannel + "/222222222222222222",
-			want:  "222222222222222222",
+			name:    "a link with @me in place of a guild ID is rejected",
+			input:   "https://discord.com/channels/@me/" + currentChannel + "/222222222222222222",
+			wantErr: true,
 		},
 		{
 			name:    "a link pointing at another channel is rejected",

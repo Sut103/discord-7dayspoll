@@ -325,12 +325,6 @@ func TestEditFromMessage_Rejections(t *testing.T) {
 	active := linkedEvent(testEventID, discordgo.GuildScheduledEventStatusActive, editCurrentStart, editCurrentEnd)
 	completed := linkedEvent(testEventID, discordgo.GuildScheduledEventStatusCompleted, editCurrentStart, editCurrentEnd)
 	canceled := linkedEvent(testEventID, discordgo.GuildScheduledEventStatusCanceled, editCurrentStart, editCurrentEnd)
-	dmCreator := &discordgo.Interaction{
-		Type:      discordgo.InteractionApplicationCommand,
-		ChannelID: testPollChannelID,
-		Locale:    discordgo.EnglishUS,
-		User:      &discordgo.User{ID: testCreatorID},
-	}
 
 	tests := []struct {
 		name        string
@@ -345,7 +339,7 @@ func TestEditFromMessage_Rejections(t *testing.T) {
 		{"a bystander", inGuild(newBystanderInteraction()), newDeletablePollMessage(), nil, nil, []string{"InteractionRespond"}, i18n.PollEditNoPermission},
 		{"Manage Messages does not stand in for the creator", inGuild(newModeratorInteraction()), newDeletablePollMessage(), nil, nil, []string{"InteractionRespond"}, i18n.PollEditNoPermission},
 		{"another application's message", inGuild(newCreatorInteraction()), byAnotherApp, nil, nil, []string{"InteractionRespond"}, i18n.PollEditNoPermission},
-		{"a poll in a DM has no event", dmCreator, newDeletablePollMessage(), nil, nil, []string{"InteractionRespond"}, i18n.PollEditEventNotFound},
+		{"an invoker identified only by User", userOnlyInteraction(testCreatorID), newDeletablePollMessage(), nil, nil, []string{"InteractionRespond"}, i18n.PollEditNoPermission},
 		{"no events", inGuild(newCreatorInteraction()), newDeletablePollMessage(), nil, nil, []string{"GuildScheduledEvents", "InteractionRespond"}, i18n.PollEditEventNotFound},
 		{"only unrelated events", inGuild(newCreatorInteraction()), newDeletablePollMessage(), []*discordgo.GuildScheduledEvent{humanEvent, otherPollEvent}, nil, []string{"GuildScheduledEvents", "InteractionRespond"}, i18n.PollEditEventNotFound},
 		{"an active event", inGuild(newCreatorInteraction()), newDeletablePollMessage(), []*discordgo.GuildScheduledEvent{active}, nil, []string{"GuildScheduledEvents", "InteractionRespond"}, i18n.PollEditEventNotScheduled},
