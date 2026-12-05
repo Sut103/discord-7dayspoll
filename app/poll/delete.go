@@ -65,7 +65,7 @@ func deleteLinkedEvents(session pollSession, guildID string, pollMessage *discor
 }
 
 func deleteEventLinks(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string, eventIDs []string) error {
-	messages, err := session.ChannelMessages(pollMessage.ChannelID, scanLimit, "", pollMessage.ID, "")
+	messages, err := session.ChannelMessages(pollMessage.ChannelID, scanLimit, "", "", pollMessage.ID)
 	if err != nil {
 		return err
 	}
