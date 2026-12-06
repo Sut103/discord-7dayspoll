@@ -51,8 +51,8 @@ func TestNativePollCommand_TimeOptions(t *testing.T) {
 		if option.Required {
 			t.Errorf("option %q must be optional", name)
 		}
-		if option.MaxLength != editFieldMaxLength {
-			t.Errorf("option %q MaxLength = %d, want %d", name, option.MaxLength, editFieldMaxLength)
+		if option.MaxLength != timeFieldMaxLength {
+			t.Errorf("option %q MaxLength = %d, want %d", name, option.MaxLength, timeFieldMaxLength)
 		}
 		if option.MinLength != nil {
 			t.Errorf("option %q MinLength = %d, want unset so that 9:30 is accepted", name, *option.MinLength)
