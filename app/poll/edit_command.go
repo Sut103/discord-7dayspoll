@@ -149,16 +149,16 @@ func editEvent(session pollSession, interaction *discordgo.Interaction, message 
 
 	event, reason := editableEvent(session, interaction, message, botUserID, i18n)
 	if event == nil {
-		return editDeferredResponse(session, interaction, reason)
+		return editResponse(session, interaction, reason)
 	}
 	location, err := GetTimeZone(interaction.Locale)
 	if err != nil {
 		log.Println("Failed to load the time zone for poll-edit:", err)
-		return editDeferredResponse(session, interaction, i18n.PollEditFailed)
+		return editResponse(session, interaction, i18n.PollEditFailed)
 	}
 	start, end, err := resolveSchedule(event, input, now.In(location))
 	if err != nil {
-		return editDeferredResponse(session, interaction, scheduleRejection(err, i18n))
+		return editResponse(session, interaction, scheduleRejection(err, i18n))
 	}
 
 	// External events require an end time, so both times are always sent together.
@@ -167,9 +167,9 @@ func editEvent(session pollSession, interaction *discordgo.Interaction, message 
 		ScheduledEndTime:   &end,
 	}); err != nil {
 		log.Println("Failed to edit the poll's scheduled event:", err)
-		return editDeferredResponse(session, interaction, i18n.PollEditFailed)
+		return editResponse(session, interaction, i18n.PollEditFailed)
 	}
-	return editDeferredResponse(session, interaction, fmt.Sprintf(i18n.PollEditSuccess, formatSchedule(start, end)))
+	return editResponse(session, interaction, fmt.Sprintf(i18n.PollEditSuccess, formatSchedule(start, end)))
 }
 
 func setScheduleField(input *scheduleInput, field, value string) {

@@ -72,11 +72,11 @@ func endPoll(session pollSession, interaction *discordgo.Interaction, message *d
 		log.Println("Failed to expire poll:", err)
 		// The poll can end between the check above and this call; retrying would never help.
 		if isPollExpiredError(err) {
-			return editDeferredResponse(session, interaction, i18n.PollAlreadyEnded)
+			return editResponse(session, interaction, i18n.PollAlreadyEnded)
 		}
-		return editDeferredResponse(session, interaction, i18n.PollEndFailed)
+		return editResponse(session, interaction, i18n.PollEndFailed)
 	}
-	return editDeferredResponse(session, interaction, i18n.PollEndSuccess)
+	return editResponse(session, interaction, i18n.PollEndSuccess)
 }
 
 // Discord's JSON error code for an already-expired poll.
@@ -88,19 +88,4 @@ func isPollExpiredError(err error) bool {
 		return false
 	}
 	return restErr.Message != nil && restErr.Message.Code == pollExpiredErrorCode
-}
-
-func respondEphemeral(session pollSession, interaction *discordgo.Interaction, content string) error {
-	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{
-			Content: content,
-			Flags:   discordgo.MessageFlagsEphemeral,
-		},
-	})
-}
-
-func editDeferredResponse(session pollSession, interaction *discordgo.Interaction, content string) error {
-	_, err := session.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{Content: &content})
-	return err
 }

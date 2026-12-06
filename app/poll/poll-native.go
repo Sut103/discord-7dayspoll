@@ -146,7 +146,7 @@ func postPollWithEvent(session pollSession, interaction *discordgo.Interaction, 
 	pollMessage, err := createPollFollowup(session, interaction, poll)
 	if err != nil {
 		log.Println("Failed to post poll follow-up message:", err)
-		editOriginalResponse(session, interaction, i18n.PollCreateFailed)
+		editResponseOrLog(session, interaction, i18n.PollCreateFailed)
 		return nil
 	}
 	messageURL := buildMessageURL(interaction.GuildID, interaction.ChannelID, pollMessage.ID)
@@ -154,11 +154,11 @@ func postPollWithEvent(session pollSession, interaction *discordgo.Interaction, 
 	event, err := createScheduledEvent(session, interaction.GuildID, i18n, title, messageURL, eventStart, eventEnd)
 	if err != nil {
 		log.Println("Failed to create guild scheduled event:", err)
-		editOriginalResponse(session, interaction, i18n.PollEventCreateFailed)
+		editResponseOrLog(session, interaction, i18n.PollEventCreateFailed)
 		return nil
 	}
 
-	editOriginalResponse(session, interaction, buildEventURL(interaction.GuildID, event.ID))
+	editResponseOrLog(session, interaction, buildEventURL(interaction.GuildID, event.ID))
 	return nil
 }
 
@@ -182,10 +182,4 @@ func createPollFollowup(session pollSession, interaction *discordgo.Interaction,
 		return nil, errors.New("poll follow-up response has no message ID")
 	}
 	return &message, nil
-}
-
-func editOriginalResponse(session pollSession, interaction *discordgo.Interaction, content string) {
-	if err := editDeferredResponse(session, interaction, content); err != nil {
-		log.Println("Failed to edit the interaction response:", err)
-	}
 }
