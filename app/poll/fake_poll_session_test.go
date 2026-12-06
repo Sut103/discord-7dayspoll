@@ -15,21 +15,21 @@ type fakePollSession struct {
 	interactionRespondErr error
 	interactionRespondArg *discordgo.InteractionResponse
 
-	interactionResponseResult *discordgo.Message
-	interactionResponseErr    error
-
 	guildScheduledEventCreateResult  *discordgo.GuildScheduledEvent
 	guildScheduledEventCreateErr     error
 	guildScheduledEventCreateGuildID string
 	guildScheduledEventCreateParams  *discordgo.GuildScheduledEventParams
 
-	followupMessageCreateResult *discordgo.Message
-	followupMessageCreateErr    error
-	followupMessageCreateData   *discordgo.WebhookParams
-
 	interactionResponseEditResult *discordgo.Message
 	interactionResponseEditErr    error
 	interactionResponseEditData   *discordgo.WebhookEdit
+
+	requestWithBucketIDResult   []byte
+	requestWithBucketIDErr      error
+	requestWithBucketIDMethod   string
+	requestWithBucketIDURL      string
+	requestWithBucketIDData     interface{}
+	requestWithBucketIDBucketID string
 
 	channelMessageResult    *discordgo.Message
 	channelMessageErr       error
@@ -79,23 +79,6 @@ func (f *fakePollSession) InteractionRespond(interaction *discordgo.Interaction,
 	return f.interactionRespondErr
 }
 
-func (f *fakePollSession) InteractionResponse(interaction *discordgo.Interaction, options ...discordgo.RequestOption) (*discordgo.Message, error) {
-	f.calls = append(f.calls, "InteractionResponse")
-	if f.interactionResponseErr != nil {
-		return nil, f.interactionResponseErr
-	}
-	return f.interactionResponseResult, nil
-}
-
-func (f *fakePollSession) FollowupMessageCreate(interaction *discordgo.Interaction, wait bool, data *discordgo.WebhookParams, options ...discordgo.RequestOption) (*discordgo.Message, error) {
-	f.calls = append(f.calls, "FollowupMessageCreate")
-	f.followupMessageCreateData = data
-	if f.followupMessageCreateErr != nil {
-		return nil, f.followupMessageCreateErr
-	}
-	return f.followupMessageCreateResult, nil
-}
-
 func (f *fakePollSession) GuildScheduledEventCreate(guildID string, event *discordgo.GuildScheduledEventParams, options ...discordgo.RequestOption) (*discordgo.GuildScheduledEvent, error) {
 	f.calls = append(f.calls, "GuildScheduledEventCreate")
 	f.guildScheduledEventCreateGuildID = guildID
@@ -113,6 +96,18 @@ func (f *fakePollSession) InteractionResponseEdit(interaction *discordgo.Interac
 		return nil, f.interactionResponseEditErr
 	}
 	return f.interactionResponseEditResult, nil
+}
+
+func (f *fakePollSession) RequestWithBucketID(method, urlStr string, data interface{}, bucketID string, options ...discordgo.RequestOption) ([]byte, error) {
+	f.calls = append(f.calls, "RequestWithBucketID")
+	f.requestWithBucketIDMethod = method
+	f.requestWithBucketIDURL = urlStr
+	f.requestWithBucketIDData = data
+	f.requestWithBucketIDBucketID = bucketID
+	if f.requestWithBucketIDErr != nil {
+		return nil, f.requestWithBucketIDErr
+	}
+	return f.requestWithBucketIDResult, nil
 }
 
 func (f *fakePollSession) ChannelMessage(channelID, messageID string, options ...discordgo.RequestOption) (*discordgo.Message, error) {
@@ -142,7 +137,16 @@ func (f *fakePollSession) ChannelMessages(channelID string, limit int, beforeID,
 	if f.channelMessagesErr != nil {
 		return nil, f.channelMessagesErr
 	}
-	return f.channelMessagesResult, nil
+	if afterID == "" {
+		return f.channelMessagesResult, nil
+	}
+	var newer []*discordgo.Message
+	for _, message := range f.channelMessagesResult {
+		if message != nil && message.ID > afterID {
+			newer = append(newer, message)
+		}
+	}
+	return newer, nil
 }
 
 func (f *fakePollSession) PollExpire(channelID, messageID string) (*discordgo.Message, error) {

@@ -1,8 +1,10 @@
 package poll
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -47,11 +49,38 @@ func TestNativePoll_OutsideGuild_IsRejected(t *testing.T) {
 	}
 }
 
+func newGuildInteraction(locale discordgo.Locale, opts ...*discordgo.ApplicationCommandInteractionDataOption) *discordgo.Interaction {
+	interaction := newInteraction(locale, opts...)
+	interaction.AppID = "app-1"
+	interaction.Token = "token-1"
+	interaction.GuildID = "guild-1"
+	interaction.ChannelID = "chan-1"
+	return interaction
+}
+
+func postedPoll(t *testing.T, fake *fakePollSession) discordgo.Poll {
+	t.Helper()
+	encoded, err := json.Marshal(fake.requestWithBucketIDData)
+	if err != nil {
+		t.Fatalf("failed to encode the poll follow-up body: %v", err)
+	}
+	var body struct {
+		Poll *discordgo.Poll `json:"poll"`
+	}
+	if err := json.Unmarshal(encoded, &body); err != nil {
+		t.Fatalf("failed to decode the poll follow-up body %s: %v", encoded, err)
+	}
+	if body.Poll == nil {
+		t.Fatalf("poll follow-up body %s has no poll", encoded)
+	}
+	return *body.Poll
+}
+
 func TestNativePoll_InteractionRespondError(t *testing.T) {
 	wantErr := errors.New("interaction respond failed")
-	fake := &fakePollSession{interactionRespondErr: wantErr}
-	interaction := newInteraction(discordgo.EnglishUS)
-	interaction.GuildID = "guild-1"
+	fake := newGuildPollSession()
+	fake.interactionRespondErr = wantErr
+	interaction := newGuildInteraction(discordgo.EnglishUS)
 
 	err := NativePoll(fake, interaction)
 	if !errors.Is(err, wantErr) {
@@ -65,14 +94,9 @@ func TestNativePoll_InteractionRespondError(t *testing.T) {
 }
 
 func TestNativePoll_Guild_HappyPath(t *testing.T) {
-	fake := &fakePollSession{
-		interactionResponseResult:       &discordgo.Message{ID: "msg-1"},
-		guildScheduledEventCreateResult: &discordgo.GuildScheduledEvent{ID: "event-1"},
-	}
+	fake := newGuildPollSession()
 	// days=2 puts the event within the default 72h duration, forcing an actual clamp.
-	interaction := newInteraction(discordgo.EnglishUS, intOption("days", 2))
-	interaction.GuildID = "guild-1"
-	interaction.ChannelID = "chan-1"
+	interaction := newGuildInteraction(discordgo.EnglishUS, stringOption("title", "Team meetup"), intOption("days", 2))
 
 	now := time.Now()
 	err := NativePoll(fake, interaction)
@@ -80,12 +104,40 @@ func TestNativePoll_Guild_HappyPath(t *testing.T) {
 		t.Fatalf("NativePoll returned unexpected error: %v", err)
 	}
 
-	wantCalls := []string{"InteractionRespond", "InteractionResponse", "GuildScheduledEventCreate", "FollowupMessageCreate"}
+	wantCalls := []string{"InteractionRespond", "RequestWithBucketID", "GuildScheduledEventCreate", "InteractionResponseEdit"}
 	if !reflect.DeepEqual(fake.calls, wantCalls) {
 		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
 	}
 
 	i18n := GetI18n(discordgo.EnglishUS)
+	response := fake.interactionRespondArg
+	if response.Type != discordgo.InteractionResponseChannelMessageWithSource {
+		t.Errorf("response Type = %v, want %v", response.Type, discordgo.InteractionResponseChannelMessageWithSource)
+	}
+	if response.Data == nil {
+		t.Fatal("response has no data")
+	}
+	if response.Data.Poll != nil {
+		t.Error("the placeholder response must not contain the poll")
+	}
+	if response.Data.Flags&discordgo.MessageFlagsEphemeral != 0 {
+		t.Errorf("response Flags = %v, want a public message", response.Data.Flags)
+	}
+	if want := i18n.PollEventPreparing; want == "" || response.Data.Content != want {
+		t.Errorf("response Content = %q, want %q", response.Data.Content, want)
+	}
+
+	wantURL := discordgo.EndpointWebhookToken("app-1", "token-1") + "?wait=true"
+	if fake.requestWithBucketIDMethod != http.MethodPost {
+		t.Errorf("follow-up method = %q, want %q", fake.requestWithBucketIDMethod, http.MethodPost)
+	}
+	if fake.requestWithBucketIDURL != wantURL {
+		t.Errorf("follow-up URL = %q, want %q", fake.requestWithBucketIDURL, wantURL)
+	}
+	if fake.requestWithBucketIDBucketID != wantURL {
+		t.Errorf("follow-up bucketID = %q, want %q (as discordgo's WebhookExecute)", fake.requestWithBucketIDBucketID, wantURL)
+	}
+
 	opts, err := parsePollOptions(interaction, i18n, now)
 	if err != nil {
 		t.Fatalf("parsePollOptions returned unexpected error: %v", err)
@@ -93,81 +145,140 @@ func TestNativePoll_Guild_HappyPath(t *testing.T) {
 	wantEventStart := resolveEventStartTime(finalCandidateDay(opts.Start, opts.NumDays), now)
 	wantDuration := clampPollDurationToEvent(defaultDurationDays*24, wantEventStart, now)
 
-	gotDuration := fake.interactionRespondArg.Data.Poll.Duration
-	if gotDuration != wantDuration {
-		t.Errorf("Duration = %d, want %d (clamped to the linked event's start)", gotDuration, wantDuration)
+	poll := postedPoll(t, fake)
+	if poll.Question.Text != "Team meetup" {
+		t.Errorf("Question = %q, want %q", poll.Question.Text, "Team meetup")
 	}
-	if gotDuration >= defaultDurationDays*24 {
-		t.Errorf("Duration = %d, want it clamped below the unclamped default %d", gotDuration, defaultDurationDays*24)
+	choices := getChoices(i18n, opts.Start, opts.NumDays)
+	if len(poll.Answers) != len(choices) {
+		t.Fatalf("Answers = %d, want %d", len(poll.Answers), len(choices))
+	}
+	for i, choice := range choices {
+		if media := poll.Answers[i].Media; media == nil || media.Text != choice.Name {
+			t.Errorf("Answers[%d] = %+v, want %q", i, media, choice.Name)
+		}
+	}
+	if !poll.AllowMultiselect {
+		t.Error("AllowMultiselect = false, want true")
+	}
+	if poll.Duration != wantDuration {
+		t.Errorf("Duration = %d, want %d (clamped to the linked event's start)", poll.Duration, wantDuration)
+	}
+	if poll.Duration >= defaultDurationDays*24 {
+		t.Errorf("Duration = %d, want it clamped below the unclamped default %d", poll.Duration, defaultDurationDays*24)
 	}
 
 	if fake.guildScheduledEventCreateGuildID != "guild-1" {
 		t.Errorf("GuildScheduledEventCreate guildID = %q, want %q", fake.guildScheduledEventCreateGuildID, "guild-1")
 	}
-	if fake.guildScheduledEventCreateParams == nil || fake.guildScheduledEventCreateParams.ScheduledStartTime == nil ||
-		!fake.guildScheduledEventCreateParams.ScheduledStartTime.Equal(wantEventStart) {
-		t.Errorf("GuildScheduledEventCreate ScheduledStartTime = %v, want %v", fake.guildScheduledEventCreateParams, wantEventStart)
+	params := fake.guildScheduledEventCreateParams
+	if params == nil || params.ScheduledStartTime == nil || !params.ScheduledStartTime.Equal(wantEventStart) {
+		t.Errorf("GuildScheduledEventCreate ScheduledStartTime = %v, want %v", params, wantEventStart)
+	}
+	wantMessageURL := buildMessageURL("guild-1", "chan-1", "msg-1")
+	if params == nil || params.EntityMetadata == nil || params.EntityMetadata.Location != wantMessageURL {
+		t.Errorf("event location = %+v, want %q", params, wantMessageURL)
+	}
+	if params == nil || !strings.Contains(params.Description, wantMessageURL) {
+		t.Errorf("event description = %+v, want it to contain %q", params, wantMessageURL)
 	}
 
-	wantContent := buildEventURL("guild-1", "event-1")
-	if fake.followupMessageCreateData == nil || fake.followupMessageCreateData.Content != wantContent {
-		t.Errorf("follow-up content = %+v, want Content=%q", fake.followupMessageCreateData, wantContent)
-	}
-}
-
-func TestNativePoll_InteractionResponseError(t *testing.T) {
-	wantErr := errors.New("interaction response failed")
-	fake := &fakePollSession{interactionResponseErr: wantErr}
-	interaction := newInteraction(discordgo.EnglishUS)
-	interaction.GuildID = "guild-1"
-
-	err := NativePoll(fake, interaction)
-	if !errors.Is(err, wantErr) {
-		t.Fatalf("err = %v, want %v", err, wantErr)
-	}
-
-	wantCalls := []string{"InteractionRespond", "InteractionResponse"}
-	if !reflect.DeepEqual(fake.calls, wantCalls) {
-		t.Fatalf("calls = %v, want %v (GuildScheduledEventCreate/FollowupMessageCreate must not run)", fake.calls, wantCalls)
+	if got, want := editedContent(t, fake), buildEventURL("guild-1", "event-1"); got != want {
+		t.Errorf("edited content = %q, want %q", got, want)
 	}
 }
 
-func TestNativePoll_GuildScheduledEventCreateError_IsSwallowed(t *testing.T) {
-	fake := &fakePollSession{
-		interactionResponseResult:    &discordgo.Message{ID: "msg-1"},
-		guildScheduledEventCreateErr: errors.New("event create failed"),
-	}
-	interaction := newInteraction(discordgo.EnglishUS)
-	interaction.GuildID = "guild-1"
+func TestNativePoll_PollFollowupFailure_ReportsAndSkipsEvent(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		result []byte
+		err    error
+	}{
+		{"request error", nil, errors.New("followup failed")},
+		{"undecodable response", []byte("not json"), nil},
+		{"response without message ID", []byte(`{"id":""}`), nil},
+	} {
+		for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese} {
+			t.Run(tt.name+"/"+string(locale), func(t *testing.T) {
+				fake := newGuildPollSession()
+				fake.requestWithBucketIDResult = tt.result
+				fake.requestWithBucketIDErr = tt.err
+				interaction := newGuildInteraction(locale)
 
-	err := NativePoll(fake, interaction)
-	if err != nil {
-		t.Fatalf("NativePoll returned %v, want nil (event-creation errors are logged and swallowed)", err)
-	}
+				if err := NativePoll(fake, interaction); err != nil {
+					t.Fatalf("NativePoll returned %v, want nil", err)
+				}
 
-	wantCalls := []string{"InteractionRespond", "InteractionResponse", "GuildScheduledEventCreate"}
-	if !reflect.DeepEqual(fake.calls, wantCalls) {
-		t.Fatalf("calls = %v, want %v (FollowupMessageCreate must not run)", fake.calls, wantCalls)
+				wantCalls := []string{"InteractionRespond", "RequestWithBucketID", "InteractionResponseEdit"}
+				if !reflect.DeepEqual(fake.calls, wantCalls) {
+					t.Fatalf("calls = %v, want %v (no event may be created)", fake.calls, wantCalls)
+				}
+				if got, want := editedContent(t, fake), GetI18n(locale).PollCreateFailed; want == "" || got != want {
+					t.Errorf("edited content = %q, want %q", got, want)
+				}
+			})
+		}
 	}
 }
 
-func TestNativePoll_FollowupMessageCreateError_IsSwallowed(t *testing.T) {
-	fake := &fakePollSession{
-		interactionResponseResult:       &discordgo.Message{ID: "msg-1"},
-		guildScheduledEventCreateResult: &discordgo.GuildScheduledEvent{ID: "event-1"},
-		followupMessageCreateErr:        errors.New("followup failed"),
-	}
-	interaction := newInteraction(discordgo.EnglishUS)
-	interaction.GuildID = "guild-1"
+func TestNativePoll_GuildScheduledEventCreateError_ReportsAndKeepsPoll(t *testing.T) {
+	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese} {
+		t.Run(string(locale), func(t *testing.T) {
+			fake := newGuildPollSession()
+			fake.guildScheduledEventCreateErr = errors.New("event create failed")
+			interaction := newGuildInteraction(locale)
 
-	err := NativePoll(fake, interaction)
-	if err != nil {
-		t.Fatalf("NativePoll returned %v, want nil (follow-up errors are logged and swallowed)", err)
-	}
+			if err := NativePoll(fake, interaction); err != nil {
+				t.Fatalf("NativePoll returned %v, want nil", err)
+			}
 
-	wantCalls := []string{"InteractionRespond", "InteractionResponse", "GuildScheduledEventCreate", "FollowupMessageCreate"}
-	if !reflect.DeepEqual(fake.calls, wantCalls) {
-		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+			wantCalls := []string{"InteractionRespond", "RequestWithBucketID", "GuildScheduledEventCreate", "InteractionResponseEdit"}
+			if !reflect.DeepEqual(fake.calls, wantCalls) {
+				t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+			}
+			if got, want := editedContent(t, fake), GetI18n(locale).PollEventCreateFailed; want == "" || got != want {
+				t.Errorf("edited content = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestNativePoll_ResponseEditError_IsSwallowed(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		setup     func(*fakePollSession)
+		wantCalls []string
+	}{
+		{
+			"event link edit",
+			func(*fakePollSession) {},
+			[]string{"InteractionRespond", "RequestWithBucketID", "GuildScheduledEventCreate", "InteractionResponseEdit"},
+		},
+		{
+			"poll failure notice",
+			func(f *fakePollSession) { f.requestWithBucketIDErr = errors.New("followup failed") },
+			[]string{"InteractionRespond", "RequestWithBucketID", "InteractionResponseEdit"},
+		},
+		{
+			"event failure notice",
+			func(f *fakePollSession) { f.guildScheduledEventCreateErr = errors.New("event create failed") },
+			[]string{"InteractionRespond", "RequestWithBucketID", "GuildScheduledEventCreate", "InteractionResponseEdit"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newGuildPollSession()
+			fake.interactionResponseEditErr = errors.New("edit failed")
+			tt.setup(fake)
+			interaction := newGuildInteraction(discordgo.EnglishUS)
+
+			if err := NativePoll(fake, interaction); err != nil {
+				t.Fatalf("NativePoll returned %v, want nil (edit errors are logged and swallowed)", err)
+			}
+
+			if !reflect.DeepEqual(fake.calls, tt.wantCalls) {
+				t.Fatalf("calls = %v, want %v", fake.calls, tt.wantCalls)
+			}
+		})
 	}
 }
 

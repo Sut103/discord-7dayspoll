@@ -68,7 +68,7 @@ func TestDeletePollWithEvent_DeletesOnlyTheBotsEventForThisPoll(t *testing.T) {
 	}
 }
 
-func TestDeletePollWithEvent_ScansMessagesAfterThePoll(t *testing.T) {
+func TestDeletePollWithEvent_ScansMessagesAroundThePoll(t *testing.T) {
 	fake := &fakePollSession{}
 
 	deletePollWithEvent(fake, testGuildID, newDeletablePollMessage(), testBotUserID)
@@ -79,9 +79,43 @@ func TestDeletePollWithEvent_ScansMessagesAfterThePoll(t *testing.T) {
 	if fake.channelMessagesLimit != 100 {
 		t.Errorf("ChannelMessages limit = %d, want 100", fake.channelMessagesLimit)
 	}
-	if fake.channelMessagesBeforeID != "" || fake.channelMessagesAfterID != testPollMessageID || fake.channelMessagesAroundID != "" {
-		t.Errorf("ChannelMessages(before=%q, after=%q, around=%q), want only after=%q",
+	if fake.channelMessagesBeforeID != "" || fake.channelMessagesAfterID != "" || fake.channelMessagesAroundID != testPollMessageID {
+		t.Errorf("ChannelMessages(before=%q, after=%q, around=%q), want only around=%q",
 			fake.channelMessagesBeforeID, fake.channelMessagesAfterID, fake.channelMessagesAroundID, testPollMessageID)
+	}
+}
+
+func TestDeletePollWithEvent_DeletesTheLinkOnEitherSideOfThePoll(t *testing.T) {
+	eventURL := buildEventURL(testGuildID, testEventID)
+
+	tests := []struct {
+		name   string
+		linkID string
+	}{
+		{"link posted before the poll", "111111111111111111"},
+		{"link posted after the poll", testLinkMessageID},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakePollSession{
+				guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{botEvent(testEventID, pollMessageURL())},
+				channelMessagesResult: []*discordgo.Message{
+					botMessage(tt.linkID, eventURL, sameInteraction()),
+					botMessage("100000000000000002", "another poll's link", otherInteraction()),
+				},
+			}
+
+			result := deletePollWithEvent(fake, testGuildID, newDeletablePollMessage(), testBotUserID)
+
+			if want := (deletionResult{pollDeleted: true}); result != want {
+				t.Errorf("result = %+v, want %+v", result, want)
+			}
+			want := []string{messageKey(testPollMessageID), messageKey(tt.linkID)}
+			if !reflect.DeepEqual(fake.channelMessageDeleteDeleted, want) {
+				t.Errorf("deleted messages = %v, want %v", fake.channelMessageDeleteDeleted, want)
+			}
+		})
 	}
 }
 

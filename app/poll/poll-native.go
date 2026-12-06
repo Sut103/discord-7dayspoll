@@ -1,7 +1,11 @@
 package poll
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
+	"net/http"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -113,48 +117,69 @@ func nativePoll(session pollSession, interaction *discordgo.Interaction, now tim
 	}
 	durationHours := durationDays * 24
 	// A poll shouldn't outlive the scheduled event linked to it, so clamp the
-	// duration to the time remaining before the event's start. eventStart is
-	// reused below when actually creating the event, so the two can never
+	// duration to the time remaining before the event's start. The same
+	// eventStart is passed on to the event creation, so the two can never
 	// disagree on when the event starts.
 	eventStart := resolveEventStartTime(scheduledStart, now)
-	durationHours = clampPollDurationToEvent(durationHours, eventStart, now)
-	body := discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{
-			Poll: &discordgo.Poll{
-				Question:         discordgo.PollMedia{Text: truncateRunes(opts.Title, pollQuestionMaxLength)},
-				Answers:          answers,
-				AllowMultiselect: true,
-				Duration:         durationHours,
-			},
-		},
+	poll := &discordgo.Poll{
+		Question:         discordgo.PollMedia{Text: truncateRunes(opts.Title, pollQuestionMaxLength)},
+		Answers:          answers,
+		AllowMultiselect: true,
+		Duration:         clampPollDurationToEvent(durationHours, eventStart, now),
 	}
-	err = session.InteractionRespond(interaction, &body)
+	return postPollWithEvent(session, interaction, i18n, opts.Title, poll, eventStart, eventEnd)
+}
+
+// postPollWithEvent posts the event link before the poll so that the poll stays
+// at the bottom of the channel, where the event link's card cannot push it out
+// of view on mobile.
+func postPollWithEvent(session pollSession, interaction *discordgo.Interaction, i18n I18n, title string, poll *discordgo.Poll, eventStart, eventEnd time.Time) error {
+	err := session.InteractionRespond(interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Content: i18n.PollEventPreparing},
+	})
 	if err != nil {
 		log.Println(err)
 		return err
 	}
 
-	message, err := session.InteractionResponse(interaction)
+	pollMessage, err := createPollFollowup(session, interaction, poll)
 	if err != nil {
-		return err
+		log.Println("Failed to post poll follow-up message:", err)
+		editResponseOrLog(session, interaction, i18n.PollCreateFailed)
+		return nil
 	}
-	messageURL := buildMessageURL(interaction.GuildID, interaction.ChannelID, message.ID)
+	messageURL := buildMessageURL(interaction.GuildID, interaction.ChannelID, pollMessage.ID)
 
-	event, err := createScheduledEvent(session, interaction.GuildID, i18n, opts.Title, messageURL, eventStart, eventEnd)
+	event, err := createScheduledEvent(session, interaction.GuildID, i18n, title, messageURL, eventStart, eventEnd)
 	if err != nil {
 		log.Println("Failed to create guild scheduled event:", err)
+		editResponseOrLog(session, interaction, i18n.PollEventCreateFailed)
 		return nil
 	}
 
-	// A message containing a poll cannot be edited, so the event link is posted
-	// as a follow-up message instead of being embedded into the poll message.
-	_, err = session.FollowupMessageCreate(interaction, true, &discordgo.WebhookParams{
-		Content: buildEventURL(interaction.GuildID, event.ID),
-	})
-	if err != nil {
-		log.Println("Failed to post event link follow-up message:", err)
-	}
-
+	editResponseOrLog(session, interaction, buildEventURL(interaction.GuildID, event.ID))
 	return nil
+}
+
+type pollFollowupParams struct {
+	Poll *discordgo.Poll `json:"poll"`
+}
+
+// createPollFollowup sends the request itself because discordgo's
+// WebhookParams has no Poll field.
+func createPollFollowup(session pollSession, interaction *discordgo.Interaction, poll *discordgo.Poll) (*discordgo.Message, error) {
+	uri := discordgo.EndpointWebhookToken(interaction.AppID, interaction.Token) + "?wait=true"
+	response, err := session.RequestWithBucketID(http.MethodPost, uri, pollFollowupParams{Poll: poll}, uri)
+	if err != nil {
+		return nil, err
+	}
+	var message discordgo.Message
+	if err := json.Unmarshal(response, &message); err != nil {
+		return nil, fmt.Errorf("decode poll follow-up response: %w", err)
+	}
+	if message.ID == "" {
+		return nil, errors.New("poll follow-up response has no message ID")
+	}
+	return &message, nil
 }

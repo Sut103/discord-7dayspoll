@@ -65,7 +65,7 @@ func deleteLinkedEvents(session pollSession, guildID string, pollMessage *discor
 }
 
 func deleteEventLinks(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string, eventIDs []string) error {
-	messages, err := session.ChannelMessages(pollMessage.ChannelID, scanLimit, "", pollMessage.ID, "")
+	messages, err := session.ChannelMessages(pollMessage.ChannelID, scanLimit, "", "", pollMessage.ID)
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func deleteEventLinks(session pollSession, guildID string, pollMessage *discordg
 	return errors.Join(errs...)
 }
 
-// The interaction ID ties the follow-up to its poll exactly; the event URL is a fallback
+// The interaction ID ties the event link to its poll exactly; the event URL is a fallback
 // for when that metadata is missing.
 func eventLinks(messages []*discordgo.Message, guildID string, pollMessage *discordgo.Message, botUserID string, eventIDs []string) []*discordgo.Message {
 	eventURLs := make(map[string]bool, len(eventIDs))
