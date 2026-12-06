@@ -1,0 +1,21 @@
+{
+  "modelProvider": "gemini",
+  "permissions": {
+    "allow": [
+      "command(git log)",
+      "command(git show)",
+      "command(git diff)",
+      "command(git ls-files)"
+    ],
+    "deny": [
+      "read_url(*)",
+      "write_file(*)",
+      "command(regex:.*-(exec|toolexec|vettool).*)",
+      "command(regex:.*--output.*)",
+      "command(regex:.*--ext-diff.*)",
+      "command(regex:.*[$][({].*)",
+      "command(regex:.*[`].*)",
+      "command(regex:.*[<>].*)"
+    ]
+  }
+}

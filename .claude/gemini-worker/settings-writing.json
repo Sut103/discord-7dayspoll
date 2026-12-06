@@ -1,0 +1,16 @@
+{
+  "modelProvider": "gemini",
+  "permissions": {
+    "allow": [],
+    "deny": [
+      "read_url(*)",
+      "write_file(*)",
+      "command(regex:.*-(exec|toolexec|vettool).*)",
+      "command(regex:.*--output.*)",
+      "command(regex:.*--ext-diff.*)",
+      "command(regex:.*[$][({].*)",
+      "command(regex:.*[`].*)",
+      "command(regex:.*[<>].*)"
+    ]
+  }
+}

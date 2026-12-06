@@ -1,0 +1,21 @@
+{
+  "modelProvider": "gemini",
+  "permissions": {
+    "allow": [
+      "command(go build)",
+      "command(go vet)",
+      "command(go test)",
+      "command(gofmt)",
+      "command(git status)",
+      "command(git diff)",
+      "command(git log)",
+      "command(git show)"
+    ],
+    "deny": [
+      "read_url(*)",
+      "command(regex:.*-(exec|toolexec|vettool).*)",
+      "command(regex:.*--output.*)",
+      "command(regex:.*--ext-diff.*)"
+    ]
+  }
+}

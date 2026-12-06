@@ -1,6 +1,6 @@
 ---
 name: self-review
-description: 作業ブランチの差分を、アーキテクチャ・セキュリティ・パフォーマンスの3観点のサブエージェントでレビューし、指摘を判定・対応する。PR作成前に加え、PR作成後の追加対応でも再実施する。medium・highの対応がある限り最大3ラウンド繰り返す。
+description: 作業ブランチの差分を、アーキテクチャ・セキュリティ・パフォーマンスの3観点のレビュアーでレビューし、指摘を判定・対応する。PR作成前に加え、PR作成後の追加対応でも再実施する。medium・highの対応がある限り最大3ラウンド繰り返す。
 ---
 
 AGENTS.md の「セルフレビュー」を、以下の手順で実行する。PR作成後の追加対応では「PR作成後の追加対応」も併せて適用する。
@@ -27,13 +27,13 @@ AGENTS.md の「セルフレビュー」を、以下の手順で実行する。P
 以下のコマンドの pathspec（`--` 以降）は、AGENTS.md の再レビュー対象パスである。起点が有効な場合、次の両方を満たすときに限り再レビューする。満たさない場合は再レビューせず終了する。
 
 - 次のコマンドの出力が空でない（再レビュー対象パスへの変更あり）。`--format=` により、コンフリクトの無いマージでもコミットヘッダが出力されない
-- `git diff --quiet <前回終了SHA> HEAD -- app/ Dockerfile .dockerignore .github/ infra/` が非0で終了する（正味の差分あり。変更と取り消しのみのpushを除外する）
+- `git diff --quiet <前回終了SHA> HEAD -- app/ Dockerfile .dockerignore .github/ infra/ .claude/gemini-worker/` が非0で終了する（正味の差分あり。変更と取り消しのみのpushを除外する）
 
 ```bash
-git log --first-parent -p --remerge-diff --format= <前回終了SHA>..HEAD -- app/ Dockerfile .dockerignore .github/ infra/
+git log --first-parent -p --remerge-diff --format= <前回終了SHA>..HEAD -- app/ Dockerfile .dockerignore .github/ infra/ .claude/gemini-worker/
 ```
 
-フォールバックの場合は、`git diff --quiet main...HEAD -- app/ Dockerfile .dockerignore .github/ infra/` が0で終了するとき（再レビュー対象パスに変更が無い）は再レビューせず終了する。
+フォールバックの場合は、`git diff --quiet main...HEAD -- app/ Dockerfile .dockerignore .github/ infra/ .claude/gemini-worker/` が0で終了するとき（再レビュー対象パスに変更が無い）は再レビューせず終了する。
 
 `main` を取り込んだマージコミットを範囲に含む場合、`<前回終了SHA>..HEAD` の素の差分には `main` 側の変更が混入する。起点が有効な場合は、次のコマンドで通常コミットの差分とマージコミットのコンフリクト解消差分のみを得る。
 
@@ -44,12 +44,19 @@ git log --first-parent --reverse -p --remerge-diff <前回終了SHA>..HEAD
 ## 手順
 
 1. PR作成後の追加対応では、「入力」に従い起点の判定と再レビューの要否確認を行い、不要なら終了する
-2. `architecture-reviewer`・`security-reviewer`・`performance-reviewer` を1メッセージ内で並列に起動する。各々へ以下を渡す
-   - 差分範囲（入力の表を参照）。起点が有効な追加対応では、差分取得コマンド（上記）も併せて渡し、`git diff` ではなく当該コマンドで差分を読むよう指示する
-   - Issueの要旨と受け入れ条件・スコープ外
-   - 判定一覧（前ラウンドまで。初回のラウンド1では無し）
+2. 実装側と異なる系統で、3観点（アーキテクチャ・セキュリティ・パフォーマンス）のレビュアーを並列に起動する（AGENTS.md「ワーカーの系統」、CLAUDE.md「Geminiワーカーの起動」参照）
+   - 実装・修正をGeminiで行った場合（通常）: `architecture-reviewer`・`security-reviewer`・`performance-reviewer` を1メッセージ内で並列に起動する
+   - 実装・修正をClaudeで代替した場合
+     - CLAUDE.md「ラッパーの呼び出し」の手順で、役割 `review` と高性能・中階層のモデル（GEMINI.md「モデル階層の対応」参照）を指定し、3観点分を並列に実行する
+     - 各プロンプトには、対応する `.claude/agents/{architecture,security,performance}-reviewer.md` の観点・規約を含める
+     - Geminiも使用できない場合は、Claudeの3レビュアーへ切り替え、同一系統となった旨をPR本文の「補足」に記載する
+   - 対象の差分に両系統の作成分が混在する場合: Claudeの作成分はGeminiの `review` が、Geminiの作成分はClaudeのレビュアーがそれぞれ確認する。Geminiも使用できない場合は上記と同様にClaudeへ切り替え、PR本文の「補足」に記載する
+   - 各レビュアーへ以下を渡す
+     - 差分範囲（入力の表を参照）。起点が有効な追加対応では、差分取得コマンド（上記）も併せて渡し、`git diff` ではなく当該コマンドで差分を読むよう指示する
+     - Issueの要旨と受け入れ条件・スコープ外
+     - 判定一覧（前ラウンドまで。初回のラウンド1では無し）
 3. 全指摘について事実を確認し、対応・棄却・フォローアップを判定する
-4. 「対応」の指摘を `implementer` へ委任し、AGENTS.md の「検収」で確認する
+4. 「対応」の指摘を、`implement-issue` スキルの「委任」に従って実装ワーカーへ委任し、AGENTS.md の「検収」で確認する。挙動に関わる修正はTDDで行う
 5. 当該ラウンドで「対応」としたmedium・highが1件以上あれば、当該セルフレビュー実行（push単位）のラウンド数が3未満の場合に限り2へ戻る
 
 ラウンド番号はPR全体で通算し、上限3ラウンドは当該実行で計数する。例: 前回までが2ラウンドの場合、追加対応の実行はラウンド3から開始し、最大でラウンド5まで実施する。
@@ -70,7 +77,7 @@ git log --first-parent --reverse -p --remerge-diff <前回終了SHA>..HEAD
 
 ## 出力
 
-- 判定一覧はPRコメントとして投稿する（`japanese-writing-reviewer` で添削後）
+- 判定一覧はPRコメントとして投稿する（CLAUDE.md「GitHub操作」に従い、文章レビュアーで添削後）
   - 初回はPR作成直後に投稿する
   - PR作成後の追加対応では、既存コメントを更新せず、新規コメントとして投稿する。表には過去の全ラウンドを含め、終了SHAを次回の再レビューの起点とする
 - フォローアップの指摘はPR本文の「Issue化候補」へ転記する
