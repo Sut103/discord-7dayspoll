@@ -10,6 +10,11 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+const (
+	dateFieldMaxLength = len("MM/DD")
+	timeFieldMaxLength = len("HH:MM")
+)
+
 type scheduleInput struct {
 	date      string
 	startTime string

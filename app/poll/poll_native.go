@@ -66,14 +66,14 @@ func GetNativePollCommand() *discordgo.ApplicationCommand {
 				Description:              "e.g. 19:00 — Event start time (default 00:00)",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 19:00 — イベントの開始時刻（省略時は 00:00）"},
 				Type:                     discordgo.ApplicationCommandOptionString,
-				MaxLength:                editFieldMaxLength,
+				MaxLength:                timeFieldMaxLength,
 			},
 			{
 				Name:                     "end-time",
 				Description:              "e.g. 21:00 — Event end time (default 23:59)",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 21:00 — イベントの終了時刻（省略時は 23:59）"},
 				Type:                     discordgo.ApplicationCommandOptionString,
-				MaxLength:                editFieldMaxLength,
+				MaxLength:                timeFieldMaxLength,
 			},
 		},
 	}

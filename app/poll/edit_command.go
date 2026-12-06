@@ -14,7 +14,6 @@ const (
 	editDateField      = "date"
 	editStartTimeField = "start-time"
 	editEndTimeField   = "end-time"
-	editFieldMaxLength = len("MM/DD")
 )
 
 func EditMessageCommand() *discordgo.ApplicationCommand {
@@ -40,21 +39,21 @@ func EditSlashCommand() *discordgo.ApplicationCommand {
 				Description:              "e.g. 08/31 — New event date (omit to keep current)",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 08/31 — イベントの新しい開催日（省略時は現在の値）"},
 				Type:                     discordgo.ApplicationCommandOptionString,
-				MaxLength:                editFieldMaxLength,
+				MaxLength:                dateFieldMaxLength,
 			},
 			{
 				Name:                     editStartTimeField,
 				Description:              "e.g. 19:00 — New start time (omit to keep current)",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 19:00 — 新しい開始時刻（省略時は現在の値）"},
 				Type:                     discordgo.ApplicationCommandOptionString,
-				MaxLength:                editFieldMaxLength,
+				MaxLength:                timeFieldMaxLength,
 			},
 			{
 				Name:                     editEndTimeField,
 				Description:              "e.g. 21:00 — New end time (omit to keep current)",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 21:00 — 新しい終了時刻（省略時は現在の値）"},
 				Type:                     discordgo.ApplicationCommandOptionString,
-				MaxLength:                editFieldMaxLength,
+				MaxLength:                timeFieldMaxLength,
 			},
 		},
 	}
@@ -196,7 +195,7 @@ func collectModalInputs(input *scheduleInput, components []discordgo.MessageComp
 }
 
 func editModalInputs(i18n I18n, start, end time.Time) []discordgo.MessageComponent {
-	row := func(field, label, value string) discordgo.MessageComponent {
+	row := func(field, label, value string, maxLength int) discordgo.MessageComponent {
 		return discordgo.ActionsRow{
 			Components: []discordgo.MessageComponent{
 				discordgo.TextInput{
@@ -205,14 +204,14 @@ func editModalInputs(i18n I18n, start, end time.Time) []discordgo.MessageCompone
 					Style:     discordgo.TextInputShort,
 					Value:     value,
 					Required:  false,
-					MaxLength: editFieldMaxLength,
+					MaxLength: maxLength,
 				},
 			},
 		}
 	}
 	return []discordgo.MessageComponent{
-		row(editDateField, i18n.PollEditDateLabel, start.Format("01/02")),
-		row(editStartTimeField, i18n.PollEditStartTimeLabel, start.Format("15:04")),
-		row(editEndTimeField, i18n.PollEditEndTimeLabel, end.Format("15:04")),
+		row(editDateField, i18n.PollEditDateLabel, start.Format("01/02"), dateFieldMaxLength),
+		row(editStartTimeField, i18n.PollEditStartTimeLabel, start.Format("15:04"), timeFieldMaxLength),
+		row(editEndTimeField, i18n.PollEditEndTimeLabel, end.Format("15:04"), timeFieldMaxLength),
 	}
 }
