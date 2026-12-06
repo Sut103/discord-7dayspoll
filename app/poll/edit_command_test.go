@@ -192,9 +192,9 @@ func TestEditSlashCommand(t *testing.T) {
 		maxLength    int
 	}{
 		{"message", true, true, 0},
-		{"date", false, false, 5},
-		{"start-time", false, false, 5},
-		{"end-time", false, false, 5},
+		{"date", false, false, dateFieldMaxLength},
+		{"start-time", false, false, timeFieldMaxLength},
+		{"end-time", false, false, timeFieldMaxLength},
 	}
 	if len(command.Options) != len(wantOptions) {
 		t.Fatalf("len(Options) = %d, want %d", len(command.Options), len(wantOptions))
@@ -219,6 +219,15 @@ func TestEditSlashCommand(t *testing.T) {
 		if option.MinLength != nil {
 			t.Errorf("option %q MinLength = %d, want unset so that 9:30 is accepted", option.Name, *option.MinLength)
 		}
+	}
+}
+
+func TestScheduleFieldMaxLengths(t *testing.T) {
+	if dateFieldMaxLength != 5 {
+		t.Errorf("dateFieldMaxLength = %d, want 5", dateFieldMaxLength)
+	}
+	if timeFieldMaxLength != 5 {
+		t.Errorf("timeFieldMaxLength = %d, want 5", timeFieldMaxLength)
 	}
 }
 
@@ -260,10 +269,13 @@ func TestEditFromMessage_ShowsModalWithCurrentSchedule(t *testing.T) {
 		t.Error("modal has no title")
 	}
 	inputs := textInputsOf(t, response.Data.Components)
-	want := []struct{ id, value string }{
-		{"date", "12/10"},
-		{"start-time", "00:00"},
-		{"end-time", "23:59"},
+	want := []struct {
+		id, value string
+		maxLength int
+	}{
+		{"date", "12/10", dateFieldMaxLength},
+		{"start-time", "00:00", timeFieldMaxLength},
+		{"end-time", "23:59", timeFieldMaxLength},
 	}
 	if len(inputs) != len(want) {
 		t.Fatalf("got %d text inputs, want %d", len(inputs), len(want))
@@ -284,8 +296,8 @@ func TestEditFromMessage_ShowsModalWithCurrentSchedule(t *testing.T) {
 		if input.Style != discordgo.TextInputShort {
 			t.Errorf("input %q style = %v, want %v", input.CustomID, input.Style, discordgo.TextInputShort)
 		}
-		if input.MaxLength != 5 {
-			t.Errorf("input %q MaxLength = %d, want 5", input.CustomID, input.MaxLength)
+		if input.MaxLength != want[i].maxLength {
+			t.Errorf("input %q MaxLength = %d, want %d", input.CustomID, input.MaxLength, want[i].maxLength)
 		}
 		if input.MinLength != 0 {
 			t.Errorf("input %q MinLength = %d, want unset so that 9:30 is accepted", input.CustomID, input.MinLength)
