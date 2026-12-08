@@ -13,6 +13,7 @@
       "command(regex:.*-(exec|toolexec|vettool).*)",
       "command(regex:.*--output.*)",
       "command(regex:.*--ext-diff.*)",
+      "command(regex:(^|.*[^-A-Za-z0-9_ .,:'/=@#+]) *git +(log|show|diff|ls-files)[A-Za-z0-9_-].*)",
       "command(regex:.*[$][({].*)",
       "command(regex:.*[`].*)",
       "command(regex:.*[<>].*)"
