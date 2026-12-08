@@ -135,7 +135,7 @@ This will create a Docker image optimized for arm64 architecture.
 
 ### Manual Deployment
 
-1. Ensure you have Go 1.23 or later installed
+1. Ensure you have Go 1.27.4 or later installed
 2. Clone the repository:
    ```bash
    git clone https://github.com/Sut103/discord-7dayspoll.git
