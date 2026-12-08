@@ -32,7 +32,7 @@ func correctEventsFromResultMessage(session pollSession, message *discordgo.Mess
 	if err != nil {
 		return err
 	}
-	if !isFinalizedBotPoll(pollMessage, botUserID) {
+	if !isFinalizedBotPoll(pollMessage, botUserID, now) {
 		return nil
 	}
 	events, err := session.GuildScheduledEvents(message.GuildID, false)
@@ -75,7 +75,7 @@ func correctGuildEvents(session pollSession, guildID, botUserID string, now time
 			errs = append(errs, err)
 			continue
 		}
-		if !isFinalizedBotPoll(pollMessage, botUserID) {
+		if !isFinalizedBotPoll(pollMessage, botUserID, now) {
 			continue
 		}
 		if err := correctLinkedEvents(session, guildID, events, pollMessage, botUserID, now); err != nil {
@@ -130,8 +130,8 @@ func correctedEventName(parsed votingEventTitle) string {
 	return parsed.Title
 }
 
-func isFinalizedBotPoll(message *discordgo.Message, botUserID string) bool {
-	return message != nil && message.Author != nil && message.Author.ID == botUserID && isFinalized(message.Poll)
+func isFinalizedBotPoll(message *discordgo.Message, botUserID string, now time.Time) bool {
+	return message != nil && message.Author != nil && message.Author.ID == botUserID && isFinalized(message.Poll, now)
 }
 
 func isPendingVotingEvent(event *discordgo.GuildScheduledEvent, botUserID string) bool {

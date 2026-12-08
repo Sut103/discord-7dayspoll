@@ -78,6 +78,7 @@ func (c *candidateCache) candidates(session pollSession, channelID, botUserID st
 		return nil, err
 	}
 
+	now := time.Now()
 	var candidates []candidate
 	for _, message := range messages {
 		// Another application's poll can be neither ended, deleted nor edited by this bot, so it is never a candidate.
@@ -88,16 +89,15 @@ func (c *candidateCache) candidates(session pollSession, channelID, botUserID st
 			messageID: message.ID,
 			title:     message.Poll.Question.Text,
 			creatorID: pollCreatorID(message),
-			finalized: isFinalized(message.Poll),
+			finalized: isFinalized(message.Poll, now),
 		})
 	}
 
-	c.store(channelID, candidates)
+	c.store(channelID, candidates, now)
 	return candidates, nil
 }
 
-func (c *candidateCache) store(channelID string, candidates []candidate) {
-	now := time.Now()
+func (c *candidateCache) store(channelID string, candidates []candidate, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.entries[channelID] = cacheEntry{candidates: candidates, fetchedAt: now}

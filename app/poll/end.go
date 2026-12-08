@@ -40,7 +40,7 @@ func canEndPoll(interaction *discordgo.Interaction, message *discordgo.Message) 
 	return hasManageMessages(interaction)
 }
 
-func isFinalized(poll *discordgo.Poll) bool {
+func isFinalized(poll *discordgo.Poll, now time.Time) bool {
 	if poll == nil {
 		return false
 	}
@@ -48,7 +48,7 @@ func isFinalized(poll *discordgo.Poll) bool {
 		return true
 	}
 	// Results may be null even when fetching.
-	return poll.Expiry != nil && time.Now().After(*poll.Expiry)
+	return poll.Expiry != nil && now.After(*poll.Expiry)
 }
 
 var (

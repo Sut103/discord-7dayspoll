@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -42,7 +43,7 @@ func DeleteFromMessage(session pollSession, interaction *discordgo.Interaction, 
 	if message == nil {
 		return respondEphemeral(session, interaction, failure)
 	}
-	return confirmDeletion(session, interaction, message, botUserID, i18n)
+	return confirmDeletion(session, interaction, message, botUserID, i18n, time.Now())
 }
 
 func DeleteFromSlash(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
@@ -51,7 +52,7 @@ func DeleteFromSlash(session pollSession, interaction *discordgo.Interaction, bo
 	if message == nil {
 		return respondEphemeral(session, interaction, failure)
 	}
-	return confirmDeletion(session, interaction, message, botUserID, i18n)
+	return confirmDeletion(session, interaction, message, botUserID, i18n, time.Now())
 }
 
 func IsDeleteButton(customID string) bool {
@@ -67,7 +68,7 @@ func HandleDeleteButton(session pollSession, interaction *discordgo.Interaction,
 	if action == deleteActionCancel {
 		return cancelDeletion(session, interaction, messageID, i18n)
 	}
-	return executeDeletion(session, interaction, messageID, botUserID, i18n)
+	return executeDeletion(session, interaction, messageID, botUserID, i18n, time.Now())
 }
 
 func deleteCustomID(action, messageID string) string {
@@ -96,7 +97,7 @@ func isPollCreator(interaction *discordgo.Interaction, message *discordgo.Messag
 	return id != "" && id == pollCreatorID(message)
 }
 
-func deletionRejection(interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n) (string, bool) {
+func deletionRejection(interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n, now time.Time) (string, bool) {
 	// Checked before the poll's own state so a member without rights learns nothing about it.
 	if !isPollCreator(interaction, message, botUserID) {
 		return i18n.PollDeleteNoPermission, true
@@ -104,14 +105,14 @@ func deletionRejection(interaction *discordgo.Interaction, message *discordgo.Me
 	if message.Poll == nil {
 		return i18n.PollNotFound, true
 	}
-	if isFinalized(message.Poll) {
+	if isFinalized(message.Poll, now) {
 		return i18n.PollAlreadyEnded, true
 	}
 	return "", false
 }
 
-func confirmDeletion(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n) error {
-	if reason, rejected := deletionRejection(interaction, message, botUserID, i18n); rejected {
+func confirmDeletion(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n, now time.Time) error {
+	if reason, rejected := deletionRejection(interaction, message, botUserID, i18n, now); rejected {
 		return respondEphemeral(session, interaction, reason)
 	}
 	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
@@ -134,13 +135,13 @@ func cancelDeletion(session pollSession, interaction *discordgo.Interaction, mes
 	})
 }
 
-func executeDeletion(session pollSession, interaction *discordgo.Interaction, messageID, botUserID string, i18n I18n) error {
+func executeDeletion(session pollSession, interaction *discordgo.Interaction, messageID, botUserID string, i18n I18n, now time.Time) error {
 	// Re-fetched because the poll may have changed since the confirmation was shown.
 	message, err := session.ChannelMessage(interaction.ChannelID, messageID)
 	if err != nil || message == nil {
 		return respondEphemeral(session, interaction, i18n.PollTargetNotFound)
 	}
-	if reason, rejected := deletionRejection(interaction, message, botUserID, i18n); rejected {
+	if reason, rejected := deletionRejection(interaction, message, botUserID, i18n, now); rejected {
 		return respondEphemeral(session, interaction, reason)
 	}
 
