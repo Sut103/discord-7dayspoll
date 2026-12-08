@@ -144,7 +144,7 @@ Worker-Model: Gemini 4 Neon
   - リポジトリの書き込み権限: `repos/{owner}/{repo}/collaborators/{username}/permission` はプロキシが HTTP 403 で拒否するため使用しない。`gh api repos/{owner}/{repo}` と認証ユーザー情報を用い、対象アカウントの `type == "User"` かつ次のいずれかを満たすことを確認する
     1. `repos/{owner}/{repo}` の `owner.type == "User"` であり、対象アカウントの `id` および `login` が `owner.id`・`owner.login` と一致する
     2. 対象アカウントの `id` および `login` が認証ユーザーと一致し、かつ `repos/{owner}/{repo}` の `permissions.push == true` である
-    - API呼び出しの失敗時や上記のいずれにも該当しない場合は、書き込み権限を確認できないものとして扱う。「1. 着手」では条件不成立として何もせず終了し、「2. 計画と委任」では仕様の根拠から除く
+    - API呼び出しの失敗時や上記のいずれにも該当しない場合は、書き込み権限を確認できないものとして扱う。「1. 着手」の付与者の確認では条件不成立として何もせず終了し、「1. 着手」の可否判定・依存の確認および「2. 計画と委任」では仕様の根拠から除く
 - GitHubへ投稿する文章（Issueコメント・PR本文・PRコメント）は、投稿前に文章レビュアーで添削する
   - 通常: 「ラッパーの呼び出し」の手順で、役割 `writing` と標準階層のモデルを指定して起動する。プロンプトには `.claude/agents/japanese-writing-reviewer.md` の観点・出力形式を含める
   - 使用不可時: `japanese-writing-reviewer`
