@@ -1,29 +1,37 @@
 name: タスク
-description: 機能追加・不具合修正・改善などの作業
+description: 目的・受け入れ条件・制約が確定した、仕様化済みの作業
 body:
+  - type: markdown
+    attributes:
+      value: 実装の具体は実装者に委ね、目的と完了時の状態を記載する。記述規則は CONTRIBUTING.md の「Issue」節を参照
   - type: textarea
     id: purpose
     attributes:
       label: 目的
-      description: 解決したい課題と、その理由
+      description: 誰が、何のために、何をできるようになるか。現状の課題は、判断に要る範囲で簡潔に記載する
     validations:
       required: true
   - type: textarea
     id: acceptance
     attributes:
       label: 受け入れ条件
-      description: 完了を判定できる具体的な条件。箇条書きを推奨
+      description: 完了時の状態を、振る舞い・出力・CI結果等で判定できる形で記載する。変更箇所・設定値・手順・検証コマンドは記載しない。箇条書きを推奨
       placeholder: |
         - [ ]
     validations:
       required: true
   - type: textarea
+    id: constraints
+    attributes:
+      label: 制約
+      description: 実装者に委ねられない条件のみ（安全・権限・不可逆な操作・外部影響に関わる条件、整合のために固定が必要な確定方針と理由）。値や手段ではなく、満たすべき条件として記載する
+  - type: textarea
     id: out-of-scope
     attributes:
       label: スコープ外
-      description: 本Issueで扱わない事項
+      description: 本Issueで扱わない事項。他Issueで扱う事項は番号を付記する
   - type: textarea
     id: notes
     attributes:
       label: 補足
-      description: 実装方針の制約、参考情報など
+      description: 他Issueへの依存と着手の条件（守るべき前提）、リポジトリから読み取りにくい事実（参考情報）。手順は記載しない
