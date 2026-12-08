@@ -9,13 +9,17 @@
       "command(git status)",
       "command(git diff)",
       "command(git log)",
-      "command(git show)"
+      "command(git show)",
+      "command(git add)",
+      "command(git commit)"
     ],
     "deny": [
       "read_url(*)",
       "command(regex:.*-(exec|toolexec|vettool).*)",
       "command(regex:.*--output.*)",
-      "command(regex:.*--ext-diff.*)"
+      "command(regex:.*--ext-diff.*)",
+      "command(regex:(^|.*[^-A-Za-z0-9_ .,:'/=@#+]) *git +(status|diff|log|show|add|commit)[A-Za-z0-9_-].*)",
+      "command(regex:(^|.*[^-A-Za-z0-9_ .,:'/=@#+]) *git +commit([^A-Za-z0-9_-].*)?(--am|--au|--res|--reu|--ree| -[cC]( |$)).*)"
     ]
   }
 }
