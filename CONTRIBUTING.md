@@ -25,6 +25,7 @@
 
 - `main` への直接pushは禁止
 - PRは原則1 Issueに1本とする
+- Dependabotが作成する依存更新PRは、本流れの対象外とする。AIエージェントが判定と根拠の要点をPRコメントに記録し（[AGENTS.md](AGENTS.md)「Dependabot PR対応手順」）、人間がマージ可否を判断してマージする
 
 ## Issue
 
