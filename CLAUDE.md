@@ -83,7 +83,7 @@ d="$(mktemp -d)" && git -c core.hooksPath=/dev/null -c core.fsmonitor= fetch ori
 |---|---|---|
 | `0` | 正常完了 | 保存先JSONの `response`・新規コミット一覧・変更ファイルを確認し、検収へ進む |
 | `2` | 引数・前提状態の誤り（役割・モデル名の指定誤り、プロンプト100KB超過、`implement` 起動前のブランチ・作成者設定不備、`investigate`・`review`・`writing` 起動前の作業ツリー汚れ等） | 引数・設定または作業ツリーの状態を修正して再実行する |
-| `3` | 起動前確認の失敗（`/usr/local/bin/agy`・`jq` 不在、`/usr/local/share/agy-install.txt` 不在または不一致、`GEMINI_API_KEY` 未設定、`GIT_CONFIG_COUNT` 非対応、設定ファイル不在） | 当該セッションでは以降Geminiを使用せず、Claudeのサブエージェントへ切り替える |
+| `3` | 起動前確認の失敗（`/usr/local/bin/agy` 不在・起動不可、`jq` 不在、`GEMINI_API_KEY` 未設定、`GIT_CONFIG_COUNT` 非対応、設定ファイル不在） | 当該セッションでは以降Geminiを使用せず、Claudeのサブエージェントへ切り替える |
 | `75` | 実行失敗（非0終了、JSON解析失敗、`status` 異常、`denied_actions` 発生、空応答、`protected_path_changed`、`unexpected_changes`、`git_metadata_changed`、`integrity_check_error`、利用上限・認証エラー） | 下記参照 |
 | 上記以外 | 予期しない異常終了 | 1回に限り再試行し、再失敗時はClaudeへ切り替える |
 

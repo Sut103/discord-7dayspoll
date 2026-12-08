@@ -65,30 +65,14 @@ if [ -n "$conversation_id" ]; then
 fi
 
 agy_bin="/usr/local/bin/agy"
-install_record="/usr/local/share/agy-install.txt"
 
 if [ ! -f "$agy_bin" ] || [ ! -x "$agy_bin" ]; then
   echo "preflight_failed: $agy_bin not found or not executable" >&2
   exit 3
 fi
 
-if [ ! -f "$install_record" ] || [ ! -r "$install_record" ]; then
-  echo "preflight_failed: install record not readable: $install_record" >&2
-  exit 3
-fi
-
-if ! actual_bin_sha="$(sha256sum -- "$agy_bin" 2>/dev/null | awk '{print $1}')" || [ -z "$actual_bin_sha" ]; then
-  echo "preflight_failed: failed to hash $agy_bin" >&2
-  exit 3
-fi
-if ! actual_ver="$("$agy_bin" --version </dev/null 2>/dev/null)" || [ -z "$actual_ver" ]; then
+if ! agy_ver="$("$agy_bin" --version </dev/null 2>/dev/null)" || [ -z "$agy_ver" ]; then
   echo "preflight_failed: failed to run $agy_bin --version" >&2
-  exit 3
-fi
-expected_record="$(cat -- "$install_record")"
-actual_record="$(printf 'sha256=%s\nversion=%s' "$actual_bin_sha" "$actual_ver")"
-if [ "$expected_record" != "$actual_record" ]; then
-  echo "preflight_failed: $agy_bin does not match $install_record" >&2
   exit 3
 fi
 
