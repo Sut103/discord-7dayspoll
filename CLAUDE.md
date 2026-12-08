@@ -108,7 +108,7 @@ d="$(mktemp -d)" && git -c core.hooksPath=/dev/null -c core.fsmonitor= fetch ori
 - 整合性違反以外の理由で `implement` の途中にClaudeへ切り替える際は、並列実行中の全ワーカーが完了した後に当該 `worktree` の未コミットの変更を破棄し、途中のコミットを確認する
   - 検収条件を満たさないコミットがある場合は、委任前の基点SHAへ `reset --hard` で戻す
   - 検収条件を満たす `test:` コミットのみが残る場合は、その `worktree` と枝ブランチを引き継いで実装以降を `implementer` へ委任してよい
-- 所定の系統を別の系統で代替した場合は、その旨と理由をPR本文の「補足」に記載する
+- 所定の系統を別の系統で代替した場合は、その旨と理由をPR本文の「補足」に記載する。Dependabot PR対応手順では、PR本文を編集せず、完了時の出力に含める
 - Geminiワーカーを使用した場合は、ラッパーが出力したトークン使用量をPR本文には記載せず、リーダーの完了時の出力に含める
 
 ## コミットの作成者の設定
@@ -139,7 +139,7 @@ Worker-Model: Gemini 4 Neon
 
 ## GitHub操作
 
-- クラウドセッションでは GitHub MCP ツール（`mcp__github__*`）を使う
+- クラウドセッションでは GitHub MCP ツール（`mcp__github__*`）を使う。ただし AGENTS.md「Dependabot PR対応手順」におけるPR・コミット・コメント・CI結果の取得は、外部文書を判定担当のコンテキストへ読み込まないよう、`gh api` の `--jq` で項目を抽出して行う（`.claude/skills/review-dependabot-pr/` 参照）
 - AGENTS.md「1. 着手」「2. 計画と委任」における付与者・作成者・コメントの確認には REST API（`gh api`）を用いる。認証ユーザーのログイン名とIDは「コミットの作成者の設定」の手順で取得する
   - 直近の `ai:ready` 付与者: `gh api repos/{owner}/{repo}/issues/{issue_number}/events --paginate` のうち、`event == "labeled"` かつ `label.name == "ai:ready"` の最新イベントの `actor`（`actor.type == "User"` であること）
   - アプリ経由の操作（`performed_via_github_app` が `null` でないもの）の扱い
