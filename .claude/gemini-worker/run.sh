@@ -739,11 +739,8 @@ protected_paths=(
   .claude
   .agents
   .gemini
-  .github
-  AGENTS.md
-  CLAUDE.md
-  GEMINI.md
-  CONTRIBUTING.md
+  .github/workflows
+  .github/scripts
 )
 
 protected_paths_fingerprint_into() {
