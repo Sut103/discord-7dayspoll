@@ -30,7 +30,7 @@
 
 ワーカー作業のうち、実装・修正、コード調査、文章レビューには、ラッパースクリプト経由で Gemini（`agy`）を優先使用する。役割ごとの割り当ては「系統の割り当て」に従う。モデル名は [GEMINI.md](GEMINI.md) の「モデル階層の対応」に従う。
 
-- 保護パス（`.claude/`・`.agents/`・`.gemini/`・`.github/`・`AGENTS.md`・`CLAUDE.md`・`GEMINI.md`・`CONTRIBUTING.md`）に変更が及ぶ作業単位は、Geminiワーカーを用いず Claude の `implementer` へ委任する
+- 保護パス（`.claude/`・`.agents/`・`.gemini/`・`.github/workflows/`・`.github/scripts/`）に変更が及ぶ作業単位は、Geminiワーカーを用いず Claude の `implementer` へ委任する。保護パスは、ワーカーの権限設定と、人のレビューより前にCIで実行されるものに限る。文書やテンプレートは、マージ前のレビューで確認できるため含めない
 - AGENTS.md「再レビューの契機」におけるワーカー起動用の設定パスは `.claude/gemini-worker/` とする
 
 ### 系統の割り当て
