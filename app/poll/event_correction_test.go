@@ -534,3 +534,44 @@ func TestCorrectEventsOnStartup_IgnoresPollsOfOtherAuthors(t *testing.T) {
 		t.Errorf("edits = %+v, want none", fake.guildScheduledEventEdits)
 	}
 }
+
+func TestCorrectEventsFromResultMessage_ExpiryBoundary(t *testing.T) {
+	now := tokyoDate(t, time.September, 1, 12, 0, 0)
+	past := now.Add(-time.Second)
+	exact := now
+
+	pollWithExpiry := func(expiry *time.Time) *discordgo.Message {
+		m := newFinalizedPollMessage(testPollMessageID)
+		m.Poll.Results.Finalized = false
+		m.Poll.Expiry = expiry
+		return m
+	}
+
+	t.Run("passed Expiry relative to now edits the linked event", func(t *testing.T) {
+		fake := &fakePollSession{
+			channelMessageResult:       pollWithExpiry(&past),
+			guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{newVotingEvent(t, testEventID, pollMessageURL())},
+		}
+
+		if err := correctEventsFromResultMessage(fake, newPollResultMessage(), testBotUserID, now); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(fake.guildScheduledEventEdits) != 1 {
+			t.Fatalf("edits = %+v, want exactly one", fake.guildScheduledEventEdits)
+		}
+	})
+
+	t.Run("Expiry equal to now is treated as still running", func(t *testing.T) {
+		fake := &fakePollSession{
+			channelMessageResult:       pollWithExpiry(&exact),
+			guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{newVotingEvent(t, testEventID, pollMessageURL())},
+		}
+
+		if err := correctEventsFromResultMessage(fake, newPollResultMessage(), testBotUserID, now); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(fake.guildScheduledEventEdits) != 0 {
+			t.Errorf("edits = %+v, want none", fake.guildScheduledEventEdits)
+		}
+	})
+}

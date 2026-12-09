@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -143,7 +144,7 @@ func TestEndPoll_NoPermission(t *testing.T) {
 	fake := &fakePollSession{}
 	i18n := GetI18n(discordgo.EnglishUS)
 
-	if err := endPoll(fake, newBystanderInteraction(), newPollMessage(), i18n); err != nil {
+	if err := endPoll(fake, newBystanderInteraction(), newPollMessage(), i18n, fixedNow); err != nil {
 		t.Fatalf("endPoll returned unexpected error: %v", err)
 	}
 
@@ -170,7 +171,7 @@ func TestEndPoll_NoPermissionHidesPollState(t *testing.T) {
 
 	for _, message := range []*discordgo.Message{newPollMessage(), messageWithoutPoll, endedMessage} {
 		fake := &fakePollSession{}
-		if err := endPoll(fake, newBystanderInteraction(), message, i18n); err != nil {
+		if err := endPoll(fake, newBystanderInteraction(), message, i18n, fixedNow); err != nil {
 			t.Fatalf("endPoll returned unexpected error: %v", err)
 		}
 		if got := respondedContent(t, fake); got != i18n.PollEndNoPermission {
@@ -185,7 +186,7 @@ func TestEndPoll_PollNotFound(t *testing.T) {
 	message := newPollMessage()
 	message.Poll = nil
 
-	if err := endPoll(fake, newCreatorInteraction(), message, i18n); err != nil {
+	if err := endPoll(fake, newCreatorInteraction(), message, i18n, fixedNow); err != nil {
 		t.Fatalf("endPoll returned unexpected error: %v", err)
 	}
 
@@ -204,7 +205,7 @@ func TestEndPoll_AlreadyEnded(t *testing.T) {
 	message := newPollMessage()
 	message.Poll.Results = &discordgo.PollResults{Finalized: true}
 
-	if err := endPoll(fake, newCreatorInteraction(), message, i18n); err != nil {
+	if err := endPoll(fake, newCreatorInteraction(), message, i18n, fixedNow); err != nil {
 		t.Fatalf("endPoll returned unexpected error: %v", err)
 	}
 
@@ -221,7 +222,7 @@ func TestEndPoll_Success(t *testing.T) {
 	fake := &fakePollSession{pollExpireResult: newPollMessage()}
 	i18n := GetI18n(discordgo.EnglishUS)
 
-	if err := endPoll(fake, newCreatorInteraction(), newPollMessage(), i18n); err != nil {
+	if err := endPoll(fake, newCreatorInteraction(), newPollMessage(), i18n, fixedNow); err != nil {
 		t.Fatalf("endPoll returned unexpected error: %v", err)
 	}
 
@@ -244,7 +245,7 @@ func TestEndPoll_ModeratorCanEndSomeoneElsesPoll(t *testing.T) {
 	fake := &fakePollSession{pollExpireResult: newPollMessage()}
 	i18n := GetI18n(discordgo.EnglishUS)
 
-	if err := endPoll(fake, newModeratorInteraction(), newPollMessage(), i18n); err != nil {
+	if err := endPoll(fake, newModeratorInteraction(), newPollMessage(), i18n, fixedNow); err != nil {
 		t.Fatalf("endPoll returned unexpected error: %v", err)
 	}
 
@@ -261,7 +262,7 @@ func TestEndPoll_PollExpireError(t *testing.T) {
 	fake := &fakePollSession{pollExpireErr: errors.New("expire failed")}
 	i18n := GetI18n(discordgo.EnglishUS)
 
-	if err := endPoll(fake, newCreatorInteraction(), newPollMessage(), i18n); err != nil {
+	if err := endPoll(fake, newCreatorInteraction(), newPollMessage(), i18n, fixedNow); err != nil {
 		t.Fatalf("endPoll returned unexpected error: %v", err)
 	}
 
@@ -279,7 +280,7 @@ func TestEndPoll_DeferError(t *testing.T) {
 	fake := &fakePollSession{interactionRespondErr: wantErr}
 	i18n := GetI18n(discordgo.EnglishUS)
 
-	err := endPoll(fake, newCreatorInteraction(), newPollMessage(), i18n)
+	err := endPoll(fake, newCreatorInteraction(), newPollMessage(), i18n, fixedNow)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("err = %v, want %v", err, wantErr)
 	}
@@ -456,11 +457,53 @@ func TestEndPoll_PollExpiredMeanwhile(t *testing.T) {
 		Message: &discordgo.APIErrorMessage{Code: pollExpiredErrorCode, Message: "Poll expired"},
 	}}
 
-	if err := endPoll(fake, newCreatorInteraction(), newPollMessage(), i18n); err != nil {
+	if err := endPoll(fake, newCreatorInteraction(), newPollMessage(), i18n, fixedNow); err != nil {
 		t.Fatalf("endPoll returned unexpected error: %v", err)
 	}
 
 	if got := editedContent(t, fake); got != i18n.PollAlreadyEnded {
 		t.Errorf("content = %q, want %q", got, i18n.PollAlreadyEnded)
 	}
+}
+
+func TestEndPoll_ExpiryBoundary(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	past := fixedNow.Add(-time.Second)
+	exact := fixedNow
+
+	t.Run("passed Expiry is treated as already ended", func(t *testing.T) {
+		fake := &fakePollSession{}
+		message := newPollMessage()
+		message.Poll.Expiry = &past
+
+		if err := endPoll(fake, newCreatorInteraction(), message, i18n, fixedNow); err != nil {
+			t.Fatalf("endPoll returned unexpected error: %v", err)
+		}
+
+		wantCalls := []string{"InteractionRespond"}
+		if !reflect.DeepEqual(fake.calls, wantCalls) {
+			t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+		}
+		if got := respondedContent(t, fake); got != i18n.PollAlreadyEnded {
+			t.Errorf("content = %q, want %q", got, i18n.PollAlreadyEnded)
+		}
+	})
+
+	t.Run("Expiry equal to now is still running", func(t *testing.T) {
+		message := newPollMessage()
+		message.Poll.Expiry = &exact
+		fake := &fakePollSession{pollExpireResult: message}
+
+		if err := endPoll(fake, newCreatorInteraction(), message, i18n, fixedNow); err != nil {
+			t.Fatalf("endPoll returned unexpected error: %v", err)
+		}
+
+		wantCalls := []string{"InteractionRespond", "PollExpire", "InteractionResponseEdit"}
+		if !reflect.DeepEqual(fake.calls, wantCalls) {
+			t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+		}
+		if got := editedContent(t, fake); got != i18n.PollEndSuccess {
+			t.Errorf("content = %q, want %q", got, i18n.PollEndSuccess)
+		}
+	})
 }

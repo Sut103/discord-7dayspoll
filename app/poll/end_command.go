@@ -3,6 +3,7 @@ package poll
 import (
 	"errors"
 	"log"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -35,7 +36,7 @@ func EndFromMessage(session pollSession, interaction *discordgo.Interaction) err
 	if message == nil {
 		return respondEphemeral(session, interaction, failure)
 	}
-	return endPoll(session, interaction, message, i18n)
+	return endPoll(session, interaction, message, i18n, time.Now())
 }
 
 func EndFromSlash(session pollSession, interaction *discordgo.Interaction) error {
@@ -44,10 +45,10 @@ func EndFromSlash(session pollSession, interaction *discordgo.Interaction) error
 	if message == nil {
 		return respondEphemeral(session, interaction, failure)
 	}
-	return endPoll(session, interaction, message, i18n)
+	return endPoll(session, interaction, message, i18n, time.Now())
 }
 
-func endPoll(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, i18n I18n) error {
+func endPoll(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, i18n I18n, now time.Time) error {
 	// Checked before the poll's own state so a member without rights learns nothing about it.
 	if !canEndPoll(interaction, message) {
 		return respondEphemeral(session, interaction, i18n.PollEndNoPermission)
@@ -55,7 +56,7 @@ func endPoll(session pollSession, interaction *discordgo.Interaction, message *d
 	if message.Poll == nil {
 		return respondEphemeral(session, interaction, i18n.PollNotFound)
 	}
-	if isFinalized(message.Poll) {
+	if isFinalized(message.Poll, now) {
 		return respondEphemeral(session, interaction, i18n.PollAlreadyEnded)
 	}
 

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -642,4 +643,30 @@ func TestHandleDeleteButton_MalformedCustomID(t *testing.T) {
 			assertEphemeralRejection(t, fake, i18n.PollTargetNotFound)
 		})
 	}
+}
+
+func TestDeletionRejection_ExpiryBoundary(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	past := fixedNow.Add(-time.Second)
+	exact := fixedNow
+
+	t.Run("passed Expiry is rejected as already ended", func(t *testing.T) {
+		message := newDeletablePollMessage()
+		message.Poll.Expiry = &past
+
+		reason, rejected := deletionRejection(inGuild(newCreatorInteraction()), message, testBotUserID, i18n, fixedNow)
+		if !rejected || reason != i18n.PollAlreadyEnded {
+			t.Errorf("deletionRejection() = (%q, %v), want (%q, true)", reason, rejected, i18n.PollAlreadyEnded)
+		}
+	})
+
+	t.Run("Expiry equal to now is not rejected", func(t *testing.T) {
+		message := newDeletablePollMessage()
+		message.Poll.Expiry = &exact
+
+		reason, rejected := deletionRejection(inGuild(newCreatorInteraction()), message, testBotUserID, i18n, fixedNow)
+		if rejected || reason != "" {
+			t.Errorf("deletionRejection() = (%q, %v), want (%q, false)", reason, rejected, "")
+		}
+	})
 }
