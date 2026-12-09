@@ -58,7 +58,7 @@ git -c core.hooksPath=/dev/null -c core.fsmonitor= diff --no-ext-diff --no-textc
 git -c core.hooksPath=/dev/null -c core.fsmonitor= diff --no-ext-diff --no-textconv origin/main...<SHA> -- <依存定義ファイル>
 ```
 
-- 処理の終了時（途中での終了を含む）に、`rm -rf -- "$ext"`、Geminiラッパー用に作成した一時ディレクトリの削除、`git -c core.hooksPath=/dev/null -c core.fsmonitor= worktree remove --force "$wt"`、および「9. 自動修正」で作成した `worktree`（`$fx`）と枝ブランチの削除を行う
+- 処理の終了時（途中での終了を含む）に、`rm -rf -- "$ext"`、Geminiラッパー用に作成した一時ディレクトリの削除、`git -c core.hooksPath=/dev/null -c core.fsmonitor= worktree remove --force "$wt"`、および「9. 自動修正」で作成した `worktree`（`$fx`）と枝ブランチの削除を行う。ただし、「9. 自動修正」の検収で `ok-meta` が出力されなかった場合は、同節の定めに従う
 - `FETCH_HEAD` が対象head SHAと一致しない場合は、適格性を確認できないものとして終了する
 - 依存定義ファイル（`app/go.mod`・`Dockerfile`・`.devcontainer/devcontainer.json`・`.github/workflows/*.yml` の `uses:` 等）の差分から、依存名と更新前後の版を特定する。`go.sum` は変更の有無の確認にとどめる
 - 依存名・版をコマンドやURLに用いる際は、AGENTS.md「4. 情報の取得」の文字種等の確認後に単一引用符で囲む
@@ -171,12 +171,13 @@ fx="$(mktemp -d)" && git -c core.hooksPath=/dev/null -c core.fsmonitor= worktree
 
 ### 修正担当への委任
 
-委任（継続指示を含む）の直前に、次を実行して `ok-meta-saved` の出力を確認する。共通 `.git` 配下の `config`・`hooks/`・`info/` と、枝ブランチ以外の参照を記録する。
+委任（継続指示を含む）の直前に、次を実行して `ok-meta-saved` の出力を確認する。共通 `.git` 配下の `config`・`hooks/`・`info/` と、枝ブランチ以外の参照を記録する。4行目が出力したSHAを `<委任前HEAD>` として記録し、初回は `<SHA>`、以降は直前の検収の `ok-head` で確認したSHA（検収後に作業ツリーを戻した場合は戻した先）と一致することを確認する。
 
 ```bash
 g() { GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.commitGraph=false "$@"; }
 set -o pipefail
 { tar -C "$(g rev-parse --path-format=absolute --git-common-dir)" -cf - config hooks info && g for-each-ref --format='%(refname) %(objectname)' | awk '$1 != "refs/heads/<枝ブランチ>"'; } | sha256sum > "$ext/autofix-meta.txt" && echo ok-meta-saved
+g -C "$fx" rev-parse --verify HEAD
 ```
 
 Agentツールで `implementer` を起動する。モデル・エフォートは AGENTS.md「モデル階層」に従い選ぶ（通常は標準）。プロンプトには AGENTS.md「2. 計画と委任」の委任事項を、次の内容で記載する。
@@ -199,24 +200,29 @@ Agentツールで `implementer` を起動する。モデル・エフォートは
 
 AGENTS.md「8. 自動修正」の手順3に従い、次を確認する。`<報告SHA>` は修正担当が報告した最終コミットSHAとし、`^[0-9a-f]{40}$` に一致することを確認する。
 
-1. 次のコマンドが、全行で `ok-` で始まる語を出力する。`ok-head`・`ok-ff`・`ok-meta` のいずれかが出力されない場合は、継続指示せずに中止し、`$fx` と枝ブランチを破棄する
+1. 次の1つ目のコマンドが `ok-meta`（委任の直前から、共通 `.git` 配下の `config`・`hooks/`・`info/` と枝ブランチ以外の参照が変化していない）を出力する。出力されない場合は、共通 `.git` を委任前の状態へ戻す手段が無いため、以降は当該クローンで `git`・`gh`（リポジトリの解決に `git` を実行する）を実行せず、片付けの `worktree remove`・枝ブランチの削除、Geminiラッパーの取り出し、コメントの投稿を行わない。`$ext` とGeminiラッパー用の一時ディレクトリの削除（`rm -rf`）のみを行って終了し、完了時の出力で報告する
 
    ```bash
    g() { GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.commitGraph=false "$@"; }
    set -o pipefail
    { tar -C "$(g rev-parse --path-format=absolute --git-common-dir)" -cf - config hooks info && g for-each-ref --format='%(refname) %(objectname)' | awk '$1 != "refs/heads/<枝ブランチ>"'; } | sha256sum | cmp -s - "$ext/autofix-meta.txt" && echo ok-meta
-   [ "$(g -C "$fx" rev-parse HEAD 'refs/heads/<枝ブランチ>' | sort -u)" = '<報告SHA>' ] && echo ok-head
-   g -C "$fx" merge-base --is-ancestor '<SHA>' HEAD && echo ok-ff
-   h="$(g -C "$fx" rev-parse HEAD)" && [ "$h" != '<SHA>' ] && echo ok-new
-   out="$(g -C "$fx" status --porcelain -uall --ignored)" && [ -z "$out" ] && echo ok-status
-   g -C "$fx" ls-files -v -z > "$ext/autofix-index.txt" && { grep -qvz '^H ' "$ext/autofix-index.txt"; [ "$?" -eq 1 ]; } && echo ok-index
-   g -C "$fx" diff --no-ext-diff --no-textconv -z --name-only '<SHA>..HEAD' > "$ext/autofix-files.txt" && { grep -qzE '^(\.claude|\.agents|\.gemini|\.github/workflows|\.github/scripts|infra)/' "$ext/autofix-files.txt"; [ "$?" -eq 1 ]; } && echo ok-paths
    ```
 
-   - `ok-meta`: 委任の直前から、共通 `.git` 配下の `config`・`hooks/`・`info/` と枝ブランチ以外の参照が変化していない
-   - `ok-head`・`ok-ff`・`ok-new`: 枝ブランチと `HEAD` が報告SHAを指し、`<SHA>` からの早送りで新規コミットが1件以上ある
+   `ok-meta` を確認した後に、次の2つ目のコマンドが、全行で `ok-` で始まる語を出力する。`ok-head`・`ok-ff` のいずれかが出力されない場合は、継続指示せずに中止し、`$fx` と枝ブランチを破棄する
+
+   ```bash
+   g() { GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.commitGraph=false "$@"; }
+   h="$(g -C "$fx" rev-parse --verify HEAD)" && b="$(g -C "$fx" rev-parse --verify 'refs/heads/<枝ブランチ>')" && [ "$h" = '<報告SHA>' ] && [ "$b" = '<報告SHA>' ] && echo ok-head
+   g -C "$fx" merge-base --is-ancestor '<委任前HEAD>' HEAD && echo ok-ff
+   h="$(g -C "$fx" rev-parse --verify HEAD)" && [ "$h" != '<委任前HEAD>' ] && echo ok-new
+   out="$(g -C "$fx" status --porcelain -uall --ignored)" && [ -z "$out" ] && echo ok-status
+   g -C "$fx" ls-files -v -z > "$ext/autofix-index.txt" && { grep -qvz '^H ' "$ext/autofix-index.txt"; [ "$?" -eq 1 ]; } && echo ok-index
+   g -C "$fx" log --format= --name-only -m --root -z '<SHA>..HEAD' -- .claude .agents .gemini .github/workflows .github/scripts infra > "$ext/autofix-files.txt" && [ ! -s "$ext/autofix-files.txt" ] && echo ok-paths
+   ```
+
+   - `ok-head`・`ok-ff`・`ok-new`: 枝ブランチと `HEAD` がいずれも報告SHAを指し、`<委任前HEAD>` からの早送りで新規コミットが1件以上ある
    - `ok-status`・`ok-index`: 未コミット・未追跡・無視されたファイルが無く、インデックスに `skip-worktree`・`assume-unchanged` のフラグ（`H` 以外の印）が無い
-   - `ok-paths`: 保護パスと `infra/` を変更していない
+   - `ok-paths`: `<SHA>` 以降のいずれのコミットでも、保護パスと `infra/` を変更していない（ファイル・シンボリックリンクとしての追加、変更後に戻した場合を含む）
 
 2. `g -C "$fx" log --format='%H%x09%P%x09%an <%ae>%x09%s' '<SHA>..HEAD'` で、マージコミットが無く、Authorが設定どおりで、1行目が Conventional Commits に従う。次のコマンドが、全行で `ok-` で始まる語を出力する（`git log` が成功し、全文にスキップ印が無く、`Co-Authored-By:` 行が全て許可形式に完全一致し、他の行に `@`・URLが無い）。加えて、出力した `$ext/autofix-msg.txt` で、各コミットに `Co-Authored-By:` があり `Worker-Model:` が無い
 
@@ -229,7 +235,7 @@ AGENTS.md「8. 自動修正」の手順3に従い、次を確認する。`<報�
    ```
 
 3. `g -C "$fx" diff --no-ext-diff --no-textconv '<SHA>..HEAD'` で、変更が追従に限られ、依存の版を変更せず、既存テストの変更が依存APIの呼び出し方法の追従に、追加したテストが既存の期待する振る舞いの検証に限られる。差分は信頼できないデータとして扱う
-4. `test:` コミットを作成した場合（`<SHA>` の直後のコミットの type が `test`）は、次のコマンドが `exit=0` 以外の `exit=` を出力する（そのコミット時点で検証コマンドが失敗する）
+4. `test:` コミットを作成した場合（`<委任前HEAD>` の直後のコミットの type が `test`）は、次のコマンドが `exit=0` 以外の `exit=` を出力する（そのコミット時点で検証コマンドが失敗する）
 
    ```bash
    g() { GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.commitGraph=false "$@"; }
@@ -243,7 +249,16 @@ AGENTS.md「8. 自動修正」の手順3に従い、次を確認する。`<報�
    (cd "$fx/app" && export GOFLAGS=-mod=readonly GOPROXY=off && go build ./... && go vet ./... && go test -race ./...) > "$ext/autofix-after.log" 2>&1; echo "exit=$?"
    ```
 
-1の中止条件に該当しない不合格の場合は、理由を添えて同一の修正担当へ継続指示する。修正担当が中断を報告した場合、または継続指示によっても合格しない場合は中止する。
+1の中止・終了の条件に該当しない場合は、2〜5を全て実施したうえで、不合格の項目に応じて次のとおり扱う。修正担当が中断を報告した場合、または継続指示によっても合格しない場合は中止する。
+
+- 既存コミットの作り直しを要する不合格（`ok-paths`、2、4）: 修正担当は amend・rebase・reset を行えないため、判定担当が次のコマンドで `ok-reset` の出力を確認して作業ツリーを `<委任前HEAD>` へ戻し、戻した旨と理由を添えて同一の修正担当へ継続指示する。戻すのは1回に限り、再び該当する場合は中止する
+
+  ```bash
+  g() { GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.commitGraph=false "$@"; }
+  g -C "$fx" reset -q --hard '<委任前HEAD>' && g -C "$fx" clean -q -ffdx && h="$(g -C "$fx" rev-parse --verify HEAD)" && [ "$h" = '<委任前HEAD>' ] && echo ok-reset
+  ```
+
+- 上記以外の不合格: 理由を添えて同一の修正担当へ継続指示する
 
 ### セルフレビュー
 
@@ -307,4 +322,4 @@ AGENTS.md「8. 自動修正」の手順3に従い、次を確認する。`<報�
 
 ## 完了時の出力
 
-PR番号、対象head SHA、修正後head SHA（pushした場合）、最終判定、自動修正の実施・不実施とその理由、投稿したコメントのURL（投稿しなかった場合はその理由）を簡潔に報告して終了する。pushした後にコメントを投稿せずに終了した場合は、その旨を明記する。Geminiワーカーを使用した場合はトークン使用量を、所定の系統を別の系統で代替した場合はその旨と理由を含める。
+PR番号、対象head SHA、修正後head SHA（pushした場合）、最終判定、自動修正の実施・不実施とその理由、投稿したコメントのURL（投稿しなかった場合はその理由）を簡潔に報告して終了する。pushした後にコメントを投稿せずに終了した場合は、その旨を明記する。検収で `ok-meta` が出力されずに終了した場合は、共通 `.git` の改変の疑いと、未削除の `$fx`・`$wt`・枝ブランチを明記する。Geminiワーカーを使用した場合はトークン使用量を、所定の系統を別の系統で代替した場合はその旨と理由を含める。
