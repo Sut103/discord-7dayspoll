@@ -29,8 +29,32 @@ func newVotingEvent(t *testing.T, id, location string) *discordgo.GuildScheduled
 	return event
 }
 
+func newEnglishVotingEvent(t *testing.T, id, location string) *discordgo.GuildScheduledEvent {
+	t.Helper()
+	event := newVotingEvent(t, id, location)
+	event.Name = "(🗳️Voting)Team dinner"
+	event.ScheduledStartTime = time.Date(2025, time.September, 7, 0, 0, 0, 0, time.Local)
+	end := time.Date(2025, time.September, 7, 23, 59, 59, 0, time.Local)
+	event.ScheduledEndTime = &end
+	return event
+}
+
 func newResultPoll(votes ...int) *discordgo.Poll {
 	choices := []string{"09/01 (月)", "09/03 (水)", "09/05 (金)", "欠席"}
+	answers := make([]answerVotes, len(choices))
+	for i, choice := range choices {
+		answers[i] = answerVotes{text: choice}
+		if i < len(votes) {
+			answers[i].votes = votes[i]
+		}
+	}
+	p := newPollWithVotes(answers)
+	p.Results.Finalized = true
+	return p
+}
+
+func newEnglishResultPoll(votes ...int) *discordgo.Poll {
+	choices := []string{"09/01 (Mon)", "09/02 (Tue)", "09/05 (Fri)", "Absence"}
 	answers := make([]answerVotes, len(choices))
 	for i, choice := range choices {
 		answers[i] = answerVotes{text: choice}
@@ -86,6 +110,31 @@ func assertEdit(t *testing.T, edit scheduledEventEdit, guildID, eventID, name st
 	rest.Name, rest.ScheduledStartTime, rest.ScheduledEndTime = "", nil, nil
 	if !reflect.DeepEqual(rest, discordgo.GuildScheduledEventParams{}) {
 		t.Errorf("only name and times must be sent, got %+v", rest)
+	}
+}
+
+func assertNameOnlyEdit(t *testing.T, edit scheduledEventEdit, guildID, eventID, name string) {
+	t.Helper()
+	if edit.guildID != guildID || edit.eventID != eventID {
+		t.Errorf("edited %s/%s, want %s/%s", edit.guildID, edit.eventID, guildID, eventID)
+	}
+	params := edit.params
+	if params == nil {
+		t.Fatal("edit params = nil")
+	}
+	if params.Name != name {
+		t.Errorf("Name = %q, want %q", params.Name, name)
+	}
+	if params.ScheduledStartTime != nil {
+		t.Errorf("ScheduledStartTime = %v, want nil", params.ScheduledStartTime)
+	}
+	if params.ScheduledEndTime != nil {
+		t.Errorf("ScheduledEndTime = %v, want nil", params.ScheduledEndTime)
+	}
+	rest := *params
+	rest.Name = ""
+	if !reflect.DeepEqual(rest, discordgo.GuildScheduledEventParams{}) {
+		t.Errorf("only name must be sent, got %+v", rest)
 	}
 }
 
@@ -189,19 +238,98 @@ func ptrTime(v time.Time) *time.Time { return &v }
 func TestCorrectLinkedEvents_EmptyTitleFallsBackToDefault(t *testing.T) {
 	tests := []struct {
 		name      string
-		eventName string
+		event     func(t *testing.T) *discordgo.GuildScheduledEvent
+		poll      *discordgo.Poll
+		now       time.Time
+		wantName  string
+		nameOnly  bool
+		wantStart time.Time
+		wantEnd   time.Time
 	}{
-		{"prefix only", "(🗳️投票期間中)"},
-		{"whitespace after prefix", "(🗳️投票期間中)   "},
+		{
+			name: "japanese prefix only with confirmed day",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				e := newVotingEvent(t, testEventID, pollMessageURL())
+				e.Name = "(🗳️投票期間中)"
+				return e
+			},
+			poll:      newResultPoll(0, 3, 1, 5),
+			now:       tokyoDate(t, time.September, 1, 12, 0, 0),
+			wantName:  GetI18n(discordgo.Japanese).DefaultTitle,
+			wantStart: tokyoDate(t, time.September, 3, 0, 0, 0),
+			wantEnd:   tokyoDate(t, time.September, 3, 23, 59, 59),
+		},
+		{
+			name: "japanese whitespace after prefix with confirmed day",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				e := newVotingEvent(t, testEventID, pollMessageURL())
+				e.Name = "(🗳️投票期間中)   "
+				return e
+			},
+			poll:      newResultPoll(0, 3, 1, 5),
+			now:       tokyoDate(t, time.September, 1, 12, 0, 0),
+			wantName:  GetI18n(discordgo.Japanese).DefaultTitle,
+			wantStart: tokyoDate(t, time.September, 3, 0, 0, 0),
+			wantEnd:   tokyoDate(t, time.September, 3, 23, 59, 59),
+		},
+		{
+			name: "japanese prefix only without votes",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				e := newVotingEvent(t, testEventID, pollMessageURL())
+				e.Name = "(🗳️投票期間中)"
+				return e
+			},
+			poll:     newResultPoll(),
+			now:      tokyoDate(t, time.September, 1, 12, 0, 0),
+			wantName: GetI18n(discordgo.Japanese).DefaultTitle,
+			nameOnly: true,
+		},
+		{
+			name: "japanese whitespace after prefix without votes",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				e := newVotingEvent(t, testEventID, pollMessageURL())
+				e.Name = "(🗳️投票期間中) \u3000 "
+				return e
+			},
+			poll:     newResultPoll(),
+			now:      tokyoDate(t, time.September, 1, 12, 0, 0),
+			wantName: GetI18n(discordgo.Japanese).DefaultTitle,
+			nameOnly: true,
+		},
+		{
+			name: "english prefix only with confirmed day",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				e := newEnglishVotingEvent(t, testEventID, pollMessageURL())
+				e.Name = "(🗳️Voting)"
+				return e
+			},
+			poll:      newEnglishResultPoll(0, 2, 1, 4),
+			now:       time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local),
+			wantName:  GetI18n(discordgo.EnglishUS).DefaultTitle,
+			wantStart: time.Date(2025, time.September, 2, 0, 0, 0, 0, time.Local),
+			wantEnd:   time.Date(2025, time.September, 2, 23, 59, 59, 0, time.Local),
+		},
+		{
+			name: "english whitespace after prefix without votes",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				e := newEnglishVotingEvent(t, testEventID, pollMessageURL())
+				e.Name = "(🗳️Voting)   "
+				return e
+			},
+			poll:     newEnglishResultPoll(),
+			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local),
+			wantName: GetI18n(discordgo.EnglishUS).DefaultTitle,
+			nameOnly: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := &fakePollSession{}
-			event := newVotingEvent(t, testEventID, pollMessageURL())
-			event.Name = tt.eventName
+			pollMessage := newFinalizedPollMessage(testPollMessageID)
+			pollMessage.Poll = tt.poll
 
-			err := correctLinkedEvents(fake, testGuildID, []*discordgo.GuildScheduledEvent{event}, newFinalizedPollMessage(testPollMessageID), testBotUserID, tokyoDate(t, time.September, 1, 12, 0, 0))
+			err := correctLinkedEvents(fake, testGuildID, []*discordgo.GuildScheduledEvent{tt.event(t)}, pollMessage, testBotUserID, tt.now)
 
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -209,9 +337,172 @@ func TestCorrectLinkedEvents_EmptyTitleFallsBackToDefault(t *testing.T) {
 			if len(fake.guildScheduledEventEdits) != 1 {
 				t.Fatalf("edits = %+v, want exactly one", fake.guildScheduledEventEdits)
 			}
-			if got, want := fake.guildScheduledEventEdits[0].params.Name, GetI18n(discordgo.Japanese).DefaultTitle; got != want {
-				t.Errorf("Name = %q, want %q", got, want)
+			if tt.nameOnly {
+				assertNameOnlyEdit(t, fake.guildScheduledEventEdits[0], testGuildID, testEventID, tt.wantName)
+				return
 			}
+			assertEdit(t, fake.guildScheduledEventEdits[0], testGuildID, testEventID, tt.wantName, tt.wantStart, tt.wantEnd)
+		})
+	}
+}
+
+func TestCorrectLinkedEvents_StripsPrefixWithoutChangingTimes(t *testing.T) {
+	pastExpiry := tokyoDate(t, time.September, 1, 11, 0, 0)
+	englishPastExpiry := time.Date(2025, time.September, 1, 11, 0, 0, 0, time.Local)
+
+	tests := []struct {
+		name     string
+		event    func(t *testing.T) *discordgo.GuildScheduledEvent
+		poll     *discordgo.Poll
+		now      time.Time
+		wantName string
+	}{
+		{
+			name:     "japanese no votes",
+			poll:     newResultPoll(),
+			wantName: "懇親会",
+		},
+		{
+			name: "japanese no votes with zero answer counts",
+			poll: func() *discordgo.Poll {
+				p := newResultPoll()
+				p.Results.AnswerCounts = []*discordgo.PollAnswerCount{{ID: 1, Count: 0}, {ID: 2, Count: 0}}
+				return p
+			}(),
+			wantName: "懇親会",
+		},
+		{
+			name: "japanese no votes with nil results",
+			poll: func() *discordgo.Poll {
+				p := newResultPoll()
+				p.Results = nil
+				p.Expiry = &pastExpiry
+				return p
+			}(),
+			wantName: "懇親会",
+		},
+		{
+			name:     "japanese only absence votes",
+			poll:     newResultPoll(0, 0, 0, 4),
+			wantName: "懇親会",
+		},
+		{
+			name:     "japanese single top day has passed",
+			now:      tokyoDate(t, time.September, 4, 0, 0, 0),
+			wantName: "懇親会",
+		},
+		{
+			name:     "japanese all tied top days have passed",
+			poll:     newResultPoll(2, 2, 1, 0),
+			now:      tokyoDate(t, time.September, 4, 0, 0, 0),
+			wantName: "懇親会",
+		},
+		{
+			name:     "japanese start would pass the end of the confirmed day",
+			now:      tokyoDate(t, time.September, 3, 23, 59, 30),
+			wantName: "懇親会",
+		},
+		{
+			name: "japanese bumped start equals end on the confirmed day",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				event := newVotingEvent(t, testEventID, pollMessageURL())
+				event.ScheduledStartTime = tokyoDate(t, time.September, 7, 19, 0, 0)
+				event.ScheduledEndTime = ptrTime(tokyoDate(t, time.September, 7, 21, 30, 0))
+				return event
+			},
+			now:      tokyoDate(t, time.September, 3, 21, 29, 0),
+			wantName: "懇親会",
+		},
+		{
+			name: "japanese start and end both passed on the confirmed day",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				event := newVotingEvent(t, testEventID, pollMessageURL())
+				event.ScheduledStartTime = tokyoDate(t, time.September, 7, 19, 0, 0)
+				event.ScheduledEndTime = ptrTime(tokyoDate(t, time.September, 7, 21, 30, 0))
+				return event
+			},
+			now:      tokyoDate(t, time.September, 3, 22, 0, 0),
+			wantName: "懇親会",
+		},
+		{
+			name: "english no votes",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				return newEnglishVotingEvent(t, testEventID, pollMessageURL())
+			},
+			poll:     newEnglishResultPoll(),
+			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local),
+			wantName: "Team dinner",
+		},
+		{
+			name: "english no votes with nil results",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				return newEnglishVotingEvent(t, testEventID, pollMessageURL())
+			},
+			poll: func() *discordgo.Poll {
+				p := newEnglishResultPoll()
+				p.Results = nil
+				p.Expiry = &englishPastExpiry
+				return p
+			}(),
+			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local),
+			wantName: "Team dinner",
+		},
+		{
+			name: "english only absence votes",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				return newEnglishVotingEvent(t, testEventID, pollMessageURL())
+			},
+			poll:     newEnglishResultPoll(0, 0, 0, 4),
+			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local),
+			wantName: "Team dinner",
+		},
+		{
+			name: "english every top day has passed",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				return newEnglishVotingEvent(t, testEventID, pollMessageURL())
+			},
+			poll:     newEnglishResultPoll(0, 3, 1, 0),
+			now:      time.Date(2025, time.September, 3, 0, 0, 0, 0, time.Local),
+			wantName: "Team dinner",
+		},
+		{
+			name: "english bumped start reaches end on the confirmed day",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				event := newEnglishVotingEvent(t, testEventID, pollMessageURL())
+				event.ScheduledStartTime = time.Date(2025, time.September, 7, 19, 0, 0, 0, time.Local)
+				event.ScheduledEndTime = ptrTime(time.Date(2025, time.September, 7, 21, 30, 0, 0, time.Local))
+				return event
+			},
+			poll:     newEnglishResultPoll(0, 3, 1, 0),
+			now:      time.Date(2025, time.September, 2, 21, 29, 0, 0, time.Local),
+			wantName: "Team dinner",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakePollSession{}
+			event := newVotingEvent(t, testEventID, pollMessageURL())
+			if tt.event != nil {
+				event = tt.event(t)
+			}
+			pollMessage := newFinalizedPollMessage(testPollMessageID)
+			if tt.poll != nil {
+				pollMessage.Poll = tt.poll
+			}
+			now := tt.now
+			if now.IsZero() {
+				now = tokyoDate(t, time.September, 1, 12, 0, 0)
+			}
+
+			if err := correctLinkedEvents(fake, testGuildID, []*discordgo.GuildScheduledEvent{event}, pollMessage, testBotUserID, now); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if len(fake.guildScheduledEventEdits) != 1 {
+				t.Fatalf("edits = %+v, want exactly one", fake.guildScheduledEventEdits)
+			}
+			assertNameOnlyEdit(t, fake.guildScheduledEventEdits[0], testGuildID, testEventID, tt.wantName)
 		})
 	}
 }
@@ -249,16 +540,6 @@ func TestCorrectLinkedEvents_DoesNotEdit(t *testing.T) {
 			return event
 		}},
 		{name: "nil event", event: func(t *testing.T) *discordgo.GuildScheduledEvent { return nil }},
-		{name: "no votes", poll: newResultPoll()},
-		{name: "only absence votes", poll: newResultPoll(0, 0, 0, 4)},
-		{name: "every top day has passed", now: tokyoDate(t, time.September, 4, 0, 0, 0)},
-		{name: "start would pass the end of the confirmed day", now: tokyoDate(t, time.September, 3, 23, 59, 30)},
-		{name: "start and end both passed on the confirmed day", event: func(t *testing.T) *discordgo.GuildScheduledEvent {
-			event := newVotingEvent(t, testEventID, pollMessageURL())
-			event.ScheduledStartTime = tokyoDate(t, time.September, 7, 19, 0, 0)
-			event.ScheduledEndTime = ptrTime(tokyoDate(t, time.September, 7, 21, 30, 0))
-			return event
-		}, now: tokyoDate(t, time.September, 3, 22, 0, 0)},
 	}
 
 	for _, tt := range tests {
@@ -328,6 +609,105 @@ func TestCorrectEventsFromResultMessage_EditsLinkedEvent(t *testing.T) {
 	}
 	assertEdit(t, fake.guildScheduledEventEdits[0], testGuildID, testEventID, "懇親会",
 		tokyoDate(t, time.September, 3, 0, 0, 0), tokyoDate(t, time.September, 3, 23, 59, 59))
+}
+
+func TestCorrectEventsFromResultMessage_StripsPrefixWithoutChangingTimes(t *testing.T) {
+	now := tokyoDate(t, time.September, 1, 12, 0, 0)
+	pastExpiry := now.Add(-time.Hour)
+	englishNow := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local)
+	englishPastExpiry := englishNow.Add(-time.Hour)
+
+	tests := []struct {
+		name     string
+		event    func(t *testing.T) *discordgo.GuildScheduledEvent
+		poll     *discordgo.Poll
+		now      time.Time
+		wantName string
+	}{
+		{
+			name:     "japanese no votes",
+			poll:     newResultPoll(),
+			now:      now,
+			wantName: "懇親会",
+		},
+		{
+			name: "japanese nil results with passed expiry",
+			poll: func() *discordgo.Poll {
+				p := newResultPoll()
+				p.Results = nil
+				p.Expiry = &pastExpiry
+				return p
+			}(),
+			now:      now,
+			wantName: "懇親会",
+		},
+		{
+			name:     "japanese only absence votes",
+			poll:     newResultPoll(0, 0, 0, 3),
+			now:      now,
+			wantName: "懇親会",
+		},
+		{
+			name:     "japanese all top days elapsed",
+			poll:     newResultPoll(0, 3, 1, 0),
+			now:      tokyoDate(t, time.September, 4, 0, 0, 0),
+			wantName: "懇親会",
+		},
+		{
+			name:     "japanese confirmed today cannot keep start before end",
+			poll:     newResultPoll(0, 3, 1, 0),
+			now:      tokyoDate(t, time.September, 3, 23, 59, 30),
+			wantName: "懇親会",
+		},
+		{
+			name: "english only absence votes",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				return newEnglishVotingEvent(t, testEventID, pollMessageURL())
+			},
+			poll:     newEnglishResultPoll(0, 0, 0, 2),
+			now:      englishNow,
+			wantName: "Team dinner",
+		},
+		{
+			name: "english nil results with passed expiry and prefix-only title",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				e := newEnglishVotingEvent(t, testEventID, pollMessageURL())
+				e.Name = "(🗳️Voting)"
+				return e
+			},
+			poll: func() *discordgo.Poll {
+				p := newEnglishResultPoll()
+				p.Results = nil
+				p.Expiry = &englishPastExpiry
+				return p
+			}(),
+			now:      englishNow,
+			wantName: GetI18n(discordgo.EnglishUS).DefaultTitle,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			event := newVotingEvent(t, testEventID, pollMessageURL())
+			if tt.event != nil {
+				event = tt.event(t)
+			}
+			pollMessage := newFinalizedPollMessage(testPollMessageID)
+			pollMessage.Poll = tt.poll
+			fake := &fakePollSession{
+				channelMessageResult:       pollMessage,
+				guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{event},
+			}
+
+			if err := correctEventsFromResultMessage(fake, newPollResultMessage(), testBotUserID, tt.now); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(fake.guildScheduledEventEdits) != 1 {
+				t.Fatalf("edits = %+v, want exactly one", fake.guildScheduledEventEdits)
+			}
+			assertNameOnlyEdit(t, fake.guildScheduledEventEdits[0], testGuildID, testEventID, tt.wantName)
+		})
+	}
 }
 
 func TestCorrectEventsFromResultMessage_IgnoresOtherMessages(t *testing.T) {
@@ -533,6 +913,96 @@ func TestCorrectEventsOnStartup_IgnoresPollsOfOtherAuthors(t *testing.T) {
 	if len(fake.guildScheduledEventEdits) != 0 {
 		t.Errorf("edits = %+v, want none", fake.guildScheduledEventEdits)
 	}
+}
+
+func TestCorrectEventsOnStartup_StripsPrefixWhenScheduleUnresolved(t *testing.T) {
+	const (
+		noVotesPollID     = "810000000000000001"
+		nilResultsPollID  = "810000000000000002"
+		absencePollID     = "810000000000000003"
+		pastTopDayPollID  = "810000000000000004"
+		todayLatePollID   = "810000000000000005"
+		enAbsencePollID   = "810000000000000006"
+		enBlankPollID     = "810000000000000007"
+		validFuturePollID = "810000000000000008"
+	)
+	now := tokyoDate(t, time.September, 3, 23, 59, 30)
+	pastExpiry := now.Add(-24 * time.Hour)
+	urlFor := func(messageID string) string {
+		return buildMessageURL(testGuildID, testPollChannelID, messageID)
+	}
+	pollMsg := func(id string, p *discordgo.Poll) *discordgo.Message {
+		m := newFinalizedPollMessage(id)
+		m.Poll = p
+		return m
+	}
+
+	nilResultsPoll := newResultPoll()
+	nilResultsPoll.Results = nil
+	nilResultsPoll.Expiry = &pastExpiry
+
+	enBlankEvent := newEnglishVotingEvent(t, "event-en-blank", urlFor(enBlankPollID))
+	enBlankEvent.Name = "(🗳️Voting)  "
+
+	activeNoVotesEvent := newVotingEvent(t, "event-active", urlFor(noVotesPollID))
+	activeNoVotesEvent.Status = discordgo.GuildScheduledEventStatusActive
+	humanNoVotesEvent := newVotingEvent(t, "event-human", urlFor(noVotesPollID))
+	humanNoVotesEvent.CreatorID = "human-1"
+	unprefixedNoVotesEvent := newVotingEvent(t, "event-unprefixed", urlFor(noVotesPollID))
+	unprefixedNoVotesEvent.Name = "懇親会"
+
+	fake := &fakePollSession{
+		guildScheduledEventsResults: map[string][]*discordgo.GuildScheduledEvent{
+			testGuildID: {
+				newVotingEvent(t, "event-no-votes", urlFor(noVotesPollID)),
+				newVotingEvent(t, "event-nil-results", urlFor(nilResultsPollID)),
+				newVotingEvent(t, "event-absence", urlFor(absencePollID)),
+				newVotingEvent(t, "event-past-top", urlFor(pastTopDayPollID)),
+				newVotingEvent(t, "event-today-late", urlFor(todayLatePollID)),
+				newEnglishVotingEvent(t, "event-en-absence", urlFor(enAbsencePollID)),
+				enBlankEvent,
+				newVotingEvent(t, "event-valid", urlFor(validFuturePollID)),
+				activeNoVotesEvent,
+				humanNoVotesEvent,
+				unprefixedNoVotesEvent,
+			},
+		},
+		channelMessageResults: map[string]*discordgo.Message{
+			noVotesPollID:     pollMsg(noVotesPollID, newResultPoll()),
+			nilResultsPollID:  pollMsg(nilResultsPollID, nilResultsPoll),
+			absencePollID:     pollMsg(absencePollID, newResultPoll(0, 0, 0, 4)),
+			pastTopDayPollID:  pollMsg(pastTopDayPollID, newResultPoll(3, 1, 0, 0)),
+			todayLatePollID:   pollMsg(todayLatePollID, newResultPoll(0, 3, 1, 0)),
+			enAbsencePollID:   pollMsg(enAbsencePollID, newEnglishResultPoll(0, 0, 0, 2)),
+			enBlankPollID:     pollMsg(enBlankPollID, newEnglishResultPoll()),
+			validFuturePollID: pollMsg(validFuturePollID, newResultPoll(0, 1, 3, 0)),
+		},
+	}
+
+	if err := correctEventsOnStartup(fake, []string{testGuildID}, testBotUserID, now); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(fake.guildScheduledEventEdits) != 8 {
+		t.Fatalf("edits count = %d (%+v), want 8", len(fake.guildScheduledEventEdits), fake.guildScheduledEventEdits)
+	}
+	wantNameOnly := []struct {
+		eventID string
+		name    string
+	}{
+		{"event-no-votes", "懇親会"},
+		{"event-nil-results", "懇親会"},
+		{"event-absence", "懇親会"},
+		{"event-past-top", "懇親会"},
+		{"event-today-late", "懇親会"},
+		{"event-en-absence", "Team dinner"},
+		{"event-en-blank", GetI18n(discordgo.EnglishUS).DefaultTitle},
+	}
+	for i, want := range wantNameOnly {
+		assertNameOnlyEdit(t, fake.guildScheduledEventEdits[i], testGuildID, want.eventID, want.name)
+	}
+	assertEdit(t, fake.guildScheduledEventEdits[7], testGuildID, "event-valid", "懇親会",
+		tokyoDate(t, time.September, 5, 0, 0, 0), tokyoDate(t, time.September, 5, 23, 59, 59))
 }
 
 func TestCorrectEventsFromResultMessage_ExpiryBoundary(t *testing.T) {
