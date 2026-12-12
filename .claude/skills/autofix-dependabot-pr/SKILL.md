@@ -177,13 +177,14 @@ set -o pipefail
 if meta | cmp -s - "$ext/autofix-meta.txt"; then
   echo ok-meta
   m="$(g rev-parse --path-format=absolute --git-common-dir)" && f="$(g -C "$fx" rev-parse --path-format=absolute --git-common-dir)" \
-    && t="$(g -C "$fx" rev-parse --path-format=absolute --show-toplevel)" && [ "$f" = "$m" ] && [ "$t" = "$fx" ] && echo ok-gitdir
+    && d="$(g -C "$fx" rev-parse --path-format=absolute --git-dir)" && t="$(g -C "$fx" rev-parse --path-format=absolute --show-toplevel)" \
+    && [ "$f" = "$m" ] && [ "$d" = "$m/worktrees/<fx管理名>" ] && [ "$t" = "$fx" ] && echo ok-gitdir
   trees && echo ok-trees
 fi
 ```
 
 - `ok-meta`（委任の直前から、記録した共通 `.git` 配下のパスと枝ブランチ以外の参照が変化していない）が出力されない場合は、共通 `.git` を委任前の状態へ戻す手段が無いため、以降は当該クローンで `git`・`gh`（リポジトリの解決に `git` を実行する）を実行せず、片付けの `worktree remove`・枝ブランチの削除、Geminiラッパーの取り出し、コメントの投稿を行わない。`$ext` とGeminiラッパー用の一時ディレクトリの削除（`rm -rf`）のみを行って終了し、完了時の出力で報告する
-- `ok-gitdir`（`$fx` の共通 `.git` がメイン作業ツリーと同一で、トップレベルが `$fx` である）が出力されない場合は、`$fx/.git` が差し替えられたものとみなし、継続指示せずに中止する。`worktree remove` は検証で失敗し得るため、`rm -rf -- "$fx"`、`g worktree prune`、`g branch -D '<枝ブランチ>'` で `$fx` と枝ブランチを破棄する
+- `ok-gitdir`（`$fx` の共通 `.git` がメイン作業ツリーと同一で、管理ディレクトリが「7. 作業ツリーと依存の取得」で記録した `worktrees/<fx管理名>`、トップレベルが `$fx` である）が出力されない場合は、`$fx/.git` が差し替えられたものとみなし、継続指示せずに中止する。`worktree remove` は検証で失敗し得るため、`rm -rf -- "$fx"`、`g worktree prune`、`g branch -D '<枝ブランチ>'` で `$fx` と枝ブランチを破棄する
 - `ok-trees`（「8. 修正担当への委任」と同じ確認）が出力されない場合は、修正担当がメイン作業ツリーまたは `$wt` を変更したものとみなし、継続指示せずに中止する。`$fx` と枝ブランチを `ok-gitdir` の場合と同様に破棄し、`$wt` を `rm -rf -- "$wt"` と `g worktree prune` で破棄する。メイン作業ツリーは `g reset -q --hard` と `g clean -q -ffdx` で `HEAD` の状態へ戻す。以降に `$wt` を要する場合は、「4. 着手の確認」の3の `$wt` を作成するコマンドで作り直す
 - `ok-meta`・`ok-gitdir`・`ok-trees` が出力され、修正担当が中断を報告した場合は中止する
 
@@ -274,14 +275,27 @@ fi
    ```
 
 4. pushが失敗した場合は、「3. GitHub操作」でPRのhead SHAを再取得する。`<SHA>` から変化していればコメントを投稿せずに終了し、変化していなければpushの失敗を理由として中止する
-5. 成功した場合は、修正後のコミットを修正後head SHA（以下 `<修正後SHA>`）として記録し、push時刻のエポック秒を記録する
+5. 成功した場合は、修正後のコミットを修正後head SHA（以下 `<修正後SHA>`）として記録し、push時刻のエポック秒を記録する。加えて、次のコマンドでpushした修正のコミットのSHA一覧を古い順に記録する。`ok-pushed-list` が出力されない場合は、「修正後のCI」の適格性の再確認を確認できないものとして扱う
+
+   ```bash
+   g() { GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor= -c core.commitGraph=false "$@"; }
+   g -C "$fx" rev-list --reverse '<SHA>..<修正後SHA>' > "$ext/autofix-pushed.txt" && [ -s "$ext/autofix-pushed.txt" ] && echo ok-pushed-list
+   ```
 
 ### 修正後のCI
 
 - `git -c core.hooksPath=/dev/null -c core.fsmonitor= diff --no-ext-diff --no-textconv --name-only origin/main...<修正後SHA>` の出力から、調査スキルの「6. CIの完了待機」の「期待ジョブ」に従い期待ジョブを求め、`$ext/expected-jobs.txt` へ書き出す。ただし、pushで起動されるジョブに限るため、`types` の条件は `synchronize` を含む（省略時は含むものとする）ことに読み替える
 - 期待ジョブが0件の場合、または名称を確定できないジョブがある場合は、「待機」を行わず、修正後head SHAのCI結果を未取得として、下記の「待機の終了後」の確認へ進む
 - 調査スキルの「6. CIの完了待機」の「待機」を、`<SHA>` を `<修正後SHA>` に、`<上限>` をpush時刻のエポック秒に1800を加えた値に置き換えて実行する
-- 待機の終了後に、同節の「待機の終了後」の1・2を `<修正後SHA>` について行う。PRのhead SHAは `<修正後SHA>` と一致することを確認し、満たさない場合はコメントを投稿せずに終了する。適格性のうち全コミットの作成者がDependabotである条件は、`<SHA>` までのコミットに適用し、`<SHA>` 以降が修正のコミットのみであることを確認する。失敗ログの保存と読み取り担当への委任は行わない
+- 待機の終了後に、同節の「待機の終了後」の1・2を `<修正後SHA>` について行う。1の適格性の再確認は、次のとおり読み替える。満たさない場合、または確認できない場合はコメントを投稿せずに終了する。失敗ログの保存と読み取り担当への委任は行わない
+  - PRの取得による条件は、調査スキルの「3. GitHub操作」の規定どおりに確認し、PRのhead SHAが `<修正後SHA>` と一致することを確認する
+  - PRのコミットの条件（作成者がDependabotであり署名が検証済みであること）は、`<SHA>` までのコミットにのみ適用する。修正のコミットはDependabotが作成したものではなく、GitHub上で署名が検証済みにならない場合もあるため、`<SHA>` より後のコミットには適用せず、SHA一覧が当該セッションで検収・pushした修正のコミット（`<SHA>..<修正後SHA>`）と順序を含めて一致することを確認する。次のコマンドが `ok-commits` を出力することで確認する
+
+    ```bash
+    gh api repos/{owner}/{repo}/pulls/<N>/commits --paginate --jq '.[] | [.sha, .author.login, .author.type, .commit.verification.verified] | @tsv' > "$ext/autofix-pr-commits.tsv" \
+      && awk -F '\t' -v s='<SHA>' 'f { print $1; next } $2 != "dependabot[bot]" || $3 != "Bot" || $4 != "true" { exit 1 } $1 == s { f = 1 } END { if (!f) exit 1 }' "$ext/autofix-pr-commits.tsv" > "$ext/autofix-pr-fix.txt" \
+      && cmp -s "$ext/autofix-pr-fix.txt" "$ext/autofix-pushed.txt" && echo ok-commits
+    ```
 - 期待ジョブが全て登録され、全チェックとコミットステータスが成功した場合は最終判定を「マージ可」、それ以外は「要判断」とする
 
 ## 11. 投稿
