@@ -10,7 +10,6 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
-# The image is built and pushed first, then deployed to GCE by the reusable deploy workflow.
 jobs:
   build-and-push-image:
     runs-on: ubuntu-latest

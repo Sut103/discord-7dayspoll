@@ -29,8 +29,6 @@ jobs:
       actions: read
     outputs:
       configured: ${{ steps.settings.outputs.configured }}
-      commit: ${{ steps.image.outputs.commit }}
-      image: ${{ steps.image.outputs.image }}
     steps:
       - name: Check deploy settings
         id: settings
@@ -69,51 +67,104 @@ jobs:
             skip "deployment does not run in forks."
           fi
 
-          missing=()
+          problems=()
           for name in GCP_PROJECT_ID GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT GCE_INSTANCE_NAME GCE_INSTANCE_ZONE; do
             if [ -z "${!name}" ]; then
-              missing+=("repository variable $name")
+              problems+=("repository variable $name is not set")
             fi
           done
 
           # A job that references a missing environment creates it without
           # branch restrictions, so the deploy job must not run until it exists.
           if env_json=$(gh api "repos/$GITHUB_REPOSITORY/environments/$DEPLOY_ENVIRONMENT" 2> "$RUNNER_TEMP/environment-error.txt"); then
-            if [ "$(jq -r '.deployment_branch_policy == null' <<< "$env_json")" = "true" ]; then
-              missing+=("deployment branch restriction of environment $DEPLOY_ENVIRONMENT")
+            if [ "$(jq -r '.protection_rules // [] | any(.type == "required_reviewers")' <<< "$env_json")" = "true" ]; then
+              problems+=("environment $DEPLOY_ENVIRONMENT must not require reviewers")
+            fi
+            policies=""
+            if [ "$(jq -r '.deployment_branch_policy | . != null and .protected_branches == false and .custom_branch_policies == true' <<< "$env_json")" = "true" ]; then
+              if ! policies=$(gh api --paginate "repos/$GITHUB_REPOSITORY/environments/$DEPLOY_ENVIRONMENT/deployment-branch-policies?per_page=100" \
+                --jq '.branch_policies[] | [.type // "branch", .name] | @tsv'); then
+                echo "::error::Failed to look up the deployment branch policies of environment $DEPLOY_ENVIRONMENT."
+                exit 1
+              fi
+            fi
+            if [ "$policies" != $'branch\tmain' ]; then
+              problems+=("environment $DEPLOY_ENVIRONMENT must allow deployments from the main branch only")
             fi
           elif grep -q 'HTTP 404' "$RUNNER_TEMP/environment-error.txt"; then
-            missing+=("environment $DEPLOY_ENVIRONMENT")
+            problems+=("environment $DEPLOY_ENVIRONMENT does not exist")
           else
             cat "$RUNNER_TEMP/environment-error.txt" >&2
             echo "::error::Failed to look up environment $DEPLOY_ENVIRONMENT."
             exit 1
           fi
 
-          if [ "${#missing[@]}" -gt 0 ]; then
-            list=$(printf '%s, ' "${missing[@]}")
-            skip "deploy settings are not configured: ${list%, }."
+          if [ "${#problems[@]}" -gt 0 ]; then
+            list=$(printf '%s, ' "${problems[@]}")
+            skip "deploy settings are incomplete: ${list%, }."
           fi
 
           echo "configured=true" >> "$GITHUB_OUTPUT"
 
+  deploy:
+    needs: prepare
+    if: >-
+      needs.prepare.outputs.configured == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: gce-dev
+    # A pending deploy is replaced by whichever run arrives next, which may be
+    # for an older commit, so push deploys target the current head of main.
+    concurrency:
+      group: deploy-gce-dev
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
       - name: Resolve image
         id: image
-        if: steps.settings.outputs.configured == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           REQUESTED_COMMIT: ${{ inputs.commit }}
         run: |
           set -euo pipefail
 
-          commit=$(tr '[:upper:]' '[:lower:]' <<< "$REQUESTED_COMMIT")
-          if ! [[ "$commit" =~ ^[0-9a-f]{7,40}$ ]]; then
+          requested=$(tr '[:upper:]' '[:lower:]' <<< "$REQUESTED_COMMIT")
+          if ! [[ "$requested" =~ ^[0-9a-f]{7,40}$ ]]; then
             echo "::error::commit must be 7 to 40 hexadecimal characters."
             exit 1
+          fi
+
+          commit="$requested"
+          if [ "$EVENT_NAME" = "push" ]; then
+            head=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')
+            if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Could not resolve the head of main."
+              exit 1
+            fi
+            if [ "$head" != "$requested" ]; then
+              echo "main has moved from $requested to $head; looking up the image of $head instead."
+              commit="$head"
+            fi
           fi
 
           repository="ghcr.io/${GITHUB_REPOSITORY,,}"
           tag="sha-${commit:0:7}"
           if ! inspect=$(docker buildx imagetools inspect "$repository:$tag" --format '{{json .}}'); then
+            if [ "$commit" != "$requested" ]; then
+              message="main has moved from $requested to $head, whose image is not in GHCR yet; skipped so that the run for $head deploys it."
+              echo "Not deployed: $message"
+              echo "::notice title=Deployment superseded::$message"
+              echo "### Deployment superseded" >> "$GITHUB_STEP_SUMMARY"
+              echo "$message" >> "$GITHUB_STEP_SUMMARY"
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "::error::Image $repository:$tag does not exist in GHCR."
             exit 1
           fi
@@ -135,46 +186,9 @@ jobs:
           echo "commit=$revision" >> "$GITHUB_OUTPUT"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
-  deploy:
-    needs: prepare
-    if: >-
-      needs.prepare.outputs.configured == 'true' &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      !github.event.repository.fork
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: gce-dev
-    # Queued deploys run one at a time; a newer pending run replaces an older one.
-    concurrency:
-      group: deploy-gce-dev
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Check that the commit is still the head of main
-        id: latest
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ needs.prepare.outputs.commit }}
-        run: |
-          set -euo pipefail
-
-          head=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')
-          if [ "$head" != "$COMMIT" ]; then
-            message="main has moved from $COMMIT to $head; skipped so that an older image does not replace a newer one."
-            echo "Not deployed: $message"
-            echo "::notice title=Deployment superseded::$message"
-            echo "### Deployment superseded" >> "$GITHUB_STEP_SUMMARY"
-            echo "$message" >> "$GITHUB_STEP_SUMMARY"
-            echo "superseded=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Authenticate to Google Cloud
         id: auth
-        if: steps.latest.outputs.superseded != 'true'
+        if: steps.image.outputs.superseded != 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -185,14 +199,15 @@ jobs:
           export_environment_variables: false
 
       - name: Deploy image to the instance
-        if: steps.latest.outputs.superseded != 'true'
+        if: steps.image.outputs.superseded != 'true'
         env:
           ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCE_INSTANCE_NAME: ${{ vars.GCE_INSTANCE_NAME }}
           GCE_INSTANCE_ZONE: ${{ vars.GCE_INSTANCE_ZONE }}
-          COMMIT: ${{ needs.prepare.outputs.commit }}
-          IMAGE: ${{ needs.prepare.outputs.image }}
+          REQUESTED_COMMIT: ${{ inputs.commit }}
+          COMMIT: ${{ steps.image.outputs.commit }}
+          IMAGE: ${{ steps.image.outputs.image }}
         run: |
           set -euo pipefail
 
@@ -213,65 +228,63 @@ jobs:
           }
 
           deployed_image() {
-            jq -r '[.metadata.items // [] | .[] | select(.key == "deploy-image") | .value][0] // ""' <<< "$1"
+            jq -r '[.metadata.items // [] | .[] | select(.key == "deploy-image") | .value][0] // ""' <<< "$instance"
+          }
+
+          wait_until_settled() {
+            for _ in $(seq 1 30); do
+              status=$(jq -r '.status' <<< "$instance")
+              case "$status" in
+                RUNNING|TERMINATED)
+                  return 0
+                  ;;
+                PROVISIONING|STAGING|STOPPING|REPAIRING)
+                  echo "Instance is $status; waiting..."
+                  sleep 10
+                  instance=$(gce "$api")
+                  ;;
+                *)
+                  echo "::error::Cannot deploy while the instance is $status."
+                  exit 1
+                  ;;
+              esac
+            done
+            echo "::error::The instance did not reach RUNNING or TERMINATED."
+            exit 1
           }
 
           instance=$(gce "$api")
-          status=$(jq -r '.status' <<< "$instance")
-          case "$status" in
-            RUNNING|TERMINATED|PROVISIONING|STAGING|STOPPING|REPAIRING) ;;
-            *)
-              echo "::error::Cannot deploy while the instance is $status."
+          wait_until_settled
+
+          if [ "$(deployed_image)" = "$IMAGE" ]; then
+            echo "deploy-image metadata is already $IMAGE"
+          else
+            jq --arg image "$IMAGE" \
+              '{fingerprint: .metadata.fingerprint, items: ([.metadata.items // [] | .[] | select(.key != "deploy-image")] + [{key: "deploy-image", value: $image}])}' \
+              <<< "$instance" > "$request"
+            gce --request POST --data-binary "@$request" "$api/setMetadata" > /dev/null
+
+            for _ in $(seq 1 30); do
+              instance=$(gce "$api")
+              if [ "$(deployed_image)" = "$IMAGE" ]; then
+                break
+              fi
+              sleep 2
+            done
+            if [ "$(deployed_image)" != "$IMAGE" ]; then
+              echo "::error::The deploy-image metadata was not updated."
               exit 1
-              ;;
-          esac
-
-          jq --arg image "$IMAGE" \
-            '{fingerprint: .metadata.fingerprint, items: ([.metadata.items // [] | .[] | select(.key != "deploy-image")] + [{key: "deploy-image", value: $image}])}' \
-            <<< "$instance" > "$request"
-          gce --request POST --data-binary "@$request" "$api/setMetadata" > /dev/null
-
-          for _ in $(seq 1 30); do
-            instance=$(gce "$api")
-            if [ "$(deployed_image "$instance")" = "$IMAGE" ]; then
-              break
             fi
-            sleep 2
-          done
-          if [ "$(deployed_image "$instance")" != "$IMAGE" ]; then
-            echo "::error::The deploy-image metadata was not updated."
-            exit 1
+            echo "Set deploy-image metadata to $IMAGE"
+            wait_until_settled
           fi
-          echo "Set deploy-image metadata to $IMAGE"
 
-          action=""
-          for _ in $(seq 1 30); do
-            status=$(jq -r '.status' <<< "$instance")
-            case "$status" in
-              RUNNING)
-                gce --request POST --data-binary '' "$api/reset" > /dev/null
-                action="reset"
-                break
-                ;;
-              TERMINATED)
-                gce --request POST --data-binary '' "$api/start" > /dev/null
-                action="start"
-                break
-                ;;
-              PROVISIONING|STAGING|STOPPING|REPAIRING)
-                echo "Instance is $status; waiting..."
-                sleep 10
-                instance=$(gce "$api")
-                ;;
-              *)
-                echo "::error::Cannot deploy while the instance is $status."
-                exit 1
-                ;;
-            esac
-          done
-          if [ -z "$action" ]; then
-            echo "::error::The instance did not reach RUNNING or TERMINATED."
-            exit 1
+          if [ "$status" = "RUNNING" ]; then
+            gce --request POST --data-binary '' "$api/reset" > /dev/null
+            action="reset"
+          else
+            gce --request POST --data-binary '' "$api/start" > /dev/null
+            action="start"
           fi
           echo "Requested instance $action"
 
@@ -297,6 +310,9 @@ jobs:
             echo "| Item | Value |"
             echo "|---|---|"
             echo "| Commit | \`$COMMIT\` |"
+            if [[ "$COMMIT" != "${REQUESTED_COMMIT,,}"* ]]; then
+              echo "| Requested commit | \`$REQUESTED_COMMIT\` (superseded by the head of main) |"
+            fi
             echo "| Image | \`$IMAGE\` |"
             echo "| Instance | \`$GCE_INSTANCE_NAME\` (\`$GCE_INSTANCE_ZONE\`) |"
             echo "| Action | $action |"
