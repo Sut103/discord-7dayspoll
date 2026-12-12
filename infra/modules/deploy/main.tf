@@ -15,6 +15,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.repository_id" = "assertion.repository_id"
     "attribute.ref"           = "assertion.ref"
     "attribute.environment"   = "assertion.environment"
+    "attribute.deploy_scope"  = "assertion.repository_id + \"/\" + assertion.environment + \"/\" + assertion.ref"
   }
 
   # Holding setMetadata on the instance is equivalent to root on it, so only
@@ -41,7 +42,7 @@ resource "google_service_account" "deploy_sa" {
 resource "google_service_account_iam_member" "deploy_sa_workload_identity_user" {
   service_account_id = google_service_account.deploy_sa.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository_id/${var.github_repository_id}"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.deploy_scope/${var.github_repository_id}/${var.github_deploy_environment}/refs/heads/main"
 }
 
 resource "google_project_iam_custom_role" "instance_deployer" {

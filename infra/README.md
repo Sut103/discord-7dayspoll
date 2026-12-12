@@ -137,15 +137,16 @@ echo -n "YOUR_DISCORD_BOT_TOKEN" | gcloud secrets versions add sevendayspoll-dev
    | `GCE_INSTANCE_NAME` | デプロイ先インスタンス名 |
    | `GCE_INSTANCE_ZONE` | デプロイ先インスタンスのゾーン |
 
-2. Environment `gce-dev`を作成し、Deployment branchesを`main`のみに制限する。承認者(Required reviewers)は設定しない
+2. Environment `gce-dev`を作成し、Deployment branchesを「Selected branches and tags」として、ブランチ`main`を許可する規則1件のみを登録する。承認者(Required reviewers)は設定しない
 
-変数またはEnvironmentが未設定の場合(EnvironmentにDeployment branchesの制限が無い場合を含む)、`main`へのpush時はデプロイせずに注記を残して正常終了し、手動実行時は失敗する。Environmentは、ジョブから参照されると保護ルールの無い状態で自動作成されるため、未作成の間はデプロイ用のジョブを実行しない。
+変数またはEnvironmentが未設定の場合、およびEnvironmentが上記の要件を満たさない場合(Deployment branchesが無制限・「Protected branches only」である場合、`main`以外やワイルドカードの規則がある場合、承認者がある場合)、`main`へのpush時はデプロイせずに注記を残して正常終了し、手動実行時は失敗する。Environmentは、ジョブから参照されると保護ルールの無い状態で自動作成されるため、未作成の間はデプロイ用のジョブを実行しない。
 
 **運用**:
 
-- 自動デプロイ: `main`へのpushで、イメージのpush後に当該コミットのイメージ(`sha-<短縮SHA>`のタグをダイジェストで固定)を配備する。`main`が既に新しいコミットへ進んでいる場合はスキップする
+- 自動デプロイ: `main`へのpushで、イメージのpush後に当該コミットのイメージ(`sha-<短縮SHA>`のタグをダイジェストで固定)を配備する。`main`が既に新しいコミットへ進んでいる場合は、`main`の先頭のコミットのイメージがGHCRに存在すればそれを配備し、存在しなければ先頭のコミットの実行に委ねてスキップする
 - 手動での再デプロイ・切り戻し: Actionsの「Deploy to GCE」を`main`から実行し、GHCRにイメージが存在するコミットのSHA(7〜40桁)を指定する
 - 配備したコミットとイメージは、実行結果画面の注記とサマリーに記録される
+- 配備時は、インスタンスが起動中・停止中等の遷移状態であれば`RUNNING`または`TERMINATED`への収束を待ってからメタデータを更新する。メタデータが既に配備対象のイメージである場合は更新を省略し、リセット(停止中の場合は起動)のみを行う
 - メタデータ`deploy-image`はTerraformの差分の対象外である。未設定の場合は`docker_image`のイメージで起動する。削除すると次回の起動から`docker_image`に戻る
 
 ```bash
@@ -181,7 +182,7 @@ gcloud compute instances remove-metadata sevendayspoll-dev-instance --zone=us-we
   - `roles/logging.logWriter`
   - `roles/monitoring.metricWriter`
 - **デプロイ用サービスアカウント**: `sevendayspoll-{env}-deploy@{project-id}.iam.gserviceaccount.com`
-  - Workload Identity Federation経由でのみ借用可能。受け入れるトークンは、数値IDで識別した本リポジトリの`main`ブランチかつデプロイ用Environment(devでは`gce-dev`)のジョブ(push・手動実行)で発行されたものに限る
+  - Workload Identity Federation経由でのみ借用可能。受け入れるトークンは、数値IDで識別した本リポジトリの`main`ブランチかつデプロイ用Environment(devでは`gce-dev`)のジョブ(push・手動実行)で発行されたものに限る。サービスアカウントの借用を許可するIAMバインディングも、リポジトリID・Environment・`main`を組み合わせた属性で同じ範囲に限定する
   - インスタンス単位のカスタムロール(`compute.instances.get`・`setMetadata`・`reset`・`start`)
   - インスタンスのサービスアカウントに対する`roles/iam.serviceAccountUser`
 

@@ -13,7 +13,7 @@ if [ -z "$DISCORD_BOT_TOKEN" ]; then
 fi
 
 # Use the image set by the deploy workflow, or fall back to the Terraform default
-DEPLOY_IMAGE_RESPONSE=$(curl -s --retry 5 --retry-connrefused -w '\n%%{http_code}' -H "Metadata-Flavor: Google" \
+DEPLOY_IMAGE_RESPONSE=$(curl -s --connect-timeout 5 --max-time 10 --retry 5 --retry-connrefused -w '\n%%{http_code}' -H "Metadata-Flavor: Google" \
   http://metadata.google.internal/computeMetadata/v1/instance/attributes/deploy-image)
 DEPLOY_IMAGE_STATUS=$(echo "$DEPLOY_IMAGE_RESPONSE" | tail -n 1)
 
