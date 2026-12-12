@@ -12,13 +12,36 @@ if [ -z "$DISCORD_BOT_TOKEN" ]; then
   exit 1
 fi
 
+# Use the image set by the deploy workflow, or fall back to the Terraform default
+DEPLOY_IMAGE_RESPONSE=$(curl -s --retry 5 --retry-connrefused -w '\n%%{http_code}' -H "Metadata-Flavor: Google" \
+  http://metadata.google.internal/computeMetadata/v1/instance/attributes/deploy-image)
+DEPLOY_IMAGE_STATUS=$(echo "$DEPLOY_IMAGE_RESPONSE" | tail -n 1)
+
+case "$DEPLOY_IMAGE_STATUS" in
+  200)
+    IMAGE=$(echo "$DEPLOY_IMAGE_RESPONSE" | sed '$d')
+    ;;
+  404)
+    IMAGE=""
+    ;;
+  *)
+    echo "Failed to read deploy-image metadata (HTTP $DEPLOY_IMAGE_STATUS)"
+    shutdown now
+    exit 1
+    ;;
+esac
+
+if [ -z "$IMAGE" ]; then
+  IMAGE="${DEFAULT_DOCKER_IMAGE}"
+fi
+
 # Stop and remove existing container if it exists
 docker stop sevendayspoll 2>/dev/null || true
 docker rm sevendayspoll 2>/dev/null || true
 
-# Pull latest Docker image
-echo "Pulling Docker image..."
-docker pull ${DOCKER_IMAGE} > /dev/null
+# Pull Docker image
+echo "Pulling Docker image $IMAGE..."
+docker pull "$IMAGE" > /dev/null
 
 if [ $? -ne 0 ]; then
   echo "Failed to pull Docker image"
@@ -32,7 +55,7 @@ docker run -d \
   --name sevendayspoll \
   -e DISCORD_BOT_TOKEN="$DISCORD_BOT_TOKEN" \
   --log-driver=gcplogs \
-  ${DOCKER_IMAGE} > /dev/null
+  "$IMAGE" > /dev/null
 
 if [ $? -ne 0 ]; then
   echo "Failed to start Docker container"

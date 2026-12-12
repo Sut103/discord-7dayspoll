@@ -59,3 +59,17 @@ module "compute" {
     module.secret_manager
   ]
 }
+
+module "deploy" {
+  source = "../../modules/deploy"
+
+  project_id                 = var.project_id
+  environment                = var.environment
+  github_repository_id       = var.github_repository_id
+  github_deploy_environment  = local.github_deploy_environment
+  instance_name              = module.compute.instance_name
+  instance_zone              = module.compute.instance_zone
+  compute_service_account_id = module.iam.compute_service_account_id
+
+  depends_on = [module.api]
+}

@@ -14,6 +14,7 @@ infrastructure/
 └── modules/            # 再利用可能なTerraformモジュール
     ├── api/            # GCP APIの有効化
     ├── compute/        # GCEインスタンス
+    ├── deploy/         # GitHub Actionsからのデプロイ用の認証と権限
     ├── iam/            # IAMとサービスアカウント
     ├── network/        # VPCネットワーク
     └── secret_manager/ # Secret Manager
@@ -77,6 +78,13 @@ project_id   = "your-gcp-project-id"
 environment  = "dev"
 docker_image = "gcr.io/your-project/sevendayspoll:latest"
 secret_value_discord_bot_token = "your-discord-bot-token-here"
+github_repository_id = "123456789"
+```
+
+`github_repository_id`にはGitHubリポジトリの数値IDを設定する(リポジトリ名ではない)。以下で取得できる:
+
+```bash
+gh api repos/{オーナー}/{リポジトリ} --jq .id
 ```
 
 ### 4. Terraformの初期化と適用
@@ -111,6 +119,39 @@ Terraformが`terraform.tfvars`の値を使用してSecret Managerに自動設定
 echo -n "YOUR_DISCORD_BOT_TOKEN" | gcloud secrets versions add sevendayspoll-dev-discord-bot-token --data-file=-
 ```
 
+### 6. GitHub Actionsからの自動デプロイ設定
+
+`.github/workflows/deploy.yml`は、Workload Identity Federationで認証し、配備対象のイメージをインスタンスのメタデータ`deploy-image`に設定したうえで、インスタンスをリセット(停止中の場合は起動)する。起動スクリプトがメタデータのイメージを取得・起動する。
+
+1. `terraform apply`の後、以下の出力の各値をリポジトリ変数(Settings > Secrets and variables > Actions > Variables)として登録する
+
+   ```bash
+   terraform output github_actions_variables
+   ```
+
+   | 変数 | 用途 |
+   |---|---|
+   | `GCP_PROJECT_ID` | インスタンスのプロジェクトID |
+   | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Workload Identity Providerのリソース名 |
+   | `GCP_DEPLOY_SERVICE_ACCOUNT` | デプロイ用サービスアカウントのメールアドレス |
+   | `GCE_INSTANCE_NAME` | デプロイ先インスタンス名 |
+   | `GCE_INSTANCE_ZONE` | デプロイ先インスタンスのゾーン |
+
+2. Environment `gce-dev`を作成し、Deployment branchesを`main`のみに制限する。承認者(Required reviewers)は設定しない
+
+変数またはEnvironmentが未設定の場合(EnvironmentにDeployment branchesの制限が無い場合を含む)、`main`へのpush時はデプロイせずに注記を残して正常終了し、手動実行時は失敗する。Environmentは、ジョブから参照されると保護ルールの無い状態で自動作成されるため、未作成の間はデプロイ用のジョブを実行しない。
+
+**運用**:
+
+- 自動デプロイ: `main`へのpushで、イメージのpush後に当該コミットのイメージ(`sha-<短縮SHA>`のタグをダイジェストで固定)を配備する。`main`が既に新しいコミットへ進んでいる場合はスキップする
+- 手動での再デプロイ・切り戻し: Actionsの「Deploy to GCE」を`main`から実行し、GHCRにイメージが存在するコミットのSHA(7〜40桁)を指定する
+- 配備したコミットとイメージは、実行結果画面の注記とサマリーに記録される
+- メタデータ`deploy-image`はTerraformの差分の対象外である。未設定の場合は`docker_image`のイメージで起動する。削除すると次回の起動から`docker_image`に戻る
+
+```bash
+gcloud compute instances remove-metadata sevendayspoll-dev-instance --zone=us-west1-a --keys=deploy-image
+```
+
 ## インフラストラクチャ詳細
 
 ### Compute Engine
@@ -121,6 +162,7 @@ echo -n "YOUR_DISCORD_BOT_TOKEN" | gcloud secrets versions add sevendayspoll-dev
 - **ネットワーク**: エフェメラル外部IP、インバウンド拒否、アウトバウンド許可
 - **起動スクリプト**:
   - Secret Managerから認証情報を安全に取得
+  - メタデータ`deploy-image`のイメージ(未設定時は`docker_image`)を使用
   - Dockerコンテナを起動(標準出力を抑制)
   - エラー時は自動的にインスタンスをシャットダウン
   - GCP Logsへのログ出力設定済み
@@ -138,6 +180,10 @@ echo -n "YOUR_DISCORD_BOT_TOKEN" | gcloud secrets versions add sevendayspoll-dev
   - `roles/secretmanager.secretAccessor`
   - `roles/logging.logWriter`
   - `roles/monitoring.metricWriter`
+- **デプロイ用サービスアカウント**: `sevendayspoll-{env}-deploy@{project-id}.iam.gserviceaccount.com`
+  - Workload Identity Federation経由でのみ借用可能。受け入れるトークンは、数値IDで識別した本リポジトリの`main`ブランチかつデプロイ用Environment(devでは`gce-dev`)のジョブ(push・手動実行)で発行されたものに限る
+  - インスタンス単位のカスタムロール(`compute.instances.get`・`setMetadata`・`reset`・`start`)
+  - インスタンスのサービスアカウントに対する`roles/iam.serviceAccountUser`
 
 ### Secret Manager
 
