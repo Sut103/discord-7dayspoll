@@ -8,7 +8,13 @@ permissions: {}
 
 jobs:
   gate:
-    if: github.event.issue.pull_request && contains(github.event.comment.body, '### Dependabot PR判定:')
+    if: >-
+      github.event.issue.pull_request
+      && vars.DEPENDABOT_AUTOFIX_AGENT_LOGIN != ''
+      && vars.DEPENDABOT_AUTOFIX_AGENT_ID != ''
+      && github.event.comment.user.login == vars.DEPENDABOT_AUTOFIX_AGENT_LOGIN
+      && github.event.comment.user.type == 'User'
+      && contains(github.event.comment.body, '### Dependabot PR判定: 修正後マージ可')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
