@@ -15,7 +15,7 @@ description: Issue実装のワーカー。リーダーから委任された作�
 6. 実装を Conventional Commits の type（`feat` / `fix` / `refactor` 等）でコミットする
 7. AGENTS.md「2. 計画と委任」に従い提出前の自己点検を行う。検証コマンドは手順2の失敗確認と実装後の成功確認の両方を報告し、差分の範囲・受け入れ条件との対応・制約の遵守・コメント方針は最終状態で点検する。不合格の項目は報告前に修正してコミットし、修正できない場合はその旨を報告する
 
-`test:` コミットの省略条件は AGENTS.md「2. 計画と委任」に従う。コミットの実行時は、CLAUDE.md「コミットの作成者の設定」に従い、フック・`fsmonitor`・自動GCを無効化し、`Co-Authored-By` を付与する。
+`test:` コミットの省略条件は AGENTS.md「2. 計画と委任」（Dependabot PRの自動修正では「Dependabot PR対応手順」の「10. 自動修正」）に従う。コミットの実行時は、CLAUDE.md「コミットの作成者の設定」に従い、フック・`fsmonitor`・自動GCを無効化し、`Co-Authored-By` を付与する。
 
 ## 制約
 
