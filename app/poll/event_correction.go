@@ -104,21 +104,19 @@ func correctEvent(session pollSession, guildID string, event *discordgo.GuildSch
 	if err != nil || !ok {
 		return err
 	}
-	confirmedDay, ok := resolveConfirmedDay(p, parsed.I18n, event.ScheduledStartTime, parsed.Location, now)
-	if !ok {
-		return nil
+	params := &discordgo.GuildScheduledEventParams{
+		Name: correctedEventName(parsed),
 	}
-	start, end := resolveCorrectedEventTimes(confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime, now)
-	// Discord rejects an event whose start is not before its end.
-	if !start.Before(end) {
-		return nil
+	if confirmedDay, ok := resolveConfirmedDay(p, parsed.I18n, event.ScheduledStartTime, parsed.Location, now); ok {
+		start, end := resolveCorrectedEventTimes(confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime, now)
+		// Discord rejects an event whose start is not before its end.
+		if start.Before(end) {
+			params.ScheduledStartTime = &start
+			params.ScheduledEndTime = &end
+		}
 	}
 
-	_, err = session.GuildScheduledEventEdit(guildID, event.ID, &discordgo.GuildScheduledEventParams{
-		Name:               correctedEventName(parsed),
-		ScheduledStartTime: &start,
-		ScheduledEndTime:   &end,
-	})
+	_, err = session.GuildScheduledEventEdit(guildID, event.ID, params)
 	return err
 }
 
