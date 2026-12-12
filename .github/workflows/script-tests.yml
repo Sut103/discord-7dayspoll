@@ -1,0 +1,35 @@
+name: Script tests
+
+on:
+  pull_request:
+    paths:
+      - .github/scripts/**
+      - .github/workflows/script-tests.yml
+  push:
+    branches: [main]
+    paths:
+      - .github/scripts/**
+      - .github/workflows/script-tests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run script tests
+        run: |
+          set -uo pipefail
+          status=0
+          for t in .github/scripts/test-*.sh; do
+            echo "::group::$t"
+            bash "$t" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
