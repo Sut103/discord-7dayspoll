@@ -117,7 +117,7 @@ To build the Docker image:
 docker build -t discord-7dayspoll .
 ```
 
-This will create a Docker image optimized for arm64 architecture.
+The binary in the image is built for the amd64 architecture (`GOARCH=amd64` in the `Dockerfile`), so the image runs on amd64 hosts.
 
 ## Self-Hosting
 

@@ -108,7 +108,7 @@ Docker イメージをビルドします。
 docker build -t discord-7dayspoll .
 ```
 
-arm64 アーキテクチャ向けに最適化された Docker イメージが作成されます。
+イメージ内のバイナリは amd64 アーキテクチャ向けにビルドされます（`Dockerfile` の `GOARCH=amd64`）。このため、イメージは amd64 のホストで動作します。
 
 ## セルフホスティング
 
