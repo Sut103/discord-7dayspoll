@@ -7,10 +7,9 @@
 ### ディレクトリ構造
 
 ```
-infrastructure/
+infra/
 ├── environments/        # 環境別の設定
-│   ├── dev/            # 開発環境
-│   └── prd/            # 本番環境
+│   └── dev/            # 開発環境
 └── modules/            # 再利用可能なTerraformモジュール
     ├── api/            # GCP APIの有効化
     ├── compute/        # GCEインスタンス
@@ -31,7 +30,7 @@ sevendayspoll-{環境名}-{リソース名}
 例:
 
 - `sevendayspoll-dev-instance`
-- `sevendayspoll-prd-network`
+- `sevendayspoll-dev-network`
 - `sevendayspoll-dev-discord-bot-token`
 
 ## 前提条件
@@ -215,7 +214,7 @@ gcloud compute instances remove-metadata sevendayspoll-dev-instance --zone=us-we
 
 ```bash
 # 環境を削除する場合(注意:すべてのリソースが削除される)
-cd environments/dev  # または prd
+cd environments/dev
 terraform destroy
 ```
 
@@ -228,7 +227,7 @@ terraform destroy
 
 ## 注意事項
 
-- 本番環境への適用前は必ず`terraform plan`で変更内容を確認
+- 適用前は必ず`terraform plan`で変更内容を確認
 - `terraform.tfvars`はGitにコミットしない(.gitignore設定済み)
 - バックエンド設定は`terraform init`時のみ必要
 - 定期的に Terraform とプロバイダーのバージョンを更新
