@@ -864,20 +864,56 @@ func TestDeleteFromSlash_EndedPollWithoutLinkedEvent(t *testing.T) {
 }
 
 func TestDeleteFromMessage_EndedPollEventFetchFails(t *testing.T) {
-	i18n := GetI18n(discordgo.EnglishUS)
-	fake := newConfirmSession()
-	fake.guildScheduledEventsErr = errors.New("events unavailable")
-	interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), endedDeletablePollMessage())
+	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese} {
+		t.Run(string(locale), func(t *testing.T) {
+			i18n := GetI18n(locale)
+			fake := newConfirmSession()
+			fake.guildScheduledEventsErr = errors.New("events unavailable")
+			creator := inGuild(newCreatorInteraction())
+			creator.Locale = locale
+			interaction := withDeleteMessageCommandData(creator, endedDeletablePollMessage())
 
-	if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
-		t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
-	}
+			if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+			}
 
-	wantCalls := []string{"InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
-	if !reflect.DeepEqual(fake.calls, wantCalls) {
-		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+			wantCalls := []string{"InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
+			if !reflect.DeepEqual(fake.calls, wantCalls) {
+				t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+			}
+			assertDeferredDeleteRejection(t, fake, i18n.PollDeleteEventFetchFailed)
+			if len(fake.channelMessageDeleteDeleted) != 0 || len(fake.guildScheduledEventDeleted) != 0 {
+				t.Errorf("deleted messages=%v events=%v, want nothing deleted", fake.channelMessageDeleteDeleted, fake.guildScheduledEventDeleted)
+			}
+		})
 	}
-	assertDeferredDeleteRejection(t, fake, i18n.PollDeleteEventFailed)
+}
+
+func TestDeleteFromSlash_EndedPollEventFetchFails(t *testing.T) {
+	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese} {
+		t.Run(string(locale), func(t *testing.T) {
+			i18n := GetI18n(locale)
+			fake := newConfirmSession()
+			fake.channelMessageResult = endedDeletablePollMessage()
+			fake.guildScheduledEventsErr = errors.New("events unavailable")
+			creator := inGuild(newCreatorInteraction())
+			creator.Locale = locale
+			interaction := withDeleteSlashCommandData(creator, testPollMessageID)
+
+			if err := deleteFromSlash(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+			}
+
+			wantCalls := []string{"ChannelMessage", "InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
+			if !reflect.DeepEqual(fake.calls, wantCalls) {
+				t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+			}
+			assertDeferredDeleteRejection(t, fake, i18n.PollDeleteEventFetchFailed)
+			if len(fake.channelMessageDeleteDeleted) != 0 || len(fake.guildScheduledEventDeleted) != 0 {
+				t.Errorf("deleted messages=%v events=%v, want nothing deleted", fake.channelMessageDeleteDeleted, fake.guildScheduledEventDeleted)
+			}
+		})
+	}
 }
 
 func TestDeleteFromMessage_EndedPollDeferError(t *testing.T) {
