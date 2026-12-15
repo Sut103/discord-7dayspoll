@@ -14,6 +14,20 @@ type deletionResult struct {
 	linkFailed  bool
 }
 
+type eventDeletionResult struct {
+	eventNotFound bool
+	eventFailed   bool
+	linkFailed    bool
+}
+
+func (r eventDeletionResult) notice(i18n I18n) string {
+	return ""
+}
+
+func deletePollEvent(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string) eventDeletionResult {
+	return eventDeletionResult{}
+}
+
 func (r deletionResult) notice(i18n I18n) string {
 	if !r.pollDeleted {
 		return i18n.PollDeleteFailed

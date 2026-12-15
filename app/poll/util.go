@@ -21,11 +21,14 @@ type I18n struct {
 	PollTargetNotFound        string
 	PollDeleteNoPermission    string
 	PollDeleteConfirm         string
+	PollEventDeleteConfirm    string
 	PollDeleteConfirmLabel    string
 	PollDeleteCancelLabel     string
 	PollDeleteCanceled        string
 	PollDeleteSuccess         string
+	PollEventDeleteSuccess    string
 	PollDeleteFailed          string
+	PollDeleteEventNotFound   string
 	PollDeleteEventFailed     string
 	PollDeleteLinkFailed      string
 	PollEditNoPermission      string

@@ -40,7 +40,7 @@ func inGuild(interaction *discordgo.Interaction) *discordgo.Interaction {
 func withDeleteMessageCommandData(interaction *discordgo.Interaction, message *discordgo.Message) *discordgo.Interaction {
 	interaction = withMessageCommandData(interaction, message)
 	data := interaction.Data.(discordgo.ApplicationCommandInteractionData)
-	data.Name = "Delete Poll"
+	data.Name = "Delete Poll or Event"
 	interaction.Data = data
 	return interaction
 }
@@ -83,11 +83,23 @@ func buttonsOf(t *testing.T, components []discordgo.MessageComponent) []discordg
 
 func assertDeleteButtons(t *testing.T, components []discordgo.MessageComponent, wantDisabled bool) {
 	t.Helper()
-	buttons := buttonsOf(t, components)
-	wantIDs := []string{
+	assertDeleteButtonsWithIDs(t, components, []string{
 		"poll-delete:confirm:" + testPollMessageID,
 		"poll-delete:cancel:" + testPollMessageID,
-	}
+	}, wantDisabled)
+}
+
+func assertEventDeleteButtons(t *testing.T, components []discordgo.MessageComponent, wantDisabled bool) {
+	t.Helper()
+	assertDeleteButtonsWithIDs(t, components, []string{
+		"poll-delete:event:confirm:" + testPollMessageID,
+		"poll-delete:event:cancel:" + testPollMessageID,
+	}, wantDisabled)
+}
+
+func assertDeleteButtonsWithIDs(t *testing.T, components []discordgo.MessageComponent, wantIDs []string, wantDisabled bool) {
+	t.Helper()
+	buttons := buttonsOf(t, components)
 	if len(buttons) != len(wantIDs) {
 		t.Fatalf("got %d buttons, want %d", len(buttons), len(wantIDs))
 	}
@@ -141,20 +153,57 @@ func assertEphemeralRejection(t *testing.T, fake *fakePollSession, want string) 
 	}
 }
 
+func assertEventConfirmationShown(t *testing.T, fake *fakePollSession, i18n I18n) {
+	t.Helper()
+	assertDeferredEphemeral(t, fake)
+	want := fmt.Sprintf(i18n.PollEventDeleteConfirm, "予定調整")
+	if i18n.PollEventDeleteConfirm == "" {
+		t.Fatalf("PollEventDeleteConfirm is empty")
+	}
+	if got := editedContent(t, fake); got != want {
+		t.Errorf("edited content = %q, want %q", got, want)
+	}
+	if fake.interactionResponseEditData.Components == nil {
+		t.Fatalf("edited confirmation has no buttons")
+	}
+	assertEventDeleteButtons(t, *fake.interactionResponseEditData.Components, false)
+}
+
+func assertDeferredDeleteRejection(t *testing.T, fake *fakePollSession, want string) {
+	t.Helper()
+	assertDeferredEphemeral(t, fake)
+	if want == "" {
+		t.Fatalf("expected rejection text is empty")
+	}
+	if got := editedContent(t, fake); got != want {
+		t.Errorf("edited content = %q, want %q", got, want)
+	}
+	if fake.interactionResponseEditData.Components != nil && len(*fake.interactionResponseEditData.Components) != 0 {
+		t.Error("rejection must not offer delete buttons")
+	}
+}
+
 func TestDeleteMessageCommand(t *testing.T) {
 	command := DeleteMessageCommand()
 
 	if command.Type != discordgo.MessageApplicationCommand {
 		t.Errorf("Type = %v, want %v", command.Type, discordgo.MessageApplicationCommand)
 	}
-	if command.Name != "Delete Poll" {
-		t.Errorf("Name = %q, want %q", command.Name, "Delete Poll")
+	if command.Name != "Delete Poll or Event" {
+		t.Errorf("Name = %q, want %q", command.Name, "Delete Poll or Event")
+	}
+	if len([]rune(command.Name)) > 32 {
+		t.Errorf("Name %q exceeds Discord's 32-character limit", command.Name)
 	}
 	if command.NameLocalizations == nil {
 		t.Fatalf("NameLocalizations is nil, want a Japanese name")
 	}
-	if got := (*command.NameLocalizations)[discordgo.Japanese]; got != "投票を削除" {
-		t.Errorf("Japanese name = %q, want %q", got, "投票を削除")
+	ja := (*command.NameLocalizations)[discordgo.Japanese]
+	if ja != "投票またはイベントを削除" {
+		t.Errorf("Japanese name = %q, want %q", ja, "投票またはイベントを削除")
+	}
+	if len([]rune(ja)) > 32 {
+		t.Errorf("Japanese name %q exceeds Discord's 32-character limit", ja)
 	}
 }
 
@@ -363,10 +412,10 @@ func TestDeleteFromMessage_Rejections(t *testing.T) {
 		{"Manage Messages does not stand in for the creator", newModeratorInteraction(), newDeletablePollMessage(), i18n.PollDeleteNoPermission},
 		{"a bystander learns nothing about a message without a poll", newBystanderInteraction(), withoutPoll(), i18n.PollDeleteNoPermission},
 		{"a bystander learns nothing about an ended poll", newBystanderInteraction(), ended(), i18n.PollDeleteNoPermission},
+		{"Manage Messages does not stand in for the creator on an ended poll", newModeratorInteraction(), ended(), i18n.PollDeleteNoPermission},
 		{"another application's message names its own invoker", newCreatorInteraction(), byAnotherApp(), i18n.PollDeleteNoPermission},
 		{"a message not created through an interaction", newCreatorInteraction(), withoutMetadata(), i18n.PollDeleteNoPermission},
 		{"the creator on a message without a poll", newCreatorInteraction(), withoutPoll(), i18n.PollNotFound},
-		{"the creator on an ended poll", newCreatorInteraction(), ended(), i18n.PollAlreadyEnded},
 	}
 
 	for _, tt := range tests {
@@ -394,6 +443,8 @@ func TestIsDeleteButton(t *testing.T) {
 	}{
 		{"poll-delete:confirm:" + testPollMessageID, true},
 		{"poll-delete:cancel:" + testPollMessageID, true},
+		{"poll-delete:event:confirm:" + testPollMessageID, true},
+		{"poll-delete:event:cancel:" + testPollMessageID, true},
 		{"poll-end:confirm:" + testPollMessageID, false},
 		{"", false},
 	}
@@ -477,51 +528,65 @@ func TestHandleDeleteButton_ConfirmDeletesEverything(t *testing.T) {
 func TestHandleDeleteButton_ConfirmByNonCreator(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 
-	for name, interaction := range map[string]*discordgo.Interaction{
-		"bystander": newBystanderInteraction(),
-		"moderator": newModeratorInteraction(),
+	for _, customID := range []string{
+		"poll-delete:confirm:" + testPollMessageID,
+		"poll-delete:event:confirm:" + testPollMessageID,
 	} {
-		t.Run(name, func(t *testing.T) {
-			fake := newConfirmSession()
-			interaction := withButtonData(inGuild(interaction), "poll-delete:confirm:"+testPollMessageID)
+		for name, who := range map[string]func() *discordgo.Interaction{
+			"bystander": newBystanderInteraction,
+			"moderator": newModeratorInteraction,
+		} {
+			t.Run(customID+"/"+name, func(t *testing.T) {
+				fake := newConfirmSession()
+				if strings.Contains(customID, ":event:") {
+					fake.channelMessageResult = endedDeletablePollMessage()
+				}
+				interaction := withButtonData(inGuild(who()), customID)
 
-			if err := HandleDeleteButton(fake, interaction, testBotUserID); err != nil {
-				t.Fatalf("HandleDeleteButton returned unexpected error: %v", err)
-			}
+				if err := HandleDeleteButton(fake, interaction, testBotUserID); err != nil {
+					t.Fatalf("HandleDeleteButton returned unexpected error: %v", err)
+				}
 
-			wantCalls := []string{"ChannelMessage", "InteractionRespond"}
-			if !reflect.DeepEqual(fake.calls, wantCalls) {
-				t.Fatalf("calls = %v, want %v (the confirmation must stay untouched)", fake.calls, wantCalls)
-			}
-			assertEphemeralRejection(t, fake, i18n.PollDeleteNoPermission)
-		})
+				wantCalls := []string{"ChannelMessage", "InteractionRespond"}
+				if !reflect.DeepEqual(fake.calls, wantCalls) {
+					t.Fatalf("calls = %v, want %v (the confirmation must stay untouched)", fake.calls, wantCalls)
+				}
+				assertEphemeralRejection(t, fake, i18n.PollDeleteNoPermission)
+			})
+		}
 	}
 }
 
 func TestHandleDeleteButton_ConfirmRechecksPollState(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 
-	ended := newDeletablePollMessage()
-	ended.Poll.Results = &discordgo.PollResults{Finalized: true}
+	ended := endedDeletablePollMessage()
+	past := fixedNow.Add(-time.Second)
+	expired := newDeletablePollMessage()
+	expired.Poll.Expiry = &past
 	withoutPoll := newDeletablePollMessage()
 	withoutPoll.Poll = nil
 
 	tests := []struct {
-		name    string
-		message *discordgo.Message
-		want    string
+		name     string
+		customID string
+		message  *discordgo.Message
+		want     string
 	}{
-		{"ended after the confirmation was shown", ended, i18n.PollAlreadyEnded},
-		{"poll gone", withoutPoll, i18n.PollNotFound},
+		{"ended after pre-end confirmation was shown", "poll-delete:confirm:" + testPollMessageID, ended, i18n.PollAlreadyEnded},
+		{"expired after pre-end confirmation was shown", "poll-delete:confirm:" + testPollMessageID, expired, i18n.PollAlreadyEnded},
+		{"poll gone after pre-end confirmation", "poll-delete:confirm:" + testPollMessageID, withoutPoll, i18n.PollNotFound},
+		{"poll still running on event confirmation", "poll-delete:event:confirm:" + testPollMessageID, newDeletablePollMessage(), i18n.PollTargetNotFound},
+		{"poll gone after event confirmation", "poll-delete:event:confirm:" + testPollMessageID, withoutPoll, i18n.PollNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := newConfirmSession()
 			fake.channelMessageResult = tt.message
-			interaction := withButtonData(inGuild(newCreatorInteraction()), "poll-delete:confirm:"+testPollMessageID)
+			interaction := withButtonData(inGuild(newCreatorInteraction()), tt.customID)
 
-			if err := HandleDeleteButton(fake, interaction, testBotUserID); err != nil {
-				t.Fatalf("HandleDeleteButton returned unexpected error: %v", err)
+			if err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("handleDeleteButton returned unexpected error: %v", err)
 			}
 
 			wantCalls := []string{"ChannelMessage", "InteractionRespond"}
@@ -529,6 +594,9 @@ func TestHandleDeleteButton_ConfirmRechecksPollState(t *testing.T) {
 				t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
 			}
 			assertEphemeralRejection(t, fake, tt.want)
+			if len(fake.channelMessageDeleteDeleted) != 0 || len(fake.guildScheduledEventDeleted) != 0 {
+				t.Errorf("deleted messages=%v events=%v, want nothing deleted", fake.channelMessageDeleteDeleted, fake.guildScheduledEventDeleted)
+			}
 		})
 	}
 }
@@ -627,6 +695,11 @@ func TestHandleDeleteButton_MalformedCustomID(t *testing.T) {
 		"poll-delete:confirm:not-a-snowflake",
 		"poll-delete:confirm",
 		"poll-delete:",
+		"poll-delete:event:unknown:" + testPollMessageID,
+		"poll-delete:event:confirm:not-a-snowflake",
+		"poll-delete:event:confirm",
+		"poll-delete:event:",
+		"poll-delete:event:event:confirm:" + testPollMessageID,
 	} {
 		t.Run(customID, func(t *testing.T) {
 			fake := newConfirmSession()
@@ -645,28 +718,406 @@ func TestHandleDeleteButton_MalformedCustomID(t *testing.T) {
 	}
 }
 
-func TestDeletionRejection_ExpiryBoundary(t *testing.T) {
+func TestDeleteFromMessage_ExpiryBoundary(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 	past := fixedNow.Add(-time.Second)
 	exact := fixedNow
 
-	t.Run("passed Expiry is rejected as already ended", func(t *testing.T) {
+	t.Run("passed Expiry shows event deletion confirmation", func(t *testing.T) {
 		message := newDeletablePollMessage()
 		message.Poll.Expiry = &past
+		fake := newConfirmSession()
+		interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), message)
 
-		reason, rejected := deletionRejection(inGuild(newCreatorInteraction()), message, testBotUserID, i18n, fixedNow)
-		if !rejected || reason != i18n.PollAlreadyEnded {
-			t.Errorf("deletionRejection() = (%q, %v), want (%q, true)", reason, rejected, i18n.PollAlreadyEnded)
+		if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
+			t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
 		}
+
+		wantCalls := []string{"InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
+		if !reflect.DeepEqual(fake.calls, wantCalls) {
+			t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+		}
+		assertEventConfirmationShown(t, fake, i18n)
 	})
 
-	t.Run("Expiry equal to now is not rejected", func(t *testing.T) {
+	t.Run("Expiry equal to now shows poll deletion confirmation", func(t *testing.T) {
 		message := newDeletablePollMessage()
 		message.Poll.Expiry = &exact
+		fake := newConfirmSession()
+		interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), message)
 
-		reason, rejected := deletionRejection(inGuild(newCreatorInteraction()), message, testBotUserID, i18n, fixedNow)
-		if rejected || reason != "" {
-			t.Errorf("deletionRejection() = (%q, %v), want (%q, false)", reason, rejected, "")
+		if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
+			t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
 		}
+
+		wantCalls := []string{"InteractionRespond"}
+		if !reflect.DeepEqual(fake.calls, wantCalls) {
+			t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+		}
+		assertConfirmationShown(t, fake)
 	})
+}
+
+func TestDeleteFromMessage_EndedPollShowsEventConfirmation(t *testing.T) {
+	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese} {
+		t.Run(string(locale), func(t *testing.T) {
+			fake := newConfirmSession()
+			i18n := GetI18n(locale)
+			creator := inGuild(newCreatorInteraction())
+			creator.Locale = locale
+			interaction := withDeleteMessageCommandData(creator, endedDeletablePollMessage())
+
+			if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+			}
+
+			wantCalls := []string{"InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
+			if !reflect.DeepEqual(fake.calls, wantCalls) {
+				t.Fatalf("calls = %v, want %v (nothing may be deleted before confirmation)", fake.calls, wantCalls)
+			}
+			assertEventConfirmationShown(t, fake, i18n)
+		})
+	}
+}
+
+func TestDeleteFromSlash_EndedPollShowsEventConfirmation(t *testing.T) {
+	fake := newConfirmSession()
+	fake.channelMessageResult = endedDeletablePollMessage()
+	i18n := GetI18n(discordgo.EnglishUS)
+	interaction := withDeleteSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID)
+
+	if err := deleteFromSlash(fake, interaction, testBotUserID, fixedNow); err != nil {
+		t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+	}
+
+	wantCalls := []string{"ChannelMessage", "InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
+	if !reflect.DeepEqual(fake.calls, wantCalls) {
+		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+	}
+	assertEventConfirmationShown(t, fake, i18n)
+}
+
+func TestDeleteFromSlash_EndedPollRejectsNonCreator(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+
+	for name, who := range map[string]func() *discordgo.Interaction{
+		"bystander": newBystanderInteraction,
+		"moderator": newModeratorInteraction,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newConfirmSession()
+			fake.channelMessageResult = endedDeletablePollMessage()
+			interaction := withDeleteSlashCommandData(inGuild(who()), testPollMessageID)
+
+			if err := deleteFromSlash(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+			}
+
+			wantCalls := []string{"ChannelMessage", "InteractionRespond"}
+			if !reflect.DeepEqual(fake.calls, wantCalls) {
+				t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+			}
+			assertEphemeralRejection(t, fake, i18n.PollDeleteNoPermission)
+		})
+	}
+}
+
+func TestDeleteFromMessage_EndedPollWithoutLinkedEvent(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	fake := newConfirmSession()
+	fake.guildScheduledEventsResult = nil
+	interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), endedDeletablePollMessage())
+
+	if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
+		t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+	}
+
+	wantCalls := []string{"InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
+	if !reflect.DeepEqual(fake.calls, wantCalls) {
+		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+	}
+	assertDeferredDeleteRejection(t, fake, i18n.PollDeleteEventNotFound)
+	if len(fake.channelMessageDeleteDeleted) != 0 || len(fake.guildScheduledEventDeleted) != 0 {
+		t.Errorf("deleted messages=%v events=%v, want nothing deleted", fake.channelMessageDeleteDeleted, fake.guildScheduledEventDeleted)
+	}
+}
+
+func TestDeleteFromSlash_EndedPollWithoutLinkedEvent(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	fake := newConfirmSession()
+	fake.channelMessageResult = endedDeletablePollMessage()
+	fake.guildScheduledEventsResult = nil
+	interaction := withDeleteSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID)
+
+	if err := deleteFromSlash(fake, interaction, testBotUserID, fixedNow); err != nil {
+		t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+	}
+
+	wantCalls := []string{"ChannelMessage", "InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
+	if !reflect.DeepEqual(fake.calls, wantCalls) {
+		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+	}
+	assertDeferredDeleteRejection(t, fake, i18n.PollDeleteEventNotFound)
+	if len(fake.channelMessageDeleteDeleted) != 0 || len(fake.guildScheduledEventDeleted) != 0 {
+		t.Errorf("deleted messages=%v events=%v, want nothing deleted", fake.channelMessageDeleteDeleted, fake.guildScheduledEventDeleted)
+	}
+}
+
+func TestDeleteFromMessage_EndedPollEventFetchFails(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	fake := newConfirmSession()
+	fake.guildScheduledEventsErr = errors.New("events unavailable")
+	interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), endedDeletablePollMessage())
+
+	if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
+		t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+	}
+
+	wantCalls := []string{"InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
+	if !reflect.DeepEqual(fake.calls, wantCalls) {
+		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+	}
+	assertDeferredDeleteRejection(t, fake, i18n.PollDeleteEventFailed)
+}
+
+func TestDeleteFromMessage_EndedPollDeferError(t *testing.T) {
+	wantErr := errors.New("defer failed")
+	fake := newConfirmSession()
+	fake.interactionRespondErr = wantErr
+	interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), endedDeletablePollMessage())
+
+	err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("err = %v, want %v", err, wantErr)
+	}
+
+	wantCalls := []string{"InteractionRespond"}
+	if !reflect.DeepEqual(fake.calls, wantCalls) {
+		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+	}
+}
+
+func TestHandleDeleteButton_EventConfirmDeletesEventAndLinkInEveryStatus(t *testing.T) {
+	statuses := []struct {
+		name   string
+		status discordgo.GuildScheduledEventStatus
+		locale discordgo.Locale
+	}{
+		{"scheduled en-US", discordgo.GuildScheduledEventStatusScheduled, discordgo.EnglishUS},
+		{"active en-US", discordgo.GuildScheduledEventStatusActive, discordgo.EnglishUS},
+		{"completed en-US", discordgo.GuildScheduledEventStatusCompleted, discordgo.EnglishUS},
+		{"canceled ja", discordgo.GuildScheduledEventStatusCanceled, discordgo.Japanese},
+	}
+
+	for _, tt := range statuses {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newConfirmSession()
+			fake.channelMessageResult = endedDeletablePollMessage()
+			fake.guildScheduledEventsResult[0].Status = tt.status
+			resultMessage := newPollResultMessage()
+			resultMessage.Author = &discordgo.User{ID: testBotUserID}
+			resultMessage.InteractionMetadata = sameInteraction()
+			fake.channelMessagesResult = append(fake.channelMessagesResult, fake.channelMessageResult, resultMessage)
+
+			i18n := GetI18n(tt.locale)
+			creator := inGuild(newCreatorInteraction())
+			creator.Locale = tt.locale
+			interaction := withButtonData(creator, "poll-delete:event:confirm:"+testPollMessageID)
+
+			if err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("handleDeleteButton returned unexpected error: %v", err)
+			}
+
+			wantCalls := []string{
+				"ChannelMessage", "InteractionRespond",
+				"GuildScheduledEvents", "GuildScheduledEventDelete",
+				"ChannelMessages", "ChannelMessageDelete",
+				"InteractionResponseEdit",
+			}
+			if !reflect.DeepEqual(fake.calls, wantCalls) {
+				t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+			}
+			response := fake.interactionRespondArg
+			if response.Type != discordgo.InteractionResponseUpdateMessage {
+				t.Errorf("response type = %v, want %v", response.Type, discordgo.InteractionResponseUpdateMessage)
+			}
+			if want := fmt.Sprintf(i18n.PollEventDeleteConfirm, "予定調整"); response.Data == nil || response.Data.Content != want {
+				t.Errorf("response content = %q, want %q", respondedContent(t, fake), want)
+			}
+			assertEventDeleteButtons(t, response.Data.Components, true)
+
+			wantDeletedMsgs := []string{testPollChannelID + "/" + testLinkMessageID}
+			if !reflect.DeepEqual(fake.channelMessageDeleteDeleted, wantDeletedMsgs) {
+				t.Errorf("deleted messages = %v, want only event link %v", fake.channelMessageDeleteDeleted, wantDeletedMsgs)
+			}
+			if want := []string{testGuildID + "/" + testEventID}; !reflect.DeepEqual(fake.guildScheduledEventDeleted, want) {
+				t.Errorf("deleted events = %v, want %v", fake.guildScheduledEventDeleted, want)
+			}
+			if got := editedContent(t, fake); got != i18n.PollEventDeleteSuccess {
+				t.Errorf("edited content = %q, want %q", got, i18n.PollEventDeleteSuccess)
+			}
+			if fake.interactionResponseEditData.Components == nil {
+				t.Fatal("confirmation buttons were left active")
+			}
+			assertEventDeleteButtons(t, *fake.interactionResponseEditData.Components, true)
+		})
+	}
+}
+
+func TestHandleDeleteButton_EventConfirmWhenEventDisappearedAfterConfirmation(t *testing.T) {
+	fake := newConfirmSession()
+	fake.channelMessageResult = endedDeletablePollMessage()
+	fake.guildScheduledEventsResult = nil
+	i18n := GetI18n(discordgo.EnglishUS)
+	interaction := withButtonData(inGuild(newCreatorInteraction()), "poll-delete:event:confirm:"+testPollMessageID)
+
+	if err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow); err != nil {
+		t.Fatalf("handleDeleteButton returned unexpected error: %v", err)
+	}
+
+	wantCalls := []string{"ChannelMessage", "InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
+	if !reflect.DeepEqual(fake.calls, wantCalls) {
+		t.Fatalf("calls = %v, want %v (nothing including link message may be deleted)", fake.calls, wantCalls)
+	}
+	if len(fake.channelMessageDeleteDeleted) != 0 || len(fake.guildScheduledEventDeleted) != 0 {
+		t.Errorf("deleted messages=%v events=%v, want nothing deleted", fake.channelMessageDeleteDeleted, fake.guildScheduledEventDeleted)
+	}
+	if got := editedContent(t, fake); got != i18n.PollDeleteEventNotFound {
+		t.Errorf("edited content = %q, want %q", got, i18n.PollDeleteEventNotFound)
+	}
+	if fake.interactionResponseEditData.Components == nil {
+		t.Fatal("confirmation buttons were left active")
+	}
+	assertEventDeleteButtons(t, *fake.interactionResponseEditData.Components, true)
+}
+
+func TestHandleDeleteButton_EventConfirmPartialFailures(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+
+	tests := []struct {
+		name            string
+		setup           func(*fakePollSession)
+		wantDeletedMsgs []string
+		wantNotice      string
+	}{
+		{
+			name: "Discord API rejects deleting the event",
+			setup: func(f *fakePollSession) {
+				f.guildScheduledEventDeleteErrs = map[string]error{testEventID: errors.New("cannot delete event")}
+			},
+			wantDeletedMsgs: []string{testPollChannelID + "/" + testLinkMessageID},
+			wantNotice:      i18n.PollDeleteEventFailed,
+		},
+		{
+			name: "deleting the link message fails",
+			setup: func(f *fakePollSession) {
+				f.channelMessageDeleteErrs = map[string]error{testLinkMessageID: errors.New("missing permissions")}
+			},
+			wantNotice: i18n.PollEventDeleteSuccess + "\n" + i18n.PollDeleteLinkFailed,
+		},
+		{
+			name: "deleting both event and link message fails",
+			setup: func(f *fakePollSession) {
+				f.guildScheduledEventDeleteErrs = map[string]error{testEventID: errors.New("cannot delete event")}
+				f.channelMessageDeleteErrs = map[string]error{testLinkMessageID: errors.New("missing permissions")}
+			},
+			wantNotice: i18n.PollDeleteEventFailed + "\n" + i18n.PollDeleteLinkFailed,
+		},
+		{
+			name: "listing events fails",
+			setup: func(f *fakePollSession) {
+				f.guildScheduledEventsErr = errors.New("events unavailable")
+			},
+			wantNotice: i18n.PollDeleteEventFailed,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newConfirmSession()
+			fake.channelMessageResult = endedDeletablePollMessage()
+			tt.setup(fake)
+			interaction := withButtonData(inGuild(newCreatorInteraction()), "poll-delete:event:confirm:"+testPollMessageID)
+
+			if err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("handleDeleteButton returned unexpected error: %v", err)
+			}
+
+			if !reflect.DeepEqual(fake.channelMessageDeleteDeleted, tt.wantDeletedMsgs) {
+				t.Errorf("deleted messages = %v, want %v", fake.channelMessageDeleteDeleted, tt.wantDeletedMsgs)
+			}
+			if got := editedContent(t, fake); got != tt.wantNotice {
+				t.Errorf("edited content = %q, want %q", got, tt.wantNotice)
+			}
+		})
+	}
+}
+
+func TestHandleDeleteButton_EventConfirmTargetNotFound(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	fake := &fakePollSession{channelMessageErr: errors.New("unknown message")}
+	interaction := withButtonData(inGuild(newCreatorInteraction()), "poll-delete:event:confirm:"+testPollMessageID)
+
+	if err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow); err != nil {
+		t.Fatalf("handleDeleteButton returned unexpected error: %v", err)
+	}
+
+	wantCalls := []string{"ChannelMessage", "InteractionRespond"}
+	if !reflect.DeepEqual(fake.calls, wantCalls) {
+		t.Fatalf("calls = %v, want %v", fake.calls, wantCalls)
+	}
+	assertEphemeralRejection(t, fake, i18n.PollTargetNotFound)
+}
+
+func TestHandleDeleteButton_EventConfirmRespondError(t *testing.T) {
+	wantErr := errors.New("respond failed")
+	fake := newConfirmSession()
+	fake.channelMessageResult = endedDeletablePollMessage()
+	fake.interactionRespondErr = wantErr
+	interaction := withButtonData(inGuild(newCreatorInteraction()), "poll-delete:event:confirm:"+testPollMessageID)
+
+	err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("err = %v, want %v", err, wantErr)
+	}
+
+	wantCalls := []string{"ChannelMessage", "InteractionRespond"}
+	if !reflect.DeepEqual(fake.calls, wantCalls) {
+		t.Fatalf("calls = %v, want %v (a failed response must not delete anything)", fake.calls, wantCalls)
+	}
+}
+
+func TestHandleDeleteButton_EventCancel(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+
+	for name, who := range map[string]func() *discordgo.Interaction{
+		"creator":   newCreatorInteraction,
+		"bystander": newBystanderInteraction,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newConfirmSession()
+			fake.channelMessageResult = endedDeletablePollMessage()
+			interaction := withButtonData(inGuild(who()), "poll-delete:event:cancel:"+testPollMessageID)
+
+			if err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("handleDeleteButton returned unexpected error: %v", err)
+			}
+
+			wantCalls := []string{"InteractionRespond"}
+			if !reflect.DeepEqual(fake.calls, wantCalls) {
+				t.Fatalf("calls = %v, want %v (cancel must not touch the poll or event)", fake.calls, wantCalls)
+			}
+			response := fake.interactionRespondArg
+			if response.Type != discordgo.InteractionResponseUpdateMessage {
+				t.Errorf("response type = %v, want %v", response.Type, discordgo.InteractionResponseUpdateMessage)
+			}
+			if response.Data == nil {
+				t.Fatal("cancel response has no data")
+			}
+			if response.Data.Content != i18n.PollDeleteCanceled {
+				t.Errorf("content = %q, want %q", response.Data.Content, i18n.PollDeleteCanceled)
+			}
+			assertEventDeleteButtons(t, response.Data.Components, true)
+		})
+	}
 }

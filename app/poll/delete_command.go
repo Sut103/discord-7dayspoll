@@ -38,21 +38,29 @@ func DeleteSlashCommand() *discordgo.ApplicationCommand {
 }
 
 func DeleteFromMessage(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
+	return deleteFromMessage(session, interaction, botUserID, time.Now())
+}
+
+func deleteFromMessage(session pollSession, interaction *discordgo.Interaction, botUserID string, now time.Time) error {
 	i18n := GetI18n(interaction.Locale)
 	message, failure := targetFromMessageCommand(interaction, i18n)
 	if message == nil {
 		return respondEphemeral(session, interaction, failure)
 	}
-	return confirmDeletion(session, interaction, message, botUserID, i18n, time.Now())
+	return confirmDeletion(session, interaction, message, botUserID, i18n, now)
 }
 
 func DeleteFromSlash(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
+	return deleteFromSlash(session, interaction, botUserID, time.Now())
+}
+
+func deleteFromSlash(session pollSession, interaction *discordgo.Interaction, botUserID string, now time.Time) error {
 	i18n := GetI18n(interaction.Locale)
 	message, failure := targetFromSlash(session, interaction, i18n)
 	if message == nil {
 		return respondEphemeral(session, interaction, failure)
 	}
-	return confirmDeletion(session, interaction, message, botUserID, i18n, time.Now())
+	return confirmDeletion(session, interaction, message, botUserID, i18n, now)
 }
 
 func IsDeleteButton(customID string) bool {
@@ -60,6 +68,10 @@ func IsDeleteButton(customID string) bool {
 }
 
 func HandleDeleteButton(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
+	return handleDeleteButton(session, interaction, botUserID, time.Now())
+}
+
+func handleDeleteButton(session pollSession, interaction *discordgo.Interaction, botUserID string, now time.Time) error {
 	i18n := GetI18n(interaction.Locale)
 	action, messageID, ok := parseDeleteCustomID(interaction.MessageComponentData().CustomID)
 	if !ok {
@@ -68,7 +80,7 @@ func HandleDeleteButton(session pollSession, interaction *discordgo.Interaction,
 	if action == deleteActionCancel {
 		return cancelDeletion(session, interaction, messageID, i18n)
 	}
-	return executeDeletion(session, interaction, messageID, botUserID, i18n, time.Now())
+	return executeDeletion(session, interaction, messageID, botUserID, i18n, now)
 }
 
 func deleteCustomID(action, messageID string) string {
