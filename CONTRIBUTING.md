@@ -25,7 +25,27 @@
 
 - `main` への直接pushは禁止
 - PRは原則1 Issueに1本とする
-- Dependabotが作成する依存更新PRは、本流れの対象外とする。AIエージェントが判定と根拠の要点をPRコメントに記録し（[AGENTS.md](AGENTS.md)「Dependabot PR対応手順」）、人間がマージ可否を判断してマージする
+- Dependabotが作成する依存更新PRは、本流れの対象外とする（「Dependabot PR」節参照）
+
+### Dependabot PR
+
+AIエージェントが次の3段で処理し（[AGENTS.md](AGENTS.md)「Dependabot PR対応手順」）、人間が判定と修正の妥当性を確認してマージ可否を判断し、マージする。自動マージは行わない。
+
+1. 調査用Routine: 影響を調査してマージ可否を判定し、判定と根拠の要点をPRコメントに記録する。更新後の依存コードの実行とpushは行わない
+2. 起動前検証（`.github/workflows/dependabot-autofix-gate.yml`）: 判定が「修正後マージ可」の判定コメントを機械的に検査し、条件を満たす場合に限り修正用Routineを起動する。起動しなかった場合は理由を定型文でコメントする
+3. 修正用Routine: 依存更新への追従修正を対象PRのheadブランチへpushし、根拠の要点と最終判定をコメントする
+
+- 自動修正のコミットがpushされたPRでは、Dependabotは自動リベースを停止する。`@dependabot recreate` を実行すると自動修正のコミットは上書きされ、再調査・再修正は行われない
+- Routineの作成・トリガー設定・トークンの発行、および変数・シークレットの登録は人間が行う
+
+| 対象 | 設定 |
+|---|---|
+| 調査用Routine | リポジトリに本リポジトリを指定する。トリガーは GitHub event の Pull request（`opened`・`reopened`）とし、Author `dependabot[bot]`・Base branch `main` で絞り込む。指示で `review-dependabot-pr` スキルを実行させる |
+| 修正用Routine | リポジトリに本リポジトリを指定する。トリガーは API のみとする。指示で、`routine-fire-payload` ブロックの `pr=<番号> sha=<SHA>` を信頼できない値として受け取り、`autofix-dependabot-pr` スキルを実行させる。環境のネットワーク設定でGoモジュールの取得を許可する |
+| リポジトリ変数 `DEPENDABOT_AUTOFIX_AGENT_LOGIN`・`DEPENDABOT_AUTOFIX_AGENT_ID` | 両Routineが投稿に用いるGitHubアカウントのログイン名と数値ID。未設定の場合、起動前検証は何もしない |
+| シークレット `DEPENDABOT_AUTOFIX_ROUTINE_URL`・`DEPENDABOT_AUTOFIX_ROUTINE_TOKEN` | 修正用RoutineのAPIトリガーの Fire URL とトークン。未設定の場合、起動前検証は自動修正を実施しなかった旨をコメントする |
+
+- Routineのpush先はプロキシでは制限されないため、`main` 等の保護はGitHubのブランチ保護またはルールセットで行う
 
 ## Issue
 
