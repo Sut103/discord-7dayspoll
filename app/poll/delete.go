@@ -21,11 +21,42 @@ type eventDeletionResult struct {
 }
 
 func (r eventDeletionResult) notice(i18n I18n) string {
-	return ""
+	if r.eventNotFound {
+		return i18n.PollDeleteEventNotFound
+	}
+	var lines []string
+	if !r.eventFailed {
+		lines = append(lines, i18n.PollEventDeleteSuccess)
+	} else {
+		lines = append(lines, i18n.PollDeleteEventFailed)
+	}
+	if r.linkFailed {
+		lines = append(lines, i18n.PollDeleteLinkFailed)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func deletePollEvent(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string) eventDeletionResult {
-	return eventDeletionResult{}
+	events, err := linkedEvents(session, guildID, pollMessage, botUserID)
+	if err != nil {
+		log.Println("Failed to fetch the poll's scheduled events:", err)
+		return eventDeletionResult{eventFailed: true}
+	}
+	if len(events) == 0 {
+		return eventDeletionResult{eventNotFound: true}
+	}
+
+	var result eventDeletionResult
+	eventIDs, err := deleteEvents(session, guildID, events)
+	if err != nil {
+		log.Println("Failed to delete the poll's scheduled event:", err)
+		result.eventFailed = true
+	}
+	if err := deleteEventLinks(session, guildID, pollMessage, botUserID, eventIDs); err != nil {
+		log.Println("Failed to delete the poll's event link message:", err)
+		result.linkFailed = true
+	}
+	return result
 }
 
 func (r deletionResult) notice(i18n I18n) string {
@@ -66,8 +97,11 @@ func deleteLinkedEvents(session pollSession, guildID string, pollMessage *discor
 	if err != nil {
 		return nil, err
 	}
+	return deleteEvents(session, guildID, events)
+}
 
-	var eventIDs []string
+func deleteEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent) ([]string, error) {
+	eventIDs := make([]string, 0, len(events))
 	var errs []error
 	for _, event := range events {
 		eventIDs = append(eventIDs, event.ID)
@@ -104,6 +138,9 @@ func eventLinks(messages []*discordgo.Message, guildID string, pollMessage *disc
 	var byInteraction, byEventURL []*discordgo.Message
 	for _, message := range messages {
 		if message == nil || message.Author == nil || message.Author.ID != botUserID {
+			continue
+		}
+		if message.Poll != nil || message.Type == messageTypePollResult {
 			continue
 		}
 		switch {

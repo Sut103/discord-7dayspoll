@@ -135,10 +135,7 @@ func (c *candidateCache) autocomplete(session pollSession, interaction *discordg
 }
 
 func (c *candidateCache) deleteAutocomplete(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
-	createdByExecutor := createdBy(userID(interaction))
-	return c.respondWithChoices(session, interaction, botUserID, func(candidate candidate) bool {
-		return !candidate.finalized && createdByExecutor(candidate)
-	})
+	return c.respondWithChoices(session, interaction, botUserID, createdBy(userID(interaction)))
 }
 
 // Ended polls stay candidates because their event date is typically fixed after voting closes.

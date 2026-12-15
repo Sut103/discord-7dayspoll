@@ -51,7 +51,7 @@ func resolveCommandKind(name string) (kind string, ok bool) {
 		return commandKindEndPollMessage, true
 	case "poll-end":
 		return commandKindEndPollSlash, true
-	case "Delete Poll":
+	case "Delete Poll or Event":
 		return commandKindDeletePollMessage, true
 	case "poll-delete":
 		return commandKindDeletePollSlash, true
