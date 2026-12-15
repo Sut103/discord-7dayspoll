@@ -1,0 +1,116 @@
+name: Dependabot autofix gate
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  gate:
+    if: >-
+      github.event.issue.pull_request
+      && vars.DEPENDABOT_AUTOFIX_AGENT_LOGIN != ''
+      && vars.DEPENDABOT_AUTOFIX_AGENT_ID != ''
+      && github.event.comment.user.login == vars.DEPENDABOT_AUTOFIX_AGENT_LOGIN
+      && github.event.comment.user.type == 'User'
+      && contains(github.event.comment.body, '### Dependabot PR判定: 修正後マージ可')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          AGENT_LOGIN: ${{ vars.DEPENDABOT_AUTOFIX_AGENT_LOGIN }}
+          AGENT_ID: ${{ vars.DEPENDABOT_AUTOFIX_AGENT_ID }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]] || ! [[ "$COMMENT_ID" =~ ^[1-9][0-9]{0,15}$ ]]; then
+            echo "::error::Invalid PR number or comment ID in the event."
+            exit 1
+          fi
+
+          in="$RUNNER_TEMP/gate"
+          decision="$RUNNER_TEMP/decision.json"
+          mkdir -p "$in"
+          gh api "repos/$REPOSITORY/issues/comments/$COMMENT_ID" > "$in/comment.json"
+          gh api --paginate "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" --jq '.[]' | jq -s . > "$in/comments.json"
+          gh api "repos/$REPOSITORY/pulls/$PR_NUMBER" > "$in/pr.json"
+          gh api --paginate "repos/$REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100" --jq '.[]' | jq -s . > "$in/commits.json"
+          gh api --paginate "repos/$REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[]' | jq -s . > "$in/files.json"
+
+          .github/scripts/dependabot-autofix-gate.sh decide "$in" > "$decision"
+          action=$(jq -r '.action' "$decision")
+          echo "Decision: $action ($(jq -r '.reasons | join(", ")' "$decision"))"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+      - name: Launch fix Routine
+        id: launch
+        if: steps.decide.outputs.action == 'launch'
+        env:
+          FIRE_URL: ${{ secrets.DEPENDABOT_AUTOFIX_ROUTINE_URL }}
+          FIRE_TOKEN: ${{ secrets.DEPENDABOT_AUTOFIX_ROUTINE_TOKEN }}
+        run: |
+          set -euo pipefail
+          url_pattern='^https://api\.anthropic\.com/v1/claude_code/routines/[A-Za-z0-9_]+/fire$'
+          if [ -z "$FIRE_TOKEN" ] || ! [[ "$FIRE_URL" =~ $url_pattern ]]; then
+            echo "::warning::DEPENDABOT_AUTOFIX_ROUTINE_URL or DEPENDABOT_AUTOFIX_ROUTINE_TOKEN is missing or invalid."
+            echo "notice=launch_not_configured" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          umask 077
+          header="$RUNNER_TEMP/fire-header.txt"
+          request="$RUNNER_TEMP/fire-request.json"
+          response="$RUNNER_TEMP/fire-response.json"
+          trap 'rm -f "$header"' EXIT
+          printf 'Authorization: Bearer %s\n' "$FIRE_TOKEN" > "$header"
+          jq -c '{text: .text}' "$RUNNER_TEMP/decision.json" > "$request"
+
+          if curl --silent --show-error --fail --proto '=https' --max-time 30 \
+              --request POST \
+              --header "@$header" \
+              --header 'anthropic-beta: experimental-cc-routine-2026-04-01' \
+              --header 'anthropic-version: 2023-06-01' \
+              --header 'Content-Type: application/json' \
+              --data-binary "@$request" \
+              --output "$response" \
+              "$FIRE_URL" \
+            && jq -e '.type == "routine_fire"' "$response" > /dev/null; then
+            echo "Launched the fix Routine."
+          else
+            echo "::error::Failed to launch the fix Routine."
+            echo "notice=launch_failed" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Post notice
+        if: steps.decide.outputs.action == 'notify' || steps.launch.outputs.notice != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          LAUNCH_NOTICE: ${{ steps.launch.outputs.notice }}
+        run: |
+          set -euo pipefail
+          decision="$RUNNER_TEMP/decision.json"
+          notice="$RUNNER_TEMP/notice.json"
+          if [ -n "$LAUNCH_NOTICE" ]; then
+            .github/scripts/dependabot-autofix-gate.sh notice "$(jq -r '.sha' "$decision")" "$LAUNCH_NOTICE" > "$notice"
+          else
+            cp "$decision" "$notice"
+          fi
+          jq '{body: .body}' "$notice" | gh api --method POST "repos/$REPOSITORY/issues/$PR_NUMBER/comments" --input - > /dev/null
+          echo "Posted the notice to PR #$PR_NUMBER."
+      - name: Report launch failure
+        if: steps.launch.outputs.notice == 'launch_failed'
+        run: exit 1
