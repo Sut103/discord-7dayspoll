@@ -166,7 +166,7 @@ func confirmEventDeletion(session pollSession, interaction *discordgo.Interactio
 	events, err := linkedEvents(session, interaction.GuildID, message, botUserID)
 	if err != nil {
 		log.Println("Failed to fetch the poll's scheduled events:", err)
-		return editResponse(session, interaction, i18n.PollDeleteEventFailed)
+		return editResponse(session, interaction, i18n.PollDeleteEventFetchFailed)
 	}
 	if len(events) == 0 {
 		return editResponse(session, interaction, i18n.PollDeleteEventNotFound)
