@@ -1,7 +1,7 @@
 locals {
   startup_script = templatefile("${path.module}/startup.sh", {
-    DOCKER_IMAGE        = var.docker_image
-    SECRET_NAME_DISCORD = var.secret_name_discord_bot_token
+    DEFAULT_DOCKER_IMAGE = var.docker_image
+    SECRET_NAME_DISCORD  = var.secret_name_discord_bot_token
   })
 }
 
@@ -53,5 +53,7 @@ resource "google_compute_instance" "sevendayspoll" {
 
   lifecycle {
     create_before_destroy = true
+    # The deploy workflow sets this key to roll out a specific image.
+    ignore_changes = [metadata["deploy-image"]]
   }
 }

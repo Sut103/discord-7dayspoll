@@ -5,6 +5,8 @@ resource "google_project_service" "required_apis" {
     "logging.googleapis.com",
     "monitoring.googleapis.com",
     "iamcredentials.googleapis.com",
+    "iam.googleapis.com",
+    "sts.googleapis.com",
   ])
 
   project = var.project_id
