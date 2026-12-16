@@ -49,6 +49,7 @@ webhook_was_target() {
   [ -s "$fix/curl-urls" ] && ! grep -qvxF "$webhook" "$fix/curl-urls"
 }
 gh_called() { grep -qF -- "$1" "$fix/gh.log"; }
+json_true() { jq -e "$@" > /dev/null; }
 
 mkdir -p "$bin"
 cat > "$bin/gh" << 'STUB'
@@ -290,13 +291,13 @@ check "auto: PR not in the deployed commit is untouched" labels_are 15 '["user-f
 check "auto: PR whose merge commit is unknown is untouched" labels_are 16 '["user-facing"]'
 check "auto: unmerged PR is untouched" labels_are 17 '["user-facing"]'
 check "auto: PR into another base is untouched" labels_are 18 '["user-facing"]'
-check "auto: creates the labels" jq -e '[.[].name] | index("discord:processed") and index("discord:failed")' "$fix/labels.json"
+check "auto: creates the labels" json_true '[.[].name] | index("discord:processed") and index("discord:failed")' "$fix/labels.json"
 check "auto: posts to the webhook" webhook_was_target
 check "auto: webhook URL is not logged" webhook_not_logged
 check "auto: payload is built by build-discord-update.sh" \
-  jq -e '.embeds[0].description == "お知らせ本文" and .embeds[0].url == "https://github.com/owner/repo/pull/11" and .allowed_mentions == {"parse": []}' "$fix/payload-PR-11.json"
+  json_true '.embeds[0].description == "お知らせ本文" and .embeds[0].url == "https://github.com/owner/repo/pull/11" and .allowed_mentions == {"parse": []}' "$fix/payload-PR-11.json"
 check "auto: fallback payload keeps the fields" \
-  jq -e '.embeds[0].fields == [{"name": "目的", "value": "目的本文"}, {"name": "ユーザー影響", "value": "影響本文"}]' "$fix/payload-PR-13.json"
+  json_true '.embeds[0].fields == [{"name": "目的", "value": "目的本文"}, {"name": "ユーザー影響", "value": "影響本文"}]' "$fix/payload-PR-13.json"
 check "auto: summary lists posted PRs" summary_has "#11"
 
 : > "$fix/posted"
