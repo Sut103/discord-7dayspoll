@@ -38,41 +38,47 @@ func isLinkedEvent(event *discordgo.GuildScheduledEvent, guildID, botUserID stri
 	return ok && linked == poll
 }
 
-// Members can change an event's location freely, so it is trusted only when the
-// description links no poll that could have created the event.
+// Members can write any poll link into the location or the description, so only
+// polls posted just before the event was created can be its own. The bot creates
+// the event right after posting its poll, so the latest of them is taken, and a tie
+// leaves the event unlinked.
 func linkedPoll(event *discordgo.GuildScheduledEvent, guildID string) (pollRef, bool) {
-	if poll, described, ok := describedPoll(event, guildID); described {
-		return poll, ok
+	created, err := discordgo.SnowflakeTimestamp(event.ID)
+	if err != nil {
+		return pollRef{}, false
 	}
-	channelID, messageID, ok := parsePollMessageURL(event.EntityMetadata.Location, guildID)
-	return pollRef{channelID: channelID, messageID: messageID}, ok
-}
-
-// Members can paste any poll link into a description, so only a poll posted just
-// before the event was created can be its own, and two such polls leave it ambiguous.
-func describedPoll(event *discordgo.GuildScheduledEvent, guildID string) (poll pollRef, described, ok bool) {
-	for _, match := range embeddedPollMessageURLPattern.FindAllStringSubmatch(event.Description, -1) {
-		if match[1] != guildID || !postedJustBefore(match[3], event.ID) {
+	var latest pollRef
+	var latestPosted time.Time
+	found, tied := false, false
+	for _, poll := range referencedPolls(event, guildID) {
+		posted, err := discordgo.SnowflakeTimestamp(poll.messageID)
+		if err != nil || !postedJustBefore(posted, created) || (found && poll == latest) {
 			continue
 		}
-		candidate := pollRef{channelID: match[2], messageID: match[3]}
-		if described && candidate != poll {
-			return pollRef{}, true, false
+		switch {
+		case !found || posted.After(latestPosted):
+			latest, latestPosted, found, tied = poll, posted, true, false
+		case posted.Equal(latestPosted):
+			tied = true
 		}
-		poll, described = candidate, true
 	}
-	return poll, described, described
+	return latest, found && !tied
 }
 
-func postedJustBefore(messageID, eventID string) bool {
-	posted, err := discordgo.SnowflakeTimestamp(messageID)
-	if err != nil {
-		return false
+func referencedPolls(event *discordgo.GuildScheduledEvent, guildID string) []pollRef {
+	var polls []pollRef
+	if channelID, messageID, ok := parsePollMessageURL(event.EntityMetadata.Location, guildID); ok {
+		polls = append(polls, pollRef{channelID: channelID, messageID: messageID})
 	}
-	created, err := discordgo.SnowflakeTimestamp(eventID)
-	if err != nil {
-		return false
+	for _, match := range embeddedPollMessageURLPattern.FindAllStringSubmatch(event.Description, -1) {
+		if match[1] == guildID {
+			polls = append(polls, pollRef{channelID: match[2], messageID: match[3]})
+		}
 	}
+	return polls
+}
+
+func postedJustBefore(posted, created time.Time) bool {
 	delay := created.Sub(posted)
 	return delay >= 0 && delay <= maxPollToEventDelay
 }
