@@ -1,9 +1,9 @@
 name: Discord updates
 
 on:
-  pull_request_target:
-    types: [closed]
-    branches: [main]
+  workflow_run:
+    workflows: [Create and publish a Docker image, Deploy to GCE]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -11,77 +11,92 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
-  announce:
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main')
+  resolve:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (startsWith(github.event.workflow_run.path, '.github/workflows/build-push.yml') ||
+       startsWith(github.event.workflow_run.path, '.github/workflows/deploy.yml'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
-      - name: Announce pull request
+      - name: Resolve deployed commit
+        id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
-          WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
+          commit=$(.github/scripts/discord-updates.sh deployed-commit "$RUN_ID" "$RUN_ATTEMPT")
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
-          reject() {
-            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-              echo "::error::Not posted: $1"
-              exit 1
-            fi
-            echo "Not posted: $1"
-            exit 0
-          }
+  announce:
+    needs: resolve
+    if: needs.resolve.outputs.commit != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A newer automatic run replaces a pending one, which is safe because the
+    # newer deploy normally contains the older one's PRs. Manual resends stay
+    # out of this group so that neither kind cancels the other's pending run.
+    concurrency:
+      group: discord-updates
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Announce deployed pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          DEPLOYED_COMMIT: ${{ needs.resolve.outputs.commit }}
+          WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
+        run: .github/scripts/discord-updates.sh auto "$DEPLOYED_COMMIT"
 
-          if ! [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]]; then
-            echo "::error::pr_number must be a positive integer."
-            exit 1
-          fi
-
-          pr_json="$RUNNER_TEMP/pr.json"
-          payload="$RUNNER_TEMP/payload.json"
-          gh api "repos/$REPOSITORY/pulls/$PR_NUMBER" > "$pr_json"
-
-          if [ "$(jq -r '.merged' "$pr_json")" != "true" ]; then
-            reject "PR #$PR_NUMBER is not merged."
-          fi
-          base=$(jq -r '.base.ref' "$pr_json")
-          if [ "$base" != "main" ]; then
-            reject "PR #$PR_NUMBER targets '$base', not main."
-          fi
-          if ! jq -e '.labels | any(.name == "user-facing")' "$pr_json" > /dev/null; then
-            reject "PR #$PR_NUMBER does not have the user-facing label."
-          fi
-
-          if [ -z "$WEBHOOK_URL" ]; then
-            echo "::notice::DISCORD_UPDATES_WEBHOOK_URL is not set. Skipped posting PR #$PR_NUMBER."
-            exit 0
-          fi
-
-          if ! .github/scripts/build-discord-update.sh < "$pr_json" > "$payload"; then
-            echo "::error::Not posted: PR #$PR_NUMBER body is missing required sections (see the log above)."
-            exit 1
-          fi
-
-          if jq -e '.embeds[0] | has("fields")' "$payload" > /dev/null; then
-            echo "::notice::PR #$PR_NUMBER has no 'お知らせ' section. Falling back to '目的' and 'ユーザー影響'."
-          fi
-
-          curl --silent --show-error --fail-with-body --proto '=https' --max-time 30 \
-            --request POST \
-            --header 'Content-Type: application/json' \
-            --data-binary "@$payload" \
-            "$WEBHOOK_URL"
-          echo "Posted PR #$PR_NUMBER to Discord."
+  resend:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Announce the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
+        run: .github/scripts/discord-updates.sh manual "$PR_NUMBER"
