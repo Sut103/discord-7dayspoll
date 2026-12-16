@@ -7,6 +7,9 @@ builder="$script_dir/build-discord-update.sh"
 notifier_path=".github/scripts/discord-updates.sh"
 processed_label="discord:processed"
 failed_label="discord:failed"
+max_post_retries=3
+max_retry_wait=30
+default_retry_wait=5
 
 usage() {
   echo "usage: $0 deployed-commit <run-id> <run-attempt> | auto <deployed-commit> | manual <pr-number>" >&2
@@ -84,7 +87,9 @@ ensure_labels() {
     fi
     jq -n --arg name "$name" --arg color "$color" --arg description "$description" \
       '{name: $name, color: $color, description: $description}' \
-      | gh api --method POST "repos/$REPOSITORY/labels" --input - > /dev/null || return 1
+      | gh api --method POST "repos/$REPOSITORY/labels" --input - > /dev/null \
+      || gh api --paginate "repos/$REPOSITORY/labels?per_page=100" --jq '.[].name' | grep -qxF -- "$name" \
+      || return 1
   done
   labels_ready=true
 }
@@ -110,10 +115,68 @@ failed() {
   summary "- $1"
 }
 
+seconds() {
+  [[ "$1" =~ ^([0-9]+)(\.([0-9]+))?$ ]] || return 1
+  local whole=${BASH_REMATCH[1]} fraction=${BASH_REMATCH[3]}
+  if [ "${#whole}" -gt 6 ]; then
+    echo 999999
+    return
+  fi
+  whole=$((10#$whole))
+  if [[ "$fraction" =~ [1-9] ]] || [ "$whole" -eq 0 ]; then
+    whole=$((whole + 1))
+  fi
+  echo "$whole"
+}
+
+retry_wait() {
+  local response=$1 headers=$2 value
+  value=$(jq -r 'if type == "object" and (.retry_after | type) == "number" and .retry_after >= 0
+    then [(.retry_after | ceil), 999999] | min else empty end' "$response" 2> /dev/null) || value=""
+  if seconds "$value"; then
+    return
+  fi
+  value=$(tr -d '\r' < "$headers" | sed -nE 's/^[Rr][Ee][Tt][Rr][Yy]-[Aa][Ff][Tt][Ee][Rr]:[[:space:]]*//p' | tail -n 1)
+  seconds "$value" || echo "$default_retry_wait"
+}
+
+http_code=""
+
+post() {
+  local number=$1 payload=$2 response=$3 headers=$4 retry=0 wait
+  while :; do
+    http_code=$(curl --silent --show-error --proto '=https' --max-time 30 \
+      --request POST \
+      --header 'Content-Type: application/json' \
+      --data-binary "@$payload" \
+      --dump-header "$headers" \
+      --output "$response" \
+      --write-out '%{http_code}' \
+      "$WEBHOOK_URL") || return 1
+    case $http_code in
+      2??) return 0 ;;
+      429) ;;
+      *) return 1 ;;
+    esac
+    if [ "$retry" -ge "$max_post_retries" ]; then
+      return 1
+    fi
+    wait=$(retry_wait "$response" "$headers")
+    if [ "$wait" -gt "$max_retry_wait" ]; then
+      echo "Discord asked to wait $wait seconds before posting PR #$number, which exceeds $max_retry_wait seconds."
+      return 1
+    fi
+    retry=$((retry + 1))
+    echo "Discord rate limited posting PR #$number. Retrying in $wait seconds ($retry/$max_post_retries)."
+    sleep "$wait"
+  done
+}
+
 announce() {
   local mode=$1 number=$2
-  local pr="$work/pr-$number.json" payload="$work/payload-$number.json" response="$work/response-$number.json"
-  local reason code
+  local pr="$work/pr-$number.json" payload="$work/payload-$number.json"
+  local response="$work/response-$number" headers="$work/headers-$number"
+  local reason
 
   if ! gh api "repos/$REPOSITORY/pulls/$number" > "$pr"; then
     failed "Not posted: could not fetch PR #$number."
@@ -163,14 +226,8 @@ announce() {
     echo "::notice::PR #$number has no 'お知らせ' section. Falling back to '目的' and 'ユーザー影響'."
   fi
 
-  if ! code=$(curl --silent --show-error --fail --proto '=https' --max-time 30 \
-    --request POST \
-    --header 'Content-Type: application/json' \
-    --data-binary "@$payload" \
-    --output "$response" \
-    --write-out '%{http_code}' \
-    "$WEBHOOK_URL"); then
-    failed "Failed to post PR #$number to Discord (HTTP ${code:-000}). Resend it by running this workflow manually."
+  if ! post "$number" "$payload" "$response" "$headers"; then
+    failed "Failed to post PR #$number to Discord (HTTP ${http_code:-000}). Resend it by running this workflow manually."
     return 1
   fi
 

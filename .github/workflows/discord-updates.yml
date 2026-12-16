@@ -51,14 +51,12 @@ jobs:
 
   announce:
     needs: resolve
-    if: >-
-      !cancelled() &&
-      (github.event_name == 'workflow_dispatch' ||
-       (needs.resolve.result == 'success' && needs.resolve.outputs.commit != ''))
+    if: needs.resolve.outputs.commit != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Automatic and manual runs share one group so that a PR is labeled as
-    # processed before another run can pick it up.
+    # A newer automatic run replaces a pending one, which is safe because the
+    # newer deploy normally contains the older one's PRs. Manual resends stay
+    # out of this group so that neither kind cancels the other's pending run.
     concurrency:
       group: discord-updates
       cancel-in-progress: false
@@ -73,18 +71,32 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Announce pull requests
+      - name: Announce deployed pull requests
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_NUMBER: ${{ inputs.pr_number }}
           DEPLOYED_COMMIT: ${{ needs.resolve.outputs.commit }}
           WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            .github/scripts/discord-updates.sh manual "$PR_NUMBER"
-          else
-            .github/scripts/discord-updates.sh auto "$DEPLOYED_COMMIT"
-          fi
+        run: .github/scripts/discord-updates.sh auto "$DEPLOYED_COMMIT"
+
+  resend:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Announce the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
+        run: .github/scripts/discord-updates.sh manual "$PR_NUMBER"
