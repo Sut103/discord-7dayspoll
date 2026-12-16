@@ -310,20 +310,27 @@ func creatorPollMessage(id, title, creatorID string) *discordgo.Message {
 	return message
 }
 
-func TestDeleteAutocomplete_OnlyExecutorsUnfinishedPolls(t *testing.T) {
+func TestDeleteAutocomplete_ExecutorsPollsIncludingEnded(t *testing.T) {
 	own := creatorPollMessage("300000000000000001", "自分の投票", testCreatorID)
 
 	others := creatorPollMessage("300000000000000002", "他人の投票", "someone-else")
 
-	ended := creatorPollMessage("300000000000000003", "終了済み", testCreatorID)
+	ended := creatorPollMessage("300000000000000003", "自分の終了済み投票", testCreatorID)
 	ended.Poll.Results = &discordgo.PollResults{Finalized: true}
 
-	otherApp := creatorPollMessage("300000000000000004", "他アプリの投票", testCreatorID)
+	expiredTime := time.Now().Add(-time.Hour)
+	expired := creatorPollMessage("300000000000000004", "自分の期限切れ投票", testCreatorID)
+	expired.Poll.Expiry = &expiredTime
+
+	othersEnded := creatorPollMessage("300000000000000005", "他人の終了済み投票", "someone-else")
+	othersEnded.Poll.Results = &discordgo.PollResults{Finalized: true}
+
+	otherApp := creatorPollMessage("300000000000000006", "他アプリの投票", testCreatorID)
 	otherApp.Author = &discordgo.User{ID: "other-app"}
 
-	unknownCreator := botPollMessage("300000000000000005", "作成者不明")
+	unknownCreator := botPollMessage("300000000000000007", "作成者不明")
 
-	fake := &fakePollSession{channelMessagesResult: []*discordgo.Message{own, others, ended, otherApp, unknownCreator}}
+	fake := &fakePollSession{channelMessagesResult: []*discordgo.Message{own, others, ended, expired, othersEnded, otherApp, unknownCreator}}
 	cache := newCandidateCache(time.Minute)
 
 	if err := cache.deleteAutocomplete(fake, newAutocompleteInteraction(""), testBotUserID); err != nil {
@@ -331,11 +338,12 @@ func TestDeleteAutocomplete_OnlyExecutorsUnfinishedPolls(t *testing.T) {
 	}
 
 	choices := autocompleteChoices(t, fake)
-	if len(choices) != 1 {
-		t.Fatalf("choices = %v, want only the executor's own unfinished poll", choiceNames(choices))
+	want := []string{"自分の投票", "自分の終了済み投票", "自分の期限切れ投票"}
+	if got := choiceNames(choices); !reflect.DeepEqual(got, want) {
+		t.Fatalf("choices = %v, want %v", got, want)
 	}
-	if choices[0].Name != "自分の投票" || choices[0].Value != "300000000000000001" {
-		t.Errorf("choice = %+v, want the executor's poll", choices[0])
+	if choices[0].Value != "300000000000000001" || choices[1].Value != "300000000000000003" || choices[2].Value != "300000000000000004" {
+		t.Errorf("choices = %+v, want the executor's unfinished and ended poll IDs", choices)
 	}
 }
 
@@ -591,8 +599,8 @@ func TestEditAutocomplete_SharesCacheWithPollEndAndDelete(t *testing.T) {
 	if err := cache.deleteAutocomplete(fake, newAutocompleteInteraction(""), testBotUserID); err != nil {
 		t.Fatalf("deleteAutocomplete returned unexpected error: %v", err)
 	}
-	if got := len(autocompleteChoices(t, fake)); got != 1 {
-		t.Errorf("poll-delete choices = %d, want 1 unfinished poll", got)
+	if got := len(autocompleteChoices(t, fake)); got != 2 {
+		t.Errorf("poll-delete choices = %d, want both polls from the shared cache", got)
 	}
 	if err := cache.editAutocomplete(fake, newEditAutocompleteInteraction(focusedOption("message", "")), testBotUserID); err != nil {
 		t.Fatalf("editAutocomplete returned unexpected error: %v", err)
@@ -646,7 +654,7 @@ func TestCandidates_ConcurrentCommandsShareOneFetch(t *testing.T) {
 			}
 		}
 		want := 1
-		if i%3 == 2 {
+		if i%3 != 0 {
 			want = 2
 		}
 		if got := len(autocompleteChoices(t, fake)); got != want {

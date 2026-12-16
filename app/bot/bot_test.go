@@ -89,7 +89,7 @@ func TestResolveCommandKind_PollDelete(t *testing.T) {
 	}{
 		{
 			name:     "the message command maps to the message delete-poll kind",
-			input:    "Delete Poll",
+			input:    "Delete Poll or Event",
 			wantKind: commandKindDeletePollMessage,
 		},
 		{
@@ -180,6 +180,8 @@ func TestResolveComponentKind(t *testing.T) {
 	}{
 		{name: "delete confirm button", customID: "poll-delete:confirm:222222222222222222", wantKind: componentKindDeletePoll, wantOk: true},
 		{name: "delete cancel button", customID: "poll-delete:cancel:222222222222222222", wantKind: componentKindDeletePoll, wantOk: true},
+		{name: "delete event confirm button", customID: "poll-delete:event:confirm:222222222222222222", wantKind: componentKindDeletePoll, wantOk: true},
+		{name: "delete event cancel button", customID: "poll-delete:event:cancel:222222222222222222", wantKind: componentKindDeletePoll, wantOk: true},
 		{name: "unrelated component is not ok", customID: "other:confirm:1", wantOk: false},
 		{name: "empty custom ID is not ok", customID: "", wantOk: false},
 	}
