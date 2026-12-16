@@ -119,23 +119,18 @@ fi
 unset FETCH_BODY GCP_ACCESS_TOKEN ENCODED_BOT_TOKEN
 
 # Use the image set by the deploy workflow, or fall back to the Terraform default
-DEPLOY_IMAGE_RESPONSE=$(curl -s --connect-timeout 5 --max-time 10 --retry 5 --retry-connrefused -w '\n%%{http_code}' -H "Metadata-Flavor: Google" \
-  http://metadata.google.internal/computeMetadata/v1/instance/attributes/deploy-image)
-DEPLOY_IMAGE_STATUS=$(echo "$DEPLOY_IMAGE_RESPONSE" | tail -n 1)
-
-case "$DEPLOY_IMAGE_STATUS" in
-  200)
-    IMAGE=$(echo "$DEPLOY_IMAGE_RESPONSE" | sed '$d')
-    ;;
-  404)
-    IMAGE=""
-    ;;
-  *)
-    echo "Failed to read deploy-image metadata (HTTP $DEPLOY_IMAGE_STATUS)"
-    shutdown now
-    exit 1
-    ;;
-esac
+if fetch_http_200 \
+  "http://metadata.google.internal/computeMetadata/v1/instance/attributes/deploy-image" \
+  "Metadata-Flavor: Google"; then
+  IMAGE="$FETCH_BODY"
+elif [ "$FETCH_CURL_EXIT" -eq 0 ] && [ "$FETCH_HTTP_STATUS" = "404" ]; then
+  IMAGE=""
+else
+  log_fetch_failure "deploy-image metadata"
+  shutdown now
+  exit 1
+fi
+unset FETCH_BODY
 
 if [ -z "$IMAGE" ]; then
   IMAGE="${DEFAULT_DOCKER_IMAGE}"
