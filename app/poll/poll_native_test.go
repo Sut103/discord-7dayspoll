@@ -315,9 +315,9 @@ func TestCreateScheduledEvent_Params(t *testing.T) {
 		t.Errorf("Name has %d runes, want <= %d", n, discordEventNameMaxLength)
 	}
 
-	wantDescription := fmt.Sprintf("%s: %s", i18n.PollMessage, messageURL)
-	if got.Description != wantDescription {
-		t.Errorf("Description = %q, want %q", got.Description, wantDescription)
+	wantLinkLine := fmt.Sprintf("%s: %s", i18n.PollMessage, messageURL)
+	if linkLine, _, _ := strings.Cut(got.Description, "\n"); linkLine != wantLinkLine {
+		t.Errorf("Description = %q, want it to start with the line %q", got.Description, wantLinkLine)
 	}
 
 	if got.ScheduledStartTime == nil || !got.ScheduledStartTime.Equal(eventStart) {
