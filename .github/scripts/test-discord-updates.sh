@@ -419,6 +419,20 @@ check "auto rate limited too long: other PRs are still posted" posted_are "PR 13
 check "auto rate limited too long: PR is labeled failed" labels_are 11 '["discord:failed","discord:processed","user-facing"]'
 check "auto rate limited too long: error names the PR" log_has "#11"
 
+for retry_after in '{"retry_after": 1e30}' '{"retry_after": 12345678}'; do
+  reset_fixture
+  printf '%s|%s\n' "" "$retry_after" > "$fix/curl-429"
+  run_notifier auto "$c_pr14"
+  check "auto rate limited for $retry_after: exits 1" exit_is 1
+  check "auto rate limited for $retry_after: does not wait" sleeps_are ""
+done
+
+reset_fixture
+printf '%s|%s\n' "99999999" 'not json' > "$fix/curl-429"
+run_notifier auto "$c_pr14"
+check "auto rate limited by a long Retry-After header: does not wait" sleeps_are ""
+check "auto rate limited by a long Retry-After header: PR is labeled failed" labels_are 11 '["discord:failed","discord:processed","user-facing"]'
+
 reset_fixture
 for _ in 1 2 3 4; do printf '%s|%s\n' "" '{"retry_after": 1}'; done > "$fix/curl-429"
 run_notifier auto "$c_pr14"
