@@ -45,6 +45,11 @@ labels_are() {
 webhook_not_logged() {
   ! grep -qF "SECRET-WEBHOOK-TOKEN" "$out" "$err" "$fix/summary" "$fix/gh.log"
 }
+response_not_logged() {
+  ! grep -qE "RAW-(BODY|HEADER)-MARKER" "$out" "$err" "$fix/summary" "$fix/gh.log"
+}
+sleeps_are() { [ "$(cat "$fix/sleeps" 2> /dev/null | tr '\n' ' ')" = "$1" ]; }
+attempts_are() { [ "$(cat "$fix/attempts" 2> /dev/null | tr '\n' ' ')" = "$1" ]; }
 webhook_was_target() {
   [ -s "$fix/curl-urls" ] && ! grep -qvxF "$webhook" "$fix/curl-urls"
 }
@@ -101,6 +106,10 @@ case "$key" in
     ;;
   "POST repos/$repo/labels")
     jq --argjson l "$body" '. + [$l]' "$fix/labels.json" > "$fix/labels.tmp" && mv "$fix/labels.tmp" "$fix/labels.json"
+    if [ -f "$fix/label-created-concurrently" ]; then
+      echo "gh: Validation Failed (HTTP 422)" >&2
+      exit 1
+    fi
     echo "$body"
     ;;
   "POST repos/$repo/issues/"*/labels)
@@ -133,29 +142,49 @@ STUB
 cat > "$bin/curl" << 'STUB'
 #!/usr/bin/env bash
 fix=$FIXTURE
-data="" output="" url=""
+data="" output="" headers="" url="" fail=false
 while [ "$#" -gt 0 ]; do
   case $1 in
     --data-binary) data=${2#@}; shift 2 ;;
     --output|-o) output=$2; shift 2 ;;
+    --dump-header|-D) headers=$2; shift 2 ;;
     --write-out|-w|--max-time|--proto|--request|-X|--header|-H) shift 2 ;;
+    --fail|-f) fail=true; shift ;;
     -*) shift ;;
     *) url=$1; shift ;;
   esac
 done
+respond() {
+  local code=$1 body=$2 extra=${3-}
+  printf '%s' "$body" > "$output"
+  [ -z "$headers" ] || printf 'HTTP/2 %s\r\nx-raw-header: RAW-HEADER-MARKER\r\n%s\r\n' "$code" "$extra" > "$headers"
+  printf '%s' "$code"
+  if [ "$fail" = true ] && [ "$code" -ge 400 ]; then exit 22; fi
+  exit 0
+}
 echo "$url" >> "$fix/curl-urls"
 title=$(jq -r '.embeds[0].title' "$data")
+echo "$title" >> "$fix/attempts"
+if [ -s "$fix/curl-429" ]; then
+  IFS=$'\t' read -r retry_after body < "$fix/curl-429"
+  sed -i 1d "$fix/curl-429"
+  extra=""
+  [ -z "$retry_after" ] || extra=$(printf 'retry-after: %s\r\n' "$retry_after")
+  respond 429 "$body" "$extra"
+fi
 if [ -f "$fix/curl-fail" ] && grep -qxF "$title" "$fix/curl-fail"; then
-  echo '{"message": "Invalid Form Body", "code": 50035}' > "$output"
-  printf '400'
-  exit 22
+  respond 400 '{"message": "Invalid Form Body RAW-BODY-MARKER", "code": 50035}'
 fi
 echo "$title" >> "$fix/posted"
 cp "$data" "$fix/payload-${title// /-}.json"
-: > "$output"
-printf '204'
+respond 204 ""
 STUB
-chmod +x "$bin/gh" "$bin/curl"
+
+cat > "$bin/sleep" << 'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$FIXTURE/sleeps"
+STUB
+chmod +x "$bin/gh" "$bin/curl" "$bin/sleep"
 
 gitc() { git -C "$repo" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false "$@"; }
 commit_as() {
@@ -347,6 +376,7 @@ check "auto post failure: error names the PR" log_has "::error::"
 check "auto post failure: error names the failed PR" log_has "#11"
 check "auto post failure: summary names the failed PR" summary_has "#11"
 check "auto post failure: webhook URL is not logged" webhook_not_logged
+check "auto post failure: response is not logged" response_not_logged
 rm "$fix/curl-fail"
 : > "$fix/posted"
 run_notifier auto "$c_pr14"
@@ -355,6 +385,50 @@ run_notifier manual 11
 check "manual resend: exits 0" exit_is 0
 check "manual resend: posts the failed PR" posted_are "PR 11 "
 check "manual resend: clears the failed label" labels_are 11 '["discord:processed","user-facing"]'
+
+reset_fixture
+printf '%s\t%s\n' "" '{"message": "You are being rate limited. RAW-BODY-MARKER", "retry_after": 1.2, "global": false}' > "$fix/curl-429"
+run_notifier auto "$c_pr14"
+check "auto rate limited: exits 0" exit_is 0
+check "auto rate limited: waits for retry_after rounded up" sleeps_are "2 "
+check "auto rate limited: retries and posts every PR" posted_are "PR 11 PR 13 "
+check "auto rate limited: retried PR is not labeled failed" labels_are 11 '["discord:processed","user-facing"]'
+check "auto rate limited: response is not logged" response_not_logged
+check "auto rate limited: webhook URL is not logged" webhook_not_logged
+
+reset_fixture
+printf '%s\t%s\n' "3" 'RAW-BODY-MARKER not json' > "$fix/curl-429"
+run_notifier auto "$c_pr14"
+check "auto rate limited without retry_after: waits for the Retry-After header" sleeps_are "3 "
+check "auto rate limited without retry_after: posts every PR" posted_are "PR 11 PR 13 "
+check "auto rate limited without retry_after: response is not logged" response_not_logged
+
+reset_fixture
+printf '%s\t%s\n' "RAW-HEADER-MARKER" '{"retry_after": "1; id"}' > "$fix/curl-429"
+run_notifier auto "$c_pr14"
+check "auto rate limited with invalid values: waits for the default" sleeps_are "5 "
+check "auto rate limited with invalid values: posts every PR" posted_are "PR 11 PR 13 "
+check "auto rate limited with invalid values: response is not logged" response_not_logged
+
+reset_fixture
+printf '%s\t%s\n' "" '{"retry_after": 120}' > "$fix/curl-429"
+run_notifier auto "$c_pr14"
+check "auto rate limited too long: exits 1" exit_is 1
+check "auto rate limited too long: does not wait" sleeps_are ""
+check "auto rate limited too long: other PRs are still posted" posted_are "PR 13 "
+check "auto rate limited too long: PR is labeled failed" labels_are 11 '["discord:failed","discord:processed","user-facing"]'
+check "auto rate limited too long: error names the PR" log_has "#11"
+
+reset_fixture
+for _ in 1 2 3 4; do printf '%s\t%s\n' "" '{"retry_after": 1}'; done > "$fix/curl-429"
+run_notifier auto "$c_pr14"
+check "auto rate limited repeatedly: exits 1" exit_is 1
+check "auto rate limited repeatedly: retries a bounded number of times" attempts_are "PR 11 PR 11 PR 11 PR 11 PR 13 "
+check "auto rate limited repeatedly: waits between attempts" sleeps_are "1 1 1 "
+check "auto rate limited repeatedly: other PRs are still posted" posted_are "PR 13 "
+check "auto rate limited repeatedly: PR is labeled failed" labels_are 11 '["discord:failed","discord:processed","user-facing"]'
+check "auto rate limited repeatedly: error reports HTTP 429" log_has "HTTP 429"
+
 
 reset_fixture
 add_pr 11 "$c_pr11" "2026-01-03T00:00:00Z" '["user-facing"]' $'## 目的\n\nx\n'
@@ -382,6 +456,13 @@ jq -s . "$fix"/pulls/*.json > "$fix/pulls-list.json"
 add_pr 13 "$c_pr13" "2026-01-05T00:00:00Z" '[]'
 run_notifier auto "$c_pr14"
 check "auto label removed after listing: not posted" posted_are "PR 11 "
+
+reset_fixture
+touch "$fix/label-created-concurrently"
+run_notifier auto "$c_pr14"
+check "auto labels created concurrently: exits 0" exit_is 0
+check "auto labels created concurrently: posts every PR" posted_are "PR 11 PR 13 "
+check "auto labels created concurrently: labels the PRs" labels_are 11 '["discord:processed","user-facing"]'
 
 reset_fixture
 hook="" run_notifier auto "$c_pr14"
@@ -482,14 +563,44 @@ triggered_by_deploys() {
     && grep -qF 'Deploy to GCE' "$workflow" \
     && ! grep -qE 'pull_request(_target)?:' "$workflow"
 }
-serialized() { grep -qE '^ +group: discord-updates$' "$workflow" && grep -qE '^ +cancel-in-progress: false$' "$workflow"; }
-deploy_workflow_unchanged_permissions() { ! grep -qF 'discord' "$deploy_workflow"; }
+job_running() {
+  awk -v cmd="discord-updates.sh $1 " '
+    /^jobs:/ { injobs = 1; next }
+    injobs && /^[^ #]/ { injobs = 0 }
+    injobs && /^  [A-Za-z0-9_-]+:$/ { job = $1; sub(/:$/, "", job) }
+    injobs && job != "" && index($0 " ", cmd) { print job }
+  ' "$workflow" | sort -u
+}
+job_block() {
+  awk -v job="  $1:" '
+    $0 == job { injob = 1; print; next }
+    injob && (/^  [^ ]/ || /^[^ ]/) { injob = 0 }
+    injob { print }
+  ' "$workflow"
+}
+auto_runs_serialized() {
+  local job
+  job=$(job_running auto)
+  [ -n "$job" ] && [ "$(grep -c . <<< "$job")" -eq 1 ] \
+    && job_block "$job" | grep -qE '^ +group: discord-updates$' \
+    && job_block "$job" | grep -qE '^ +cancel-in-progress: false$'
+}
+manual_runs_apart_from_auto() {
+  local job
+  job=$(job_running manual)
+  [ -n "$job" ] && [ "$(grep -c . <<< "$job")" -eq 1 ] \
+    && [ "$job" != "$(job_running auto)" ] \
+    && ! job_block "$job" | grep -qE '^ +concurrency:' \
+    && ! grep -qE '^concurrency:' "$workflow"
+}
+deploy_workflow_does_not_mention_discord() { ! grep -qF 'discord' "$deploy_workflow"; }
 
 check "workflow: no expressions inside run scripts" no_expression_in_run
 check "workflow: no GCP credentials, environment or id-token" no_gcp_access
 check "workflow: runs after deploy workflows instead of on merge" triggered_by_deploys
-check "workflow: notifications are serialized" serialized
-check "workflow: deploy workflow does not run the notifier" deploy_workflow_unchanged_permissions
+check "workflow: automatic notifications are serialized in their own job" auto_runs_serialized
+check "workflow: manual resends neither cancel nor wait for automatic notifications" manual_runs_apart_from_auto
+check "workflow: deploy workflow does not run the notifier" deploy_workflow_does_not_mention_discord
 
 echo
 echo "$((total - failures))/$total passed"
