@@ -14,7 +14,6 @@ import (
 const (
 	testGuildID           = "333333333333333333"
 	testPollInteractionID = "444444444444444444"
-	testEventID           = "222222230610771968"
 	testLinkMessageID     = "666666666666666666"
 )
 

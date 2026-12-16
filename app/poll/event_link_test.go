@@ -11,19 +11,32 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-const otherPollMessageID = "777777777777777777"
+var (
+	testEventID               = snowflakeAfter(testPollMessageID, 2*time.Second)
+	inWindowPollMessageID     = snowflakeAfter(testPollMessageID, -time.Second)
+	beforeWindowPollMessageID = snowflakeAfter(testEventID, -maxPollToEventDelay-time.Minute)
+	afterEventPollMessageID   = snowflakeAfter(testEventID, time.Hour)
+	sameInstantPollMessageID  = shiftSnowflake(testPollMessageID, 1)
+)
 
-func otherPollMessageURL() string {
-	return buildMessageURL(testGuildID, testPollChannelID, otherPollMessageID)
+func pollMessageURLOf(messageID string) string {
+	return buildMessageURL(testGuildID, testPollChannelID, messageID)
 }
 
-func snowflakeAfter(t *testing.T, id string, delay time.Duration) string {
-	t.Helper()
+func otherPollMessageURL() string {
+	return pollMessageURLOf(afterEventPollMessageID)
+}
+
+func snowflakeAfter(id string, delay time.Duration) string {
+	return shiftSnowflake(id, delay.Milliseconds()<<22)
+}
+
+func shiftSnowflake(id string, offset int64) string {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
-		t.Fatalf("invalid snowflake %q: %v", id, err)
+		panic(fmt.Sprintf("invalid snowflake %q: %v", id, err))
 	}
-	return strconv.FormatInt(n+delay.Milliseconds()<<22, 10)
+	return strconv.FormatInt(n+offset, 10)
 }
 
 func botCreatedEvent(t *testing.T, locale discordgo.Locale, id, pollMessageID string, start, end time.Time) *discordgo.GuildScheduledEvent {
@@ -338,7 +351,7 @@ func TestLegacyEventsStayLinkedThroughTheirLocation(t *testing.T) {
 
 func TestLinkedEvents_IgnoresOtherPollURLsWrittenIntoEvent(t *testing.T) {
 	otherPollMarker := func(t *testing.T) string {
-		return japaneseBotCreatedEvent(t, "event-other", otherPollMessageID).Description
+		return japaneseBotCreatedEvent(t, "event-other", afterEventPollMessageID).Description
 	}
 	tests := []struct {
 		name    string
@@ -402,7 +415,7 @@ func TestLinkedEvents_IgnoresOtherPollURLsWrittenIntoEvent(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := &fakePollSession{guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{tt.event(t)}}
 			otherPoll := newDeletablePollMessage()
-			otherPoll.ID = otherPollMessageID
+			otherPoll.ID = afterEventPollMessageID
 
 			events, err := linkedEvents(fake, testGuildID, otherPoll, testBotUserID)
 			if err != nil {
@@ -445,7 +458,7 @@ func TestCorrectEventsOnStartup_IgnoresOtherPollURLsWrittenIntoEvent(t *testing.
 		}},
 		{"legacy event whose description was replaced with a new event's", func(t *testing.T) *discordgo.GuildScheduledEvent {
 			event := legacyEvent(t, testEventID)
-			event.Description = japaneseBotCreatedEvent(t, "event-other", otherPollMessageID).Description
+			event.Description = japaneseBotCreatedEvent(t, "event-other", afterEventPollMessageID).Description
 			return event
 		}},
 	}
@@ -457,8 +470,8 @@ func TestCorrectEventsOnStartup_IgnoresOtherPollURLsWrittenIntoEvent(t *testing.
 			fake := &fakePollSession{
 				guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{tt.event(t)},
 				channelMessageResults: map[string]*discordgo.Message{
-					testPollMessageID:  runningPoll,
-					otherPollMessageID: newFinalizedPollMessage(otherPollMessageID),
+					testPollMessageID:       runningPoll,
+					afterEventPollMessageID: newFinalizedPollMessage(afterEventPollMessageID),
 				},
 			}
 
@@ -483,15 +496,17 @@ func TestLinkedEvents_TrustsOnlyPollsPostedJustBeforeTheEvent(t *testing.T) {
 		moveLocation  bool
 		wantOwnLinked bool
 	}{
+		{"created right after its poll, location kept", 2 * time.Second, false, true},
 		{"created right after its poll, location changed", 2 * time.Second, true, true},
 		{"created minutes after its poll, location changed", 4 * time.Minute, true, true},
-		{"created long after its poll, location kept", 10 * time.Minute, false, true},
+		{"created long after its poll, location kept", 10 * time.Minute, false, false},
 		{"created long after its poll, location changed", 10 * time.Minute, true, false},
+		{"created before its poll, location kept", -time.Second, false, false},
 		{"created before its poll, location changed", -time.Second, true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			event := botCreatedEvent(t, discordgo.EnglishUS, snowflakeAfter(t, testPollMessageID, tt.delay), testPollMessageID, editCurrentStart, editCurrentEnd)
+			event := botCreatedEvent(t, discordgo.EnglishUS, snowflakeAfter(testPollMessageID, tt.delay), testPollMessageID, editCurrentStart, editCurrentEnd)
 			if tt.moveLocation {
 				locationChanges[0].apply(event)
 			}
@@ -509,24 +524,136 @@ func TestLinkedEvents_TrustsOnlyPollsPostedJustBeforeTheEvent(t *testing.T) {
 	}
 }
 
-func TestLinkedEvents_IgnoresEventLinkingTwoRecentPolls(t *testing.T) {
-	recentPollID := snowflakeAfter(t, testPollMessageID, -time.Second)
-	event := japaneseBotCreatedEvent(t, testEventID, testPollMessageID)
-	event.Description += "\n" + buildMessageURL(testGuildID, testPollChannelID, recentPollID)
-	fake := &fakePollSession{guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{event}}
+func TestEventsKeepTheirPollAgainstOtherPollsPostedJustBefore(t *testing.T) {
+	inWindowURL := pollMessageURLOf(inWindowPollMessageID)
+	beforeWindowURL := pollMessageURLOf(beforeWindowPollMessageID)
+	replaceOwnLink := func(event *discordgo.GuildScheduledEvent, url string) {
+		event.Description = strings.ReplaceAll(event.Description, pollMessageURL(), url)
+	}
+	newEvent := func(t *testing.T) *discordgo.GuildScheduledEvent {
+		return japaneseBotCreatedEvent(t, testEventID, testPollMessageID)
+	}
+	tests := []struct {
+		name    string
+		event   func(t *testing.T) *discordgo.GuildScheduledEvent
+		ownPoll bool
+	}{
+		{"new event whose description link was replaced with an in-window poll", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := newEvent(t)
+			replaceOwnLink(event, inWindowURL)
+			return event
+		}, true},
+		{"new event with an in-window poll appended to its description", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := newEvent(t)
+			event.Description += "\n" + inWindowURL
+			return event
+		}, true},
+		{"new event moved elsewhere with an in-window poll prepended to its description", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := newEvent(t)
+			locationChanges[0].apply(event)
+			event.Description = inWindowURL + "\n" + event.Description
+			return event
+		}, true},
+		{"new event moved to a voice channel with an in-window poll appended to its description", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := newEvent(t)
+			locationChanges[1].apply(event)
+			event.Description += "\n" + inWindowURL
+			return event
+		}, true},
+		{"new event with an in-window poll as its location", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := newEvent(t)
+			event.EntityMetadata.Location = inWindowURL
+			return event
+		}, true},
+		{"new event without its description link and with an out-of-window poll as its location", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := newEvent(t)
+			event.Description = "Bring snacks"
+			event.EntityMetadata.Location = beforeWindowURL
+			return event
+		}, false},
+		{"new event moved elsewhere linking a poll posted at the same instant as its own", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := newEvent(t)
+			locationChanges[0].apply(event)
+			event.Description += "\n" + pollMessageURLOf(sameInstantPollMessageID)
+			return event
+		}, false},
+		{"legacy event whose description link was replaced with an in-window poll", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := legacyEvent(t, testEventID)
+			replaceOwnLink(event, inWindowURL)
+			return event
+		}, true},
+		{"legacy event with an in-window poll appended to its description", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := legacyEvent(t, testEventID)
+			event.Description += "\n" + inWindowURL
+			return event
+		}, true},
+		{"legacy event with an in-window poll as its location", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := legacyEvent(t, testEventID)
+			event.EntityMetadata.Location = inWindowURL
+			return event
+		}, true},
+		{"legacy event without its description link and with an out-of-window poll as its location", func(t *testing.T) *discordgo.GuildScheduledEvent {
+			event := legacyEvent(t, testEventID)
+			event.Description = ""
+			event.EntityMetadata.Location = beforeWindowURL
+			return event
+		}, false},
+	}
 
-	for _, pollID := range []string{testPollMessageID, recentPollID} {
-		poll := newDeletablePollMessage()
-		poll.ID = pollID
+	otherPollIDs := []string{inWindowPollMessageID, beforeWindowPollMessageID, sameInstantPollMessageID}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Run("linked events", func(t *testing.T) {
+				fake := &fakePollSession{guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{tt.event(t)}}
+				for _, pollID := range otherPollIDs {
+					otherPoll := newDeletablePollMessage()
+					otherPoll.ID = pollID
+					events, err := linkedEvents(fake, testGuildID, otherPoll, testBotUserID)
+					if err != nil {
+						t.Fatalf("unexpected error: %v", err)
+					}
+					if len(events) != 0 {
+						t.Errorf("events linked to poll %s = %v, want none", pollID, eventIDs(events))
+					}
+				}
 
-		events, err := linkedEvents(fake, testGuildID, poll, testBotUserID)
+				events, err := linkedEvents(fake, testGuildID, newDeletablePollMessage(), testBotUserID)
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if got := len(events) == 1; got != tt.ownPoll {
+					t.Errorf("linked to its own poll = %v, want %v", got, tt.ownPoll)
+				}
+			})
 
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if len(events) != 0 {
-			t.Errorf("events linked to poll %s = %v, want none", pollID, eventIDs(events))
-		}
+			t.Run("startup", func(t *testing.T) {
+				runningPoll := newFinalizedPollMessage(testPollMessageID)
+				runningPoll.Poll.Results.Finalized = false
+				results := map[string]*discordgo.Message{testPollMessageID: runningPoll}
+				for _, pollID := range otherPollIDs {
+					results[pollID] = newFinalizedPollMessage(pollID)
+				}
+				fake := &fakePollSession{
+					guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{tt.event(t)},
+					channelMessageResults:      results,
+				}
+
+				if err := correctEventsOnStartup(fake, []string{testGuildID}, testBotUserID, tokyoDate(t, time.September, 1, 12, 0, 0)); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+
+				var want []string
+				if tt.ownPoll {
+					want = []string{testPollChannelID + "/" + testPollMessageID}
+				}
+				if !reflect.DeepEqual(fake.channelMessageRequested, want) {
+					t.Errorf("ChannelMessage requested %v, want %v", fake.channelMessageRequested, want)
+				}
+				if len(fake.guildScheduledEventEdits) != 0 {
+					t.Errorf("edits = %+v, want none", fake.guildScheduledEventEdits)
+				}
+			})
+		})
 	}
 }
 

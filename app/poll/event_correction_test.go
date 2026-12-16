@@ -571,10 +571,11 @@ func TestCorrectLinkedEvents_DoesNotEdit(t *testing.T) {
 
 func TestCorrectLinkedEvents_EditFailureDoesNotStopOtherEvents(t *testing.T) {
 	editErr := errors.New("edit failed")
-	fake := &fakePollSession{guildScheduledEventEditErrs: map[string]error{"event-a": editErr}}
+	failingEventID := snowflakeAfter(testPollMessageID, time.Second)
+	fake := &fakePollSession{guildScheduledEventEditErrs: map[string]error{failingEventID: editErr}}
 	events := []*discordgo.GuildScheduledEvent{
-		newVotingEvent(t, "event-a", pollMessageURL()),
-		newVotingEvent(t, "event-b", pollMessageURL()),
+		newVotingEvent(t, failingEventID, pollMessageURL()),
+		newVotingEvent(t, testEventID, pollMessageURL()),
 	}
 
 	err := correctLinkedEvents(fake, testGuildID, events, newFinalizedPollMessage(testPollMessageID), testBotUserID, tokyoDate(t, time.September, 1, 12, 0, 0))
@@ -582,8 +583,8 @@ func TestCorrectLinkedEvents_EditFailureDoesNotStopOtherEvents(t *testing.T) {
 	if !errors.Is(err, editErr) {
 		t.Errorf("err = %v, want %v", err, editErr)
 	}
-	if len(fake.guildScheduledEventEdits) != 1 || fake.guildScheduledEventEdits[0].eventID != "event-b" {
-		t.Errorf("edits = %+v, want only event-b", fake.guildScheduledEventEdits)
+	if len(fake.guildScheduledEventEdits) != 1 || fake.guildScheduledEventEdits[0].eventID != testEventID {
+		t.Errorf("edits = %+v, want only %s", fake.guildScheduledEventEdits, testEventID)
 	}
 }
 
@@ -818,23 +819,27 @@ func TestCorrectEventsFromResultMessage_Errors(t *testing.T) {
 
 func TestCorrectEventsOnStartup(t *testing.T) {
 	const (
-		otherGuildID    = "900000000000000001"
-		failingGuildID  = "900000000000000002"
-		finishedPollID  = "800000000000000001"
-		runningPollID   = "800000000000000002"
-		missingPollID   = "800000000000000003"
-		otherGuildPoll  = "800000000000000004"
-		unprefixedPoll  = "800000000000000005"
-		foreignGuildURL = "https://discord.com/channels/999999999999999999/111111111111111111/800000000000000006"
+		otherGuildID     = "900000000000000001"
+		failingGuildID   = "900000000000000002"
+		finishedPollID   = "800000000000000001"
+		runningPollID    = "800000000000000002"
+		missingPollID    = "800000000000000003"
+		otherGuildPoll   = "800000000000000004"
+		unprefixedPoll   = "800000000000000005"
+		foreignGuildPoll = "800000000000000006"
+		foreignGuildURL  = "https://discord.com/channels/999999999999999999/111111111111111111/" + foreignGuildPoll
 	)
 	urlIn := func(guildID, messageID string) string {
 		return buildMessageURL(guildID, testPollChannelID, messageID)
 	}
-	humanEvent := newVotingEvent(t, "event-human", urlIn(testGuildID, finishedPollID))
+	finishedEvent1 := snowflakeAfter(finishedPollID, time.Second)
+	finishedEvent2 := snowflakeAfter(finishedPollID, 2*time.Second)
+	otherGuildEvent := snowflakeAfter(otherGuildPoll, time.Second)
+	humanEvent := newVotingEvent(t, snowflakeAfter(finishedPollID, 3*time.Second), urlIn(testGuildID, finishedPollID))
 	humanEvent.CreatorID = "human-1"
-	activeEvent := newVotingEvent(t, "event-active", urlIn(testGuildID, finishedPollID))
+	activeEvent := newVotingEvent(t, snowflakeAfter(finishedPollID, 4*time.Second), urlIn(testGuildID, finishedPollID))
 	activeEvent.Status = discordgo.GuildScheduledEventStatusActive
-	unprefixedEvent := newVotingEvent(t, "event-unprefixed", urlIn(testGuildID, unprefixedPoll))
+	unprefixedEvent := newVotingEvent(t, snowflakeAfter(unprefixedPoll, time.Second), urlIn(testGuildID, unprefixedPoll))
 	unprefixedEvent.Name = "懇親会"
 
 	runningPoll := newFinalizedPollMessage(runningPollID)
@@ -843,19 +848,19 @@ func TestCorrectEventsOnStartup(t *testing.T) {
 	fake := &fakePollSession{
 		guildScheduledEventsResults: map[string][]*discordgo.GuildScheduledEvent{
 			testGuildID: {
-				newVotingEvent(t, "event-finished-1", urlIn(testGuildID, finishedPollID)),
-				newVotingEvent(t, "event-running", urlIn(testGuildID, runningPollID)),
-				newVotingEvent(t, "event-missing", urlIn(testGuildID, missingPollID)),
-				newVotingEvent(t, "event-finished-2", urlIn(testGuildID, finishedPollID)),
-				newVotingEvent(t, "event-foreign", foreignGuildURL),
-				newVotingEvent(t, "event-not-a-url", "Tokyo station"),
+				newVotingEvent(t, finishedEvent1, urlIn(testGuildID, finishedPollID)),
+				newVotingEvent(t, snowflakeAfter(runningPollID, time.Second), urlIn(testGuildID, runningPollID)),
+				newVotingEvent(t, snowflakeAfter(missingPollID, time.Second), urlIn(testGuildID, missingPollID)),
+				newVotingEvent(t, finishedEvent2, urlIn(testGuildID, finishedPollID)),
+				newVotingEvent(t, snowflakeAfter(foreignGuildPoll, time.Second), foreignGuildURL),
+				newVotingEvent(t, snowflakeAfter(finishedPollID, 5*time.Second), "Tokyo station"),
 				humanEvent,
 				activeEvent,
 				unprefixedEvent,
 				nil,
 			},
 			otherGuildID: {
-				newVotingEvent(t, "event-other-guild", urlIn(otherGuildID, otherGuildPoll)),
+				newVotingEvent(t, otherGuildEvent, urlIn(otherGuildID, otherGuildPoll)),
 			},
 		},
 		guildScheduledEventsErrs: map[string]error{failingGuildID: errors.New("list failed")},
@@ -889,9 +894,9 @@ func TestCorrectEventsOnStartup(t *testing.T) {
 		edited = append(edited, edit.guildID+"/"+edit.eventID)
 	}
 	wantEdited := []string{
-		testGuildID + "/event-finished-1",
-		testGuildID + "/event-finished-2",
-		otherGuildID + "/event-other-guild",
+		testGuildID + "/" + finishedEvent1,
+		testGuildID + "/" + finishedEvent2,
+		otherGuildID + "/" + otherGuildEvent,
 	}
 	if !reflect.DeepEqual(edited, wantEdited) {
 		t.Errorf("edited %v, want %v", edited, wantEdited)
@@ -941,27 +946,31 @@ func TestCorrectEventsOnStartup_StripsPrefixWhenScheduleUnresolved(t *testing.T)
 	nilResultsPoll.Results = nil
 	nilResultsPoll.Expiry = &pastExpiry
 
-	enBlankEvent := newEnglishVotingEvent(t, "event-en-blank", urlFor(enBlankPollID))
+	eventFor := func(pollID string) string {
+		return snowflakeAfter(pollID, time.Second)
+	}
+
+	enBlankEvent := newEnglishVotingEvent(t, eventFor(enBlankPollID), urlFor(enBlankPollID))
 	enBlankEvent.Name = "(🗳️Voting)  "
 
-	activeNoVotesEvent := newVotingEvent(t, "event-active", urlFor(noVotesPollID))
+	activeNoVotesEvent := newVotingEvent(t, snowflakeAfter(noVotesPollID, 2*time.Second), urlFor(noVotesPollID))
 	activeNoVotesEvent.Status = discordgo.GuildScheduledEventStatusActive
-	humanNoVotesEvent := newVotingEvent(t, "event-human", urlFor(noVotesPollID))
+	humanNoVotesEvent := newVotingEvent(t, snowflakeAfter(noVotesPollID, 3*time.Second), urlFor(noVotesPollID))
 	humanNoVotesEvent.CreatorID = "human-1"
-	unprefixedNoVotesEvent := newVotingEvent(t, "event-unprefixed", urlFor(noVotesPollID))
+	unprefixedNoVotesEvent := newVotingEvent(t, snowflakeAfter(noVotesPollID, 4*time.Second), urlFor(noVotesPollID))
 	unprefixedNoVotesEvent.Name = "懇親会"
 
 	fake := &fakePollSession{
 		guildScheduledEventsResults: map[string][]*discordgo.GuildScheduledEvent{
 			testGuildID: {
-				newVotingEvent(t, "event-no-votes", urlFor(noVotesPollID)),
-				newVotingEvent(t, "event-nil-results", urlFor(nilResultsPollID)),
-				newVotingEvent(t, "event-absence", urlFor(absencePollID)),
-				newVotingEvent(t, "event-past-top", urlFor(pastTopDayPollID)),
-				newVotingEvent(t, "event-today-late", urlFor(todayLatePollID)),
-				newEnglishVotingEvent(t, "event-en-absence", urlFor(enAbsencePollID)),
+				newVotingEvent(t, eventFor(noVotesPollID), urlFor(noVotesPollID)),
+				newVotingEvent(t, eventFor(nilResultsPollID), urlFor(nilResultsPollID)),
+				newVotingEvent(t, eventFor(absencePollID), urlFor(absencePollID)),
+				newVotingEvent(t, eventFor(pastTopDayPollID), urlFor(pastTopDayPollID)),
+				newVotingEvent(t, eventFor(todayLatePollID), urlFor(todayLatePollID)),
+				newEnglishVotingEvent(t, eventFor(enAbsencePollID), urlFor(enAbsencePollID)),
 				enBlankEvent,
-				newVotingEvent(t, "event-valid", urlFor(validFuturePollID)),
+				newVotingEvent(t, eventFor(validFuturePollID), urlFor(validFuturePollID)),
 				activeNoVotesEvent,
 				humanNoVotesEvent,
 				unprefixedNoVotesEvent,
@@ -990,18 +999,18 @@ func TestCorrectEventsOnStartup_StripsPrefixWhenScheduleUnresolved(t *testing.T)
 		eventID string
 		name    string
 	}{
-		{"event-no-votes", "懇親会"},
-		{"event-nil-results", "懇親会"},
-		{"event-absence", "懇親会"},
-		{"event-past-top", "懇親会"},
-		{"event-today-late", "懇親会"},
-		{"event-en-absence", "Team dinner"},
-		{"event-en-blank", GetI18n(discordgo.EnglishUS).DefaultTitle},
+		{eventFor(noVotesPollID), "懇親会"},
+		{eventFor(nilResultsPollID), "懇親会"},
+		{eventFor(absencePollID), "懇親会"},
+		{eventFor(pastTopDayPollID), "懇親会"},
+		{eventFor(todayLatePollID), "懇親会"},
+		{eventFor(enAbsencePollID), "Team dinner"},
+		{eventFor(enBlankPollID), GetI18n(discordgo.EnglishUS).DefaultTitle},
 	}
 	for i, want := range wantNameOnly {
 		assertNameOnlyEdit(t, fake.guildScheduledEventEdits[i], testGuildID, want.eventID, want.name)
 	}
-	assertEdit(t, fake.guildScheduledEventEdits[7], testGuildID, "event-valid", "懇親会",
+	assertEdit(t, fake.guildScheduledEventEdits[7], testGuildID, eventFor(validFuturePollID), "懇親会",
 		tokyoDate(t, time.September, 5, 0, 0, 0), tokyoDate(t, time.September, 5, 23, 59, 59))
 }
 
