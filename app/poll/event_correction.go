@@ -3,7 +3,6 @@ package poll
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -12,8 +11,6 @@ import (
 
 // discordgo v0.29.0 has no constant for the message Discord posts when a poll ends.
 const messageTypePollResult = discordgo.MessageType(46)
-
-var pollMessageURLPattern = regexp.MustCompile(`^https://discord\.com/channels/(\d+)/(\d+)/(\d+)$`)
 
 func CorrectEventsFromResultMessage(session pollSession, message *discordgo.Message, botUserID string) error {
 	return correctEventsFromResultMessage(session, message, botUserID, time.Now())
@@ -137,12 +134,4 @@ func isPendingVotingEvent(event *discordgo.GuildScheduledEvent, botUserID string
 		event.CreatorID == botUserID &&
 		event.Status == discordgo.GuildScheduledEventStatusScheduled &&
 		hasVotingPrefix(event.Name)
-}
-
-func parsePollMessageURL(location, guildID string) (channelID, messageID string, ok bool) {
-	match := pollMessageURLPattern.FindStringSubmatch(location)
-	if match == nil || match[1] != guildID {
-		return "", "", false
-	}
-	return match[2], match[3], true
 }
