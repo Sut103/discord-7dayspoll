@@ -166,7 +166,7 @@ echo "$url" >> "$fix/curl-urls"
 title=$(jq -r '.embeds[0].title' "$data")
 echo "$title" >> "$fix/attempts"
 if [ -s "$fix/curl-429" ]; then
-  IFS=$'\t' read -r retry_after body < "$fix/curl-429"
+  IFS='|' read -r retry_after body < "$fix/curl-429"
   sed -i 1d "$fix/curl-429"
   extra=""
   [ -z "$retry_after" ] || extra=$(printf 'retry-after: %s\r\n' "$retry_after")
@@ -387,7 +387,7 @@ check "manual resend: posts the failed PR" posted_are "PR 11 "
 check "manual resend: clears the failed label" labels_are 11 '["discord:processed","user-facing"]'
 
 reset_fixture
-printf '%s\t%s\n' "" '{"message": "You are being rate limited. RAW-BODY-MARKER", "retry_after": 1.2, "global": false}' > "$fix/curl-429"
+printf '%s|%s\n' "" '{"message": "You are being rate limited. RAW-BODY-MARKER", "retry_after": 1.2, "global": false}' > "$fix/curl-429"
 run_notifier auto "$c_pr14"
 check "auto rate limited: exits 0" exit_is 0
 check "auto rate limited: waits for retry_after rounded up" sleeps_are "2 "
@@ -397,21 +397,21 @@ check "auto rate limited: response is not logged" response_not_logged
 check "auto rate limited: webhook URL is not logged" webhook_not_logged
 
 reset_fixture
-printf '%s\t%s\n' "3" 'RAW-BODY-MARKER not json' > "$fix/curl-429"
+printf '%s|%s\n' "3" 'RAW-BODY-MARKER not json' > "$fix/curl-429"
 run_notifier auto "$c_pr14"
 check "auto rate limited without retry_after: waits for the Retry-After header" sleeps_are "3 "
 check "auto rate limited without retry_after: posts every PR" posted_are "PR 11 PR 13 "
 check "auto rate limited without retry_after: response is not logged" response_not_logged
 
 reset_fixture
-printf '%s\t%s\n' "RAW-HEADER-MARKER" '{"retry_after": "1; id"}' > "$fix/curl-429"
+printf '%s|%s\n' "RAW-HEADER-MARKER" '{"retry_after": "1; id"}' > "$fix/curl-429"
 run_notifier auto "$c_pr14"
 check "auto rate limited with invalid values: waits for the default" sleeps_are "5 "
 check "auto rate limited with invalid values: posts every PR" posted_are "PR 11 PR 13 "
 check "auto rate limited with invalid values: response is not logged" response_not_logged
 
 reset_fixture
-printf '%s\t%s\n' "" '{"retry_after": 120}' > "$fix/curl-429"
+printf '%s|%s\n' "" '{"retry_after": 120}' > "$fix/curl-429"
 run_notifier auto "$c_pr14"
 check "auto rate limited too long: exits 1" exit_is 1
 check "auto rate limited too long: does not wait" sleeps_are ""
@@ -420,7 +420,7 @@ check "auto rate limited too long: PR is labeled failed" labels_are 11 '["discor
 check "auto rate limited too long: error names the PR" log_has "#11"
 
 reset_fixture
-for _ in 1 2 3 4; do printf '%s\t%s\n' "" '{"retry_after": 1}'; done > "$fix/curl-429"
+for _ in 1 2 3 4; do printf '%s|%s\n' "" '{"retry_after": 1}'; done > "$fix/curl-429"
 run_notifier auto "$c_pr14"
 check "auto rate limited repeatedly: exits 1" exit_is 1
 check "auto rate limited repeatedly: retries a bounded number of times" attempts_are "PR 11 PR 11 PR 11 PR 11 PR 13 "
