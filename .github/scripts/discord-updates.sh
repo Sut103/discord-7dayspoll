@@ -5,11 +5,18 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 builder="$script_dir/build-discord-update.sh"
 
 notifier_path=".github/scripts/discord-updates.sh"
+user_facing_label="user-facing"
 processed_label="discord:processed"
 failed_label="discord:failed"
 max_post_retries=3
 max_retry_wait=30
 default_retry_wait=5
+
+ineligibility='def ineligibility:
+  if .merged_at == null then "is not merged"
+  elif .base.ref != "main" then "does not target main"
+  elif (any(.labels[]; .name == $user_facing) | not) then "does not have the \($user_facing) label"
+  else "" end;'
 
 usage() {
   echo "usage: $0 deployed-commit <run-id> <run-attempt> | auto <deployed-commit> | manual <pr-number>" >&2
@@ -183,11 +190,7 @@ announce() {
     return 1
   fi
 
-  reason=$(jq -r '
-    if .merged != true then "is not merged"
-    elif .base.ref != "main" then "does not target main"
-    elif (any(.labels[]; .name == "user-facing") | not) then "does not have the user-facing label"
-    else "" end' "$pr")
+  reason=$(jq -r --arg user_facing "$user_facing_label" "$ineligibility ineligibility" "$pr")
   if [ -n "$reason" ]; then
     if [ "$mode" = manual ]; then
       failed "Not posted: PR #$number $reason."
@@ -254,12 +257,11 @@ auto() {
     exit 1
   fi
 
-  gh api --paginate "repos/$REPOSITORY/pulls?state=closed&base=main&per_page=100" --jq '
+  gh api --paginate "repos/$REPOSITORY/pulls?state=closed&base=main&per_page=100" > "$work/pulls.json"
+  jq -r --arg user_facing "$user_facing_label" --arg processed "$processed_label" "$ineligibility"'
     .[]
-    | select(.merged_at != null and .base.ref == "main"
-        and any(.labels[]; .name == "user-facing")
-        and (any(.labels[]; .name == "discord:processed") | not))
-    | [.merged_at, .number, .merge_commit_sha] | @tsv' > "$work/merged.tsv"
+    | select(ineligibility == "" and (any(.labels[]; .name == $processed) | not))
+    | [.merged_at, .number, .merge_commit_sha] | @tsv' "$work/pulls.json" > "$work/merged.tsv"
 
   while IFS=$'\t' read -r merged_at number sha; do
     [[ "$number" =~ ^[1-9][0-9]*$ ]] && [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
