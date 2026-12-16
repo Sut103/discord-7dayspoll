@@ -12,6 +12,7 @@ type I18n struct {
 	DefaultTitle               string
 	VotingPeriod               string
 	PollMessage                string
+	PollLinkNotice             string
 	PollNotFound               string
 	PollAlreadyEnded           string
 	PollEndNoPermission        string
@@ -59,6 +60,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		DefaultTitle:               "Poll",
 		VotingPeriod:               "(🗳️Voting)",
 		PollMessage:                "Poll message",
+		PollLinkNotice:             "⚠️ Keep the poll message link above as is. If it is removed or changed, the bot can no longer edit, delete, or auto-update this event.",
 		PollNotFound:               "This message doesn't have a poll.",
 		PollAlreadyEnded:           "This poll has already ended.",
 		PollEndNoPermission:        "Only the poll's creator or a member with Manage Messages can end it.",
@@ -104,6 +106,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		DefaultTitle:               "投票",
 		VotingPeriod:               "(🗳️投票期間中)",
 		PollMessage:                "投票メッセージ",
+		PollLinkNotice:             "⚠️ 上の投票メッセージのリンクは削除・変更しないでください。削除・変更すると、Botがこのイベントを編集・削除・自動修正できなくなります。",
 		PollNotFound:               "このメッセージには投票がありません。",
 		PollAlreadyEnded:           "この投票はすでに終了しています。",
 		PollEndNoPermission:        "投票を終了できるのは投稿者か「メッセージの管理」権限を持つメンバーのみです。",

@@ -58,16 +58,12 @@ func linkedEvents(session pollSession, guildID string, pollMessage *discordgo.Me
 		return nil, err
 	}
 
-	pollURL := buildMessageURL(guildID, pollMessage.ChannelID, pollMessage.ID)
+	poll := pollRefOf(pollMessage)
 	var linked []*discordgo.GuildScheduledEvent
 	for _, event := range events {
-		if isLinkedEvent(event, botUserID, pollURL) {
+		if isLinkedEvent(event, guildID, botUserID, poll) {
 			linked = append(linked, event)
 		}
 	}
 	return linked, nil
-}
-
-func isLinkedEvent(event *discordgo.GuildScheduledEvent, botUserID, pollURL string) bool {
-	return event != nil && event.CreatorID == botUserID && event.EntityMetadata.Location == pollURL
 }

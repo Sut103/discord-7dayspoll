@@ -58,19 +58,19 @@ func correctGuildEvents(session pollSession, guildID, botUserID string, now time
 		return err
 	}
 
-	visited := map[string]bool{}
+	visited := map[pollRef]bool{}
 	var errs []error
 	for _, event := range events {
 		if !isPendingVotingEvent(event, botUserID) {
 			continue
 		}
-		channelID, messageID, ok := parsePollMessageURL(event.EntityMetadata.Location, guildID)
-		if !ok || visited[channelID+"/"+messageID] {
+		poll, ok := linkedPoll(event, guildID)
+		if !ok || visited[poll] {
 			continue
 		}
-		visited[channelID+"/"+messageID] = true
+		visited[poll] = true
 
-		pollMessage, err := session.ChannelMessage(channelID, messageID)
+		pollMessage, err := session.ChannelMessage(poll.channelID, poll.messageID)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -86,10 +86,10 @@ func correctGuildEvents(session pollSession, guildID, botUserID string, now time
 }
 
 func correctLinkedEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, botUserID string, now time.Time) error {
-	pollURL := buildMessageURL(guildID, pollMessage.ChannelID, pollMessage.ID)
+	poll := pollRefOf(pollMessage)
 	var errs []error
 	for _, event := range events {
-		if !isLinkedEvent(event, botUserID, pollURL) || event.Status != discordgo.GuildScheduledEventStatusScheduled {
+		if !isLinkedEvent(event, guildID, botUserID, poll) || event.Status != discordgo.GuildScheduledEventStatusScheduled {
 			continue
 		}
 		if err := correctEvent(session, guildID, event, pollMessage.Poll, now); err != nil {
