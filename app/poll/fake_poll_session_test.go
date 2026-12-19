@@ -50,6 +50,8 @@ type fakePollSession struct {
 	channelMessageDeleteErrs    map[string]error
 	channelMessageDeleteDeleted []string
 
+	guildScheduledEventResults    map[string]*discordgo.GuildScheduledEvent
+	guildScheduledEventErrs       map[string]error
 	guildScheduledEventsResult    []*discordgo.GuildScheduledEvent
 	guildScheduledEventsErr       error
 	guildScheduledEventsGuildID   string
@@ -166,6 +168,31 @@ func (f *fakePollSession) ChannelMessageDelete(channelID, messageID string, opti
 	}
 	f.channelMessageDeleteDeleted = append(f.channelMessageDeleteDeleted, channelID+"/"+messageID)
 	return nil
+}
+
+func (f *fakePollSession) eventsForGuild(guildID string) []*discordgo.GuildScheduledEvent {
+	if events, ok := f.guildScheduledEventsResults[guildID]; ok {
+		return events
+	}
+	return f.guildScheduledEventsResult
+}
+
+func (f *fakePollSession) GuildScheduledEvent(guildID, eventID string, userCount bool, options ...discordgo.RequestOption) (*discordgo.GuildScheduledEvent, error) {
+	f.calls = append(f.calls, "GuildScheduledEvent")
+	if err := f.guildScheduledEventErrs[eventID]; err != nil {
+		return nil, err
+	}
+	if event, ok := f.guildScheduledEventResults[eventID]; ok {
+		return event, nil
+	}
+	for _, event := range f.eventsForGuild(guildID) {
+		if event != nil && event.ID == eventID {
+			return event, nil
+		}
+	}
+	return nil, &discordgo.RESTError{
+		Message: &discordgo.APIErrorMessage{Code: 10070, Message: "Unknown Guild Scheduled Event"},
+	}
 }
 
 func (f *fakePollSession) GuildScheduledEvents(guildID string, userCount bool, options ...discordgo.RequestOption) ([]*discordgo.GuildScheduledEvent, error) {

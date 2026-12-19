@@ -1,6 +1,14 @@
 package poll
 
-import "github.com/bwmarrin/discordgo"
+import (
+	"errors"
+	"net/http"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Discord's JSON error code for a deleted or expired scheduled event.
+const unknownScheduledEventErrorCode = 10070
 
 const messageOptionName = "message"
 
@@ -53,11 +61,77 @@ func slashOption(interaction *discordgo.Interaction, name string) *discordgo.App
 }
 
 func linkedEvents(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string) ([]*discordgo.GuildScheduledEvent, error) {
-	events, err := session.GuildScheduledEvents(guildID, false)
+	return resolveLinkedEvents(
+		session, guildID, pollMessage, botUserID,
+		func(eventID string) (*discordgo.GuildScheduledEvent, error) {
+			// Completed and canceled events may be omitted from the guild's event list,
+			// so fetch by ID directly.
+			event, err := session.GuildScheduledEvent(guildID, eventID, false)
+			if err != nil {
+				if isDiscordNotFoundError(err, unknownScheduledEventErrorCode) {
+					return nil, nil
+				}
+				return nil, err
+			}
+			return event, nil
+		},
+		func() ([]*discordgo.GuildScheduledEvent, error) {
+			return session.GuildScheduledEvents(guildID, false)
+		},
+	)
+}
+
+func selectLinkedEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, botUserID string) ([]*discordgo.GuildScheduledEvent, error) {
+	return resolveLinkedEvents(
+		session, guildID, pollMessage, botUserID,
+		func(eventID string) (*discordgo.GuildScheduledEvent, error) {
+			for _, event := range events {
+				if event != nil && event.ID == eventID {
+					return event, nil
+				}
+			}
+			return nil, nil
+		},
+		func() ([]*discordgo.GuildScheduledEvent, error) {
+			return events, nil
+		},
+	)
+}
+
+func resolveLinkedEvents(
+	session pollSession,
+	guildID string,
+	pollMessage *discordgo.Message,
+	botUserID string,
+	findEventByID func(eventID string) (*discordgo.GuildScheduledEvent, error),
+	listEvents func() ([]*discordgo.GuildScheduledEvent, error),
+) ([]*discordgo.GuildScheduledEvent, error) {
+	if pollMessage == nil {
+		return nil, nil
+	}
+	eventID, hasEventID, err := resolveLinkedEventID(session, guildID, pollMessage, botUserID)
 	if err != nil {
 		return nil, err
 	}
+	if hasEventID {
+		event, err := findEventByID(eventID)
+		if err != nil {
+			return nil, err
+		}
+		if event == nil || event.CreatorID != botUserID {
+			return nil, nil
+		}
+		return []*discordgo.GuildScheduledEvent{event}, nil
+	}
 
+	events, err := listEvents()
+	if err != nil {
+		return nil, err
+	}
+	return filterEventsByLocation(events, guildID, pollMessage, botUserID), nil
+}
+
+func filterEventsByLocation(events []*discordgo.GuildScheduledEvent, guildID string, pollMessage *discordgo.Message, botUserID string) []*discordgo.GuildScheduledEvent {
 	pollURL := buildMessageURL(guildID, pollMessage.ChannelID, pollMessage.ID)
 	var linked []*discordgo.GuildScheduledEvent
 	for _, event := range events {
@@ -65,9 +139,53 @@ func linkedEvents(session pollSession, guildID string, pollMessage *discordgo.Me
 			linked = append(linked, event)
 		}
 	}
-	return linked, nil
+	return linked
 }
 
 func isLinkedEvent(event *discordgo.GuildScheduledEvent, botUserID, pollURL string) bool {
 	return event != nil && event.CreatorID == botUserID && event.EntityMetadata.Location == pollURL
+}
+
+func resolveLinkedEventID(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string) (string, bool, error) {
+	origID := originalResponseMessageID(pollMessage)
+	if origID == "" {
+		return "", false, nil
+	}
+	linkMessage, err := session.ChannelMessage(pollMessage.ChannelID, origID)
+	if err != nil {
+		if isDiscordNotFoundError(err, discordgo.ErrCodeUnknownMessage) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if linkMessage == nil || linkMessage.Author == nil || linkMessage.Author.ID != botUserID {
+		return "", false, nil
+	}
+	eventID, ok := parseEventURL(linkMessage.Content, guildID)
+	if !ok {
+		return "", false, nil
+	}
+	return eventID, true, nil
+}
+
+func originalResponseMessageID(message *discordgo.Message) string {
+	if message == nil || message.InteractionMetadata == nil {
+		return ""
+	}
+	origID := message.InteractionMetadata.OriginalResponseMessageID
+	if origID == message.ID {
+		return ""
+	}
+	return origID
+}
+
+func isDiscordNotFoundError(err error, code int) bool {
+	var restErr *discordgo.RESTError
+	if !errors.As(err, &restErr) {
+		return false
+	}
+	if restErr.Message != nil && restErr.Message.Code != 0 {
+		return restErr.Message.Code == code
+	}
+	return restErr.Response != nil && restErr.Response.StatusCode == http.StatusNotFound
 }

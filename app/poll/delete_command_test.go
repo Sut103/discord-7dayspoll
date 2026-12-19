@@ -1157,3 +1157,234 @@ func TestHandleDeleteButton_EventCancel(t *testing.T) {
 		})
 	}
 }
+
+func relocatedDeletableEvents(status discordgo.GuildScheduledEventStatus) map[string]*discordgo.GuildScheduledEvent {
+	textEvent := botEvent(testEventID, "渋谷駅ハチ公前")
+	textEvent.Status = status
+
+	voiceEvent := voiceBotEvent(testEventID, testVoiceChannelID)
+	voiceEvent.Status = status
+
+	return map[string]*discordgo.GuildScheduledEvent{
+		"text location":  textEvent,
+		"voice location": voiceEvent,
+	}
+}
+
+func TestDeleteBeforePollEnds_DeletesRelocatedEventAndLink(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	eventURL := buildEventURL(testGuildID, testEventID)
+
+	for kind, event := range relocatedDeletableEvents(discordgo.GuildScheduledEventStatusScheduled) {
+		t.Run(kind, func(t *testing.T) {
+			pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+			linkMessage := botMessage(testLinkMessageID, eventURL, nil)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{
+					testPollMessageID: pollMessage,
+					testLinkMessageID: linkMessage,
+				},
+				guildScheduledEventResults: map[string]*discordgo.GuildScheduledEvent{
+					testEventID: event,
+				},
+				channelMessagesResult: []*discordgo.Message{linkMessage},
+			}
+			interaction := withButtonData(inGuild(newCreatorInteraction()), "poll-delete:confirm:"+testPollMessageID)
+
+			if err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("handleDeleteButton returned unexpected error: %v", err)
+			}
+
+			if want := []string{testGuildID + "/" + testEventID}; !reflect.DeepEqual(fake.guildScheduledEventDeleted, want) {
+				t.Errorf("deleted events = %v, want %v", fake.guildScheduledEventDeleted, want)
+			}
+			wantMsgs := []string{testPollChannelID + "/" + testPollMessageID, testPollChannelID + "/" + testLinkMessageID}
+			if !reflect.DeepEqual(fake.channelMessageDeleteDeleted, wantMsgs) {
+				t.Errorf("deleted messages = %v, want %v", fake.channelMessageDeleteDeleted, wantMsgs)
+			}
+			if got := editedContent(t, fake); got != i18n.PollDeleteSuccess {
+				t.Errorf("content = %q, want %q", got, i18n.PollDeleteSuccess)
+			}
+		})
+	}
+}
+
+func TestDeleteAfterPollEnds_HandlesRelocatedEventInEveryStatusOmittedFromList(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	eventURL := buildEventURL(testGuildID, testEventID)
+	statuses := []struct {
+		name   string
+		status discordgo.GuildScheduledEventStatus
+	}{
+		{"scheduled", discordgo.GuildScheduledEventStatusScheduled},
+		{"active", discordgo.GuildScheduledEventStatusActive},
+		{"completed", discordgo.GuildScheduledEventStatusCompleted},
+		{"canceled", discordgo.GuildScheduledEventStatusCanceled},
+	}
+
+	for _, st := range statuses {
+		for kind, event := range relocatedDeletableEvents(st.status) {
+			t.Run(st.name+"/"+kind+"/confirmation", func(t *testing.T) {
+				pollMessage := withOriginalResponse(endedDeletablePollMessage(), testLinkMessageID)
+				fake := &fakePollSession{
+					channelMessageResults: map[string]*discordgo.Message{
+						testPollMessageID: pollMessage,
+						testLinkMessageID: botMessage(testLinkMessageID, eventURL, sameInteraction()),
+					},
+					guildScheduledEventResults: map[string]*discordgo.GuildScheduledEvent{
+						testEventID: event,
+					},
+				}
+				interaction := withDeleteSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID)
+
+				if err := deleteFromSlash(fake, interaction, testBotUserID, fixedNow); err != nil {
+					t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+				}
+
+				assertEventConfirmationShown(t, fake, i18n)
+			})
+
+			t.Run(st.name+"/"+kind+"/execute", func(t *testing.T) {
+				pollMessage := withOriginalResponse(endedDeletablePollMessage(), testLinkMessageID)
+				linkMessage := botMessage(testLinkMessageID, eventURL, nil)
+				fake := &fakePollSession{
+					channelMessageResults: map[string]*discordgo.Message{
+						testPollMessageID: pollMessage,
+						testLinkMessageID: linkMessage,
+					},
+					guildScheduledEventResults: map[string]*discordgo.GuildScheduledEvent{
+						testEventID: event,
+					},
+					channelMessagesResult: []*discordgo.Message{pollMessage, linkMessage},
+				}
+				interaction := withButtonData(inGuild(newCreatorInteraction()), "poll-delete:event:confirm:"+testPollMessageID)
+
+				if err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow); err != nil {
+					t.Fatalf("handleDeleteButton returned unexpected error: %v", err)
+				}
+
+				if want := []string{testGuildID + "/" + testEventID}; !reflect.DeepEqual(fake.guildScheduledEventDeleted, want) {
+					t.Errorf("deleted events = %v, want %v", fake.guildScheduledEventDeleted, want)
+				}
+				if want := []string{testPollChannelID + "/" + testLinkMessageID}; !reflect.DeepEqual(fake.channelMessageDeleteDeleted, want) {
+					t.Errorf("deleted messages = %v, want %v", fake.channelMessageDeleteDeleted, want)
+				}
+				if got := editedContent(t, fake); got != i18n.PollEventDeleteSuccess {
+					t.Errorf("content = %q, want %q", got, i18n.PollEventDeleteSuccess)
+				}
+			})
+		}
+	}
+}
+
+func TestDeleteAfterPollEnds_DoesNotDeleteDecoyByLocationWhenLinkedEventIsGone(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	eventURL := buildEventURL(testGuildID, testEventID)
+	decoy := botEvent("555555555555555556", pollMessageURL())
+	pollMessage := withOriginalResponse(endedDeletablePollMessage(), testLinkMessageID)
+
+	fake := &fakePollSession{
+		channelMessageResults: map[string]*discordgo.Message{
+			testPollMessageID: pollMessage,
+			testLinkMessageID: botMessage(testLinkMessageID, eventURL, sameInteraction()),
+		},
+		guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{decoy},
+	}
+	interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), pollMessage)
+
+	if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
+		t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+	}
+
+	assertDeferredDeleteRejection(t, fake, i18n.PollDeleteEventNotFound)
+	if len(fake.guildScheduledEventDeleted) != 0 {
+		t.Errorf("deleted events = %v, want none", fake.guildScheduledEventDeleted)
+	}
+}
+
+func TestDeleteCommands_LinkResolutionAPIFailuresMatchExistingNotices(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	eventURL := buildEventURL(testGuildID, testEventID)
+
+	setups := map[string]func(*fakePollSession){
+		"link message fetch fails": func(f *fakePollSession) {
+			f.channelMessageErrs = map[string]error{testLinkMessageID: errors.New("link fetch failed")}
+		},
+		"single event fetch fails": func(f *fakePollSession) {
+			f.channelMessageResults[testLinkMessageID] = botMessage(testLinkMessageID, eventURL, sameInteraction())
+			f.guildScheduledEventErrs = map[string]error{testEventID: errors.New("event fetch failed")}
+		},
+	}
+
+	for name, setup := range setups {
+		t.Run(name+"/ended poll confirmation", func(t *testing.T) {
+			pollMessage := withOriginalResponse(endedDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{testPollMessageID: pollMessage},
+			}
+			setup(fake)
+			interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), pollMessage)
+
+			if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+			}
+			assertDeferredDeleteRejection(t, fake, i18n.PollDeleteEventFetchFailed)
+		})
+
+		t.Run(name+"/ended poll confirm button", func(t *testing.T) {
+			pollMessage := withOriginalResponse(endedDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{testPollMessageID: pollMessage},
+				channelMessagesResult: []*discordgo.Message{botMessage(testLinkMessageID, eventURL, sameInteraction())},
+			}
+			setup(fake)
+			interaction := withButtonData(inGuild(newCreatorInteraction()), "poll-delete:event:confirm:"+testPollMessageID)
+
+			if err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("handleDeleteButton returned unexpected error: %v", err)
+			}
+			if got := editedContent(t, fake); got != i18n.PollDeleteEventFailed {
+				t.Errorf("content = %q, want %q", got, i18n.PollDeleteEventFailed)
+			}
+			if len(fake.channelMessageDeleteDeleted) != 0 {
+				t.Errorf("deleted messages = %v, want none when event fetch fails", fake.channelMessageDeleteDeleted)
+			}
+		})
+
+		t.Run(name+"/active poll confirm button", func(t *testing.T) {
+			pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{testPollMessageID: pollMessage},
+				channelMessagesResult: []*discordgo.Message{botMessage(testLinkMessageID, eventURL, sameInteraction())},
+			}
+			setup(fake)
+			interaction := withButtonData(inGuild(newCreatorInteraction()), "poll-delete:confirm:"+testPollMessageID)
+
+			if err := handleDeleteButton(fake, interaction, testBotUserID, fixedNow); err != nil {
+				t.Fatalf("handleDeleteButton returned unexpected error: %v", err)
+			}
+			want := i18n.PollDeleteSuccess + "\n" + i18n.PollDeleteEventFailed
+			if got := editedContent(t, fake); got != want {
+				t.Errorf("content = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestDeleteCommands_NonCreatorDoesNotFetchLinkOrEvent(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	pollMessage := withOriginalResponse(endedDeletablePollMessage(), testLinkMessageID)
+
+	fake := &fakePollSession{
+		channelMessageResults: map[string]*discordgo.Message{testPollMessageID: pollMessage},
+	}
+	interaction := withDeleteMessageCommandData(inGuild(newBystanderInteraction()), pollMessage)
+
+	if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
+		t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+	}
+	if want := []string{"InteractionRespond"}; !reflect.DeepEqual(fake.calls, want) {
+		t.Fatalf("calls = %v, want %v", fake.calls, want)
+	}
+	assertEphemeralRejection(t, fake, i18n.PollDeleteNoPermission)
+}

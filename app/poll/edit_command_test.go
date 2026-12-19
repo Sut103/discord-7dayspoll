@@ -804,3 +804,241 @@ func TestEditFromSlash_Rejections(t *testing.T) {
 		})
 	}
 }
+
+func relocatedEditableEvents() map[string]*discordgo.GuildScheduledEvent {
+	textLocation := scheduledLinkedEvent()
+	textLocation.EntityMetadata.Location = "渋谷駅ハチ公前"
+
+	voiceLocation := voiceBotEvent(testEventID, testVoiceChannelID)
+	voiceLocation.Name = "(🗳️Voting)予定調整"
+	voiceLocation.Status = discordgo.GuildScheduledEventStatusScheduled
+	voiceLocation.ScheduledStartTime = editCurrentStart
+	end := editCurrentEnd
+	voiceLocation.ScheduledEndTime = &end
+
+	return map[string]*discordgo.GuildScheduledEvent{
+		"text location":  textLocation,
+		"voice location": voiceLocation,
+	}
+}
+
+func TestEditEvent_AfterLocationChangedToTextOrVoice(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	eventURL := buildEventURL(testGuildID, testEventID)
+	wantStart := time.Date(2026, time.December, 20, 19, 0, 0, 0, time.Local)
+	wantEnd := time.Date(2026, time.December, 20, 21, 0, 0, 0, time.Local)
+
+	for kind, event := range relocatedEditableEvents() {
+		t.Run(kind+"/EditFromMessage", func(t *testing.T) {
+			pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{
+					testLinkMessageID: botMessage(testLinkMessageID, eventURL, sameInteraction()),
+				},
+				guildScheduledEventResults: map[string]*discordgo.GuildScheduledEvent{
+					testEventID: event,
+				},
+			}
+			interaction := withEditMessageCommandData(inGuild(newCreatorInteraction()), pollMessage)
+
+			if err := EditFromMessage(fake, interaction, testBotUserID); err != nil {
+				t.Fatalf("EditFromMessage returned unexpected error: %v", err)
+			}
+
+			if fake.interactionRespondArg == nil || fake.interactionRespondArg.Type != discordgo.InteractionResponseModal {
+				t.Fatalf("response = %+v, want a modal", fake.interactionRespondArg)
+			}
+			inputs := textInputsOf(t, fake.interactionRespondArg.Data.Components)
+			if len(inputs) != 3 || inputs[0].Value != "12/10" {
+				t.Errorf("inputs = %+v, want modal pre-filled with 12/10", inputs)
+			}
+		})
+
+		t.Run(kind+"/editFromSlash", func(t *testing.T) {
+			pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{
+					testPollMessageID: pollMessage,
+					testLinkMessageID: botMessage(testLinkMessageID, eventURL, sameInteraction()),
+				},
+				guildScheduledEventResults: map[string]*discordgo.GuildScheduledEvent{
+					testEventID: event,
+				},
+			}
+			interaction := withEditSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID,
+				stringOption("date", "12/20"), stringOption("start-time", "19:00"), stringOption("end-time", "21:00"))
+
+			if err := editFromSlash(fake, interaction, testBotUserID, editNow); err != nil {
+				t.Fatalf("editFromSlash returned unexpected error: %v", err)
+			}
+
+			assertDeferredEphemeral(t, fake)
+			assertEventEdited(t, fake, wantStart, wantEnd)
+			if got, want := editedContent(t, fake), fmt.Sprintf(i18n.PollEditSuccess, "12/20 19:00–21:00"); got != want {
+				t.Errorf("content = %q, want %q", got, want)
+			}
+		})
+
+		t.Run(kind+"/handleEditModal", func(t *testing.T) {
+			pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{
+					testPollMessageID: pollMessage,
+					testLinkMessageID: botMessage(testLinkMessageID, eventURL, sameInteraction()),
+				},
+				guildScheduledEventResults: map[string]*discordgo.GuildScheduledEvent{
+					testEventID: event,
+				},
+			}
+
+			if err := handleEditModal(fake, editModalInteraction("12/20", "19:00", "21:00"), testBotUserID, editNow); err != nil {
+				t.Fatalf("handleEditModal returned unexpected error: %v", err)
+			}
+
+			assertDeferredEphemeral(t, fake)
+			assertEventEdited(t, fake, wantStart, wantEnd)
+			if got, want := editedContent(t, fake), fmt.Sprintf(i18n.PollEditSuccess, "12/20 19:00–21:00"); got != want {
+				t.Errorf("content = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestEditEvent_NonScheduledStatusesOmittedFromEventListReportNotScheduled(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	eventURL := buildEventURL(testGuildID, testEventID)
+
+	for _, status := range []discordgo.GuildScheduledEventStatus{
+		discordgo.GuildScheduledEventStatusActive,
+		discordgo.GuildScheduledEventStatusCompleted,
+		discordgo.GuildScheduledEventStatusCanceled,
+	} {
+		event := voiceBotEvent(testEventID, testVoiceChannelID)
+		event.Status = status
+		event.ScheduledStartTime = editCurrentStart
+
+		t.Run(fmt.Sprintf("status-%d/EditFromMessage", status), func(t *testing.T) {
+			pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{
+					testLinkMessageID: botMessage(testLinkMessageID, eventURL, sameInteraction()),
+				},
+				guildScheduledEventResults: map[string]*discordgo.GuildScheduledEvent{
+					testEventID: event,
+				},
+			}
+			interaction := withEditMessageCommandData(inGuild(newCreatorInteraction()), pollMessage)
+
+			if err := EditFromMessage(fake, interaction, testBotUserID); err != nil {
+				t.Fatalf("EditFromMessage returned unexpected error: %v", err)
+			}
+			assertEphemeralRejection(t, fake, i18n.PollEditEventNotScheduled)
+		})
+
+		t.Run(fmt.Sprintf("status-%d/editFromSlash", status), func(t *testing.T) {
+			pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{
+					testPollMessageID: pollMessage,
+					testLinkMessageID: botMessage(testLinkMessageID, eventURL, sameInteraction()),
+				},
+				guildScheduledEventResults: map[string]*discordgo.GuildScheduledEvent{
+					testEventID: event,
+				},
+			}
+			interaction := withEditSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID, stringOption("date", "12/20"))
+
+			if err := editFromSlash(fake, interaction, testBotUserID, editNow); err != nil {
+				t.Fatalf("editFromSlash returned unexpected error: %v", err)
+			}
+			assertDeferredRejection(t, fake, i18n.PollEditEventNotScheduled)
+		})
+	}
+}
+
+func TestEditEvent_LinkResolutionAPIFailuresReportEditFailed(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	eventURL := buildEventURL(testGuildID, testEventID)
+
+	setups := map[string]func(*fakePollSession){
+		"link message fetch fails": func(f *fakePollSession) {
+			f.channelMessageErrs = map[string]error{testLinkMessageID: errors.New("link fetch failed")}
+		},
+		"single event fetch fails": func(f *fakePollSession) {
+			f.channelMessageResults[testLinkMessageID] = botMessage(testLinkMessageID, eventURL, sameInteraction())
+			f.guildScheduledEventErrs = map[string]error{testEventID: errors.New("event fetch failed")}
+		},
+	}
+
+	for name, setup := range setups {
+		t.Run(name+"/EditFromMessage", func(t *testing.T) {
+			pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{channelMessageResults: map[string]*discordgo.Message{}}
+			setup(fake)
+			interaction := withEditMessageCommandData(inGuild(newCreatorInteraction()), pollMessage)
+
+			if err := EditFromMessage(fake, interaction, testBotUserID); err != nil {
+				t.Fatalf("EditFromMessage returned unexpected error: %v", err)
+			}
+			assertEphemeralRejection(t, fake, i18n.PollEditFailed)
+		})
+
+		t.Run(name+"/editFromSlash", func(t *testing.T) {
+			pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{testPollMessageID: pollMessage},
+			}
+			setup(fake)
+			interaction := withEditSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID, stringOption("date", "12/20"))
+
+			if err := editFromSlash(fake, interaction, testBotUserID, editNow); err != nil {
+				t.Fatalf("editFromSlash returned unexpected error: %v", err)
+			}
+			assertDeferredRejection(t, fake, i18n.PollEditFailed)
+		})
+
+		t.Run(name+"/handleEditModal", func(t *testing.T) {
+			pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+			fake := &fakePollSession{
+				channelMessageResults: map[string]*discordgo.Message{testPollMessageID: pollMessage},
+			}
+			setup(fake)
+
+			if err := handleEditModal(fake, editModalInteraction("12/20", "", ""), testBotUserID, editNow); err != nil {
+				t.Fatalf("handleEditModal returned unexpected error: %v", err)
+			}
+			assertDeferredRejection(t, fake, i18n.PollEditFailed)
+		})
+	}
+}
+
+func TestEditEvent_NonCreatorDoesNotFetchLinkOrEvent(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	pollMessage := withOriginalResponse(newDeletablePollMessage(), testLinkMessageID)
+
+	t.Run("EditFromMessage", func(t *testing.T) {
+		fake := &fakePollSession{}
+		interaction := withEditMessageCommandData(inGuild(newBystanderInteraction()), pollMessage)
+
+		if err := EditFromMessage(fake, interaction, testBotUserID); err != nil {
+			t.Fatalf("EditFromMessage returned unexpected error: %v", err)
+		}
+		if want := []string{"InteractionRespond"}; !reflect.DeepEqual(fake.calls, want) {
+			t.Fatalf("calls = %v, want %v", fake.calls, want)
+		}
+		assertEphemeralRejection(t, fake, i18n.PollEditNoPermission)
+	})
+
+	t.Run("editFromSlash", func(t *testing.T) {
+		fake := &fakePollSession{channelMessageResults: map[string]*discordgo.Message{testPollMessageID: pollMessage}}
+		interaction := withEditSlashCommandData(inGuild(newBystanderInteraction()), testPollMessageID, stringOption("date", "12/20"))
+
+		if err := editFromSlash(fake, interaction, testBotUserID, editNow); err != nil {
+			t.Fatalf("editFromSlash returned unexpected error: %v", err)
+		}
+		if !reflect.DeepEqual(fake.calls, editPermissionRejectedCalls) {
+			t.Fatalf("calls = %v, want %v", fake.calls, editPermissionRejectedCalls)
+		}
+		assertDeferredRejection(t, fake, i18n.PollEditNoPermission)
+	})
+}
