@@ -197,7 +197,7 @@ func createScheduledEvent(session pollSession, guildID string, i18n I18n, title 
 
 	eventParams := &discordgo.GuildScheduledEventParams{
 		Name:               eventTitle,
-		Description:        fmt.Sprintf("%s: %s", i18n.PollMessage, messageURL),
+		Description:        pollMessageFooter(i18n, messageURL),
 		ScheduledStartTime: &eventStart,
 		ScheduledEndTime:   &eventEnd,
 		PrivacyLevel:       discordgo.GuildScheduledEventPrivacyLevelGuildOnly,

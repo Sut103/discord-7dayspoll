@@ -15,6 +15,9 @@ type pollSession interface {
 	GuildScheduledEvents(guildID string, userCount bool, options ...discordgo.RequestOption) ([]*discordgo.GuildScheduledEvent, error)
 	GuildScheduledEventDelete(guildID, eventID string, options ...discordgo.RequestOption) error
 	GuildScheduledEventEdit(guildID, eventID string, event *discordgo.GuildScheduledEventParams, options ...discordgo.RequestOption) (*discordgo.GuildScheduledEvent, error)
+	Channel(channelID string, options ...discordgo.RequestOption) (*discordgo.Channel, error)
+	Guild(guildID string, options ...discordgo.RequestOption) (*discordgo.Guild, error)
+	GuildMember(guildID, userID string, options ...discordgo.RequestOption) (*discordgo.Member, error)
 	// Must match discordgo, where PollExpire alone takes no RequestOption.
 	PollExpire(channelID, messageID string) (*discordgo.Message, error)
 }
