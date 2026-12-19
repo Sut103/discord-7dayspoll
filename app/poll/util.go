@@ -47,6 +47,7 @@ type I18n struct {
 	PollEditStartTimeLabel          string
 	PollEditEndTimeLabel            string
 	PollEditDescriptionLabel        string
+	PollEditLocationLabel           string
 	PollEditNothingToChange         string
 	PollEditLocationConflict        string
 	PollEditBlankText               string
@@ -107,6 +108,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEditStartTimeLabel:          "Start time (HH:MM)",
 		PollEditEndTimeLabel:            "End time (HH:MM)",
 		PollEditDescriptionLabel:        "Description",
+		PollEditLocationLabel:           "Location (text)",
 		PollEditNothingToChange:         "Specify at least one item to change.",
 		PollEditLocationConflict:        "Specify either a voice channel or a text location, not both.",
 		PollEditBlankText:               "The description and location cannot be only spaces.",
@@ -165,6 +167,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEditStartTimeLabel:          "開始時刻（HH:MM）",
 		PollEditEndTimeLabel:            "終了時刻（HH:MM）",
 		PollEditDescriptionLabel:        "説明",
+		PollEditLocationLabel:           "開催場所（文字列）",
 		PollEditNothingToChange:         "変更する項目を1つ以上指定してください。",
 		PollEditLocationConflict:        "開催場所は、ボイスチャンネルと文字列のいずれか一方のみを指定してください。",
 		PollEditBlankText:               "説明と開催場所に空白のみは指定できません。",

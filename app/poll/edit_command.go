@@ -23,7 +23,7 @@ const (
 )
 
 // The order fixes where each field's digest sits in the modal's custom ID.
-var editModalFields = []string{editDescriptionField, editDateField, editStartTimeField, editEndTimeField}
+var editModalFields = []string{editDescriptionField, editLocationField, editDateField, editStartTimeField, editEndTimeField}
 
 type eventEditInput struct {
 	description  *string
@@ -206,11 +206,14 @@ func modalEditInput(submitted, shownDigests map[string]string) eventEditInput {
 		if value == "" || shownValueDigest(value) == shownDigests[field] {
 			continue
 		}
-		if field == editDescriptionField {
+		switch field {
+		case editDescriptionField:
 			input.description = &value
-			continue
+		case editLocationField:
+			input.location = &value
+		default:
+			setScheduleField(&input.schedule, field, value)
 		}
-		setScheduleField(&input.schedule, field, value)
 	}
 	return input
 }
@@ -418,12 +421,16 @@ func shownModalValues(description string, event *discordgo.GuildScheduledEvent, 
 	start, end := currentSchedule(event, location)
 	shown := map[string]string{
 		editDescriptionField: description,
+		editLocationField:    "",
 		editDateField:        start.Format("01/02"),
 		editStartTimeField:   start.Format("15:04"),
 		editEndTimeField:     "",
 	}
 	if end != nil {
 		shown[editEndTimeField] = end.Format("15:04")
+	}
+	if event.EntityType == discordgo.GuildScheduledEventEntityTypeExternal {
+		shown[editLocationField] = event.EntityMetadata.Location
 	}
 	return shown
 }
@@ -478,6 +485,7 @@ func editModalInputs(i18n I18n, shown map[string]string) []discordgo.MessageComp
 	}
 	return []discordgo.MessageComponent{
 		row(editDescriptionField, i18n.PollEditDescriptionLabel, discordgo.TextInputParagraph, eventDescriptionMaxLength),
+		row(editLocationField, i18n.PollEditLocationLabel, discordgo.TextInputShort, eventLocationMaxLength),
 		row(editDateField, i18n.PollEditDateLabel, discordgo.TextInputShort, dateFieldMaxLength),
 		row(editStartTimeField, i18n.PollEditStartTimeLabel, discordgo.TextInputShort, timeFieldMaxLength),
 		row(editEndTimeField, i18n.PollEditEndTimeLabel, discordgo.TextInputShort, timeFieldMaxLength),
