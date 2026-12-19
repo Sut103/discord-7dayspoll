@@ -1,4 +1,4 @@
-name: タスク
+name: Task
 description: 目的・受け入れ条件・制約が確定した、仕様化済みの作業
 body:
   - type: markdown
