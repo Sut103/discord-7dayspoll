@@ -256,16 +256,6 @@ func TestBuildMessageURL(t *testing.T) {
 	}
 }
 
-func TestBuildMessageURLRoundTripsThroughParsePollMessageURL(t *testing.T) {
-	url := buildMessageURL("111", "222", "333")
-
-	channelID, messageID, ok := parsePollMessageURL(url, "111")
-
-	if !ok || channelID != "222" || messageID != "333" {
-		t.Errorf("parsePollMessageURL(%q) = %q, %q, %v, want 222, 333, true", url, channelID, messageID, ok)
-	}
-}
-
 func TestBuildEventURL(t *testing.T) {
 	got := buildEventURL("111", "444")
 	want := "https://discord.com/events/111/444"

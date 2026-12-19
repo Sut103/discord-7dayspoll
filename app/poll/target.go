@@ -3,15 +3,12 @@ package poll
 import (
 	"errors"
 	"net/http"
-	"regexp"
 
 	"github.com/bwmarrin/discordgo"
 )
 
 // Discord's JSON error code for a deleted or expired scheduled event.
 const unknownScheduledEventErrorCode = 10070
-
-var embeddedEventURLPattern = regexp.MustCompile(`https://discord\.com/events/(\d+)/(\d+)`)
 
 const messageOptionName = "message"
 
@@ -64,6 +61,51 @@ func slashOption(interaction *discordgo.Interaction, name string) *discordgo.App
 }
 
 func linkedEvents(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string) ([]*discordgo.GuildScheduledEvent, error) {
+	return resolveLinkedEvents(
+		session, guildID, pollMessage, botUserID,
+		func(eventID string) (*discordgo.GuildScheduledEvent, error) {
+			// Completed and canceled events may be omitted from the guild's event list,
+			// so fetch by ID directly.
+			event, err := session.GuildScheduledEvent(guildID, eventID, false)
+			if err != nil {
+				if isDiscordNotFoundError(err, unknownScheduledEventErrorCode) {
+					return nil, nil
+				}
+				return nil, err
+			}
+			return event, nil
+		},
+		func() ([]*discordgo.GuildScheduledEvent, error) {
+			return session.GuildScheduledEvents(guildID, false)
+		},
+	)
+}
+
+func selectLinkedEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, botUserID string) ([]*discordgo.GuildScheduledEvent, error) {
+	return resolveLinkedEvents(
+		session, guildID, pollMessage, botUserID,
+		func(eventID string) (*discordgo.GuildScheduledEvent, error) {
+			for _, event := range events {
+				if event != nil && event.ID == eventID {
+					return event, nil
+				}
+			}
+			return nil, nil
+		},
+		func() ([]*discordgo.GuildScheduledEvent, error) {
+			return events, nil
+		},
+	)
+}
+
+func resolveLinkedEvents(
+	session pollSession,
+	guildID string,
+	pollMessage *discordgo.Message,
+	botUserID string,
+	findEventByID func(eventID string) (*discordgo.GuildScheduledEvent, error),
+	listEvents func() ([]*discordgo.GuildScheduledEvent, error),
+) ([]*discordgo.GuildScheduledEvent, error) {
 	if pollMessage == nil {
 		return nil, nil
 	}
@@ -72,13 +114,8 @@ func linkedEvents(session pollSession, guildID string, pollMessage *discordgo.Me
 		return nil, err
 	}
 	if hasEventID {
-		// Completed and canceled events may be omitted from the guild's event list,
-		// so fetch by ID directly.
-		event, err := session.GuildScheduledEvent(guildID, eventID, false)
+		event, err := findEventByID(eventID)
 		if err != nil {
-			if isDiscordNotFoundError(err, unknownScheduledEventErrorCode) {
-				return nil, nil
-			}
 			return nil, err
 		}
 		if event == nil || event.CreatorID != botUserID {
@@ -87,7 +124,7 @@ func linkedEvents(session pollSession, guildID string, pollMessage *discordgo.Me
 		return []*discordgo.GuildScheduledEvent{event}, nil
 	}
 
-	events, err := session.GuildScheduledEvents(guildID, false)
+	events, err := listEvents()
 	if err != nil {
 		return nil, err
 	}
@@ -140,68 +177,6 @@ func originalResponseMessageID(message *discordgo.Message) string {
 		return ""
 	}
 	return origID
-}
-
-func parseEventURL(content, guildID string) (string, bool) {
-	var eventID string
-	for _, idx := range embeddedEventURLPattern.FindAllStringSubmatchIndex(content, -1) {
-		if hasURLBoundaryViolation(content, idx[0], idx[1]) {
-			continue
-		}
-		if content[idx[2]:idx[3]] != guildID {
-			continue
-		}
-		candidate := content[idx[4]:idx[5]]
-		if eventID != "" && eventID != candidate {
-			return "", false
-		}
-		eventID = candidate
-	}
-	return eventID, eventID != ""
-}
-
-func hasURLBoundaryViolation(text string, start, end int) bool {
-	if start > 0 && isURLTokenCharBefore(text[start-1]) {
-		return true
-	}
-	if end < len(text) {
-		next := text[end]
-		if isURLTokenCharAfter(next) {
-			return true
-		}
-		if next == '.' && end+1 < len(text) && isASCIIAlnum(text[end+1]) {
-			return true
-		}
-	}
-	return false
-}
-
-func isURLTokenCharBefore(b byte) bool {
-	if isASCIIAlnum(b) {
-		return true
-	}
-	switch b {
-	case '/', '.', '-', '_', '?', '&', '=', '%', '#', '@':
-		return true
-	default:
-		return false
-	}
-}
-
-func isURLTokenCharAfter(b byte) bool {
-	if isASCIIAlnum(b) {
-		return true
-	}
-	switch b {
-	case '/', '-', '_', '?', '&', '=', '%', '#':
-		return true
-	default:
-		return false
-	}
-}
-
-func isASCIIAlnum(b byte) bool {
-	return ('0' <= b && b <= '9') || ('A' <= b && b <= 'Z') || ('a' <= b && b <= 'z')
 }
 
 func isDiscordNotFoundError(err error, code int) bool {

@@ -50,13 +50,8 @@ type fakePollSession struct {
 	channelMessageDeleteErrs    map[string]error
 	channelMessageDeleteDeleted []string
 
-	guildScheduledEventResult     *discordgo.GuildScheduledEvent
-	guildScheduledEventErr        error
-	guildScheduledEventGuildID    string
-	guildScheduledEventEventID    string
 	guildScheduledEventResults    map[string]*discordgo.GuildScheduledEvent
 	guildScheduledEventErrs       map[string]error
-	guildScheduledEventRequested  []string
 	guildScheduledEventsResult    []*discordgo.GuildScheduledEvent
 	guildScheduledEventsErr       error
 	guildScheduledEventsGuildID   string
@@ -184,20 +179,11 @@ func (f *fakePollSession) eventsForGuild(guildID string) []*discordgo.GuildSched
 
 func (f *fakePollSession) GuildScheduledEvent(guildID, eventID string, userCount bool, options ...discordgo.RequestOption) (*discordgo.GuildScheduledEvent, error) {
 	f.calls = append(f.calls, "GuildScheduledEvent")
-	f.guildScheduledEventGuildID = guildID
-	f.guildScheduledEventEventID = eventID
-	f.guildScheduledEventRequested = append(f.guildScheduledEventRequested, guildID+"/"+eventID)
 	if err := f.guildScheduledEventErrs[eventID]; err != nil {
 		return nil, err
 	}
 	if event, ok := f.guildScheduledEventResults[eventID]; ok {
 		return event, nil
-	}
-	if f.guildScheduledEventErr != nil {
-		return nil, f.guildScheduledEventErr
-	}
-	if f.guildScheduledEventResult != nil {
-		return f.guildScheduledEventResult, nil
 	}
 	for _, event := range f.eventsForGuild(guildID) {
 		if event != nil && event.ID == eventID {
