@@ -473,7 +473,7 @@ func shownModal(t *testing.T, fake *fakePollSession) (string, map[string]string)
 func TestEditFromSlash_NewVoiceChannelAccess(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 	unavailable := i18n.PollEditVoiceChannelUnavailable
-	timedOut := time.Now().Add(time.Hour)
+	timedOut := editNow.Add(time.Hour)
 
 	tests := []struct {
 		name        string
