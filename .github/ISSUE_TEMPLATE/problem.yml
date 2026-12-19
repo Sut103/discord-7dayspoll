@@ -1,9 +1,9 @@
-name: 課題
+name: Problem
 description: 不具合・不便な点・要望などの課題の記録。受け入れ条件は不要で、仕様化は着手を決めた時点で行う
 body:
   - type: markdown
     attributes:
-      value: 着手を決めた時点で、本文を「タスク」テンプレートの構成へ更新して仕様化する。記述規則は CONTRIBUTING.md の「Issue」節を参照
+      value: 着手を決めた時点で、本文を「Task」テンプレートの構成へ更新して仕様化する。記述規則は CONTRIBUTING.md の「Issue」節を参照
   - type: textarea
     id: problem
     attributes:
