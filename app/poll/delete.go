@@ -157,7 +157,13 @@ func eventLinks(messages []*discordgo.Message, guildID string, pollMessage *disc
 }
 
 func fromSameInteraction(message, pollMessage *discordgo.Message) bool {
-	if message.ID == pollMessage.ID || message.InteractionMetadata == nil || pollMessage.InteractionMetadata == nil {
+	if message.ID == pollMessage.ID || pollMessage.InteractionMetadata == nil {
+		return false
+	}
+	if pollMessage.InteractionMetadata.OriginalResponseMessageID != "" && message.ID == pollMessage.InteractionMetadata.OriginalResponseMessageID {
+		return true
+	}
+	if message.InteractionMetadata == nil {
 		return false
 	}
 	return pollMessage.InteractionMetadata.ID != "" && message.InteractionMetadata.ID == pollMessage.InteractionMetadata.ID

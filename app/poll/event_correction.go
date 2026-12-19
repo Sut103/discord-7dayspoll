@@ -13,7 +13,15 @@ import (
 // discordgo v0.29.0 has no constant for the message Discord posts when a poll ends.
 const messageTypePollResult = discordgo.MessageType(46)
 
-var pollMessageURLPattern = regexp.MustCompile(`^https://discord\.com/channels/(\d+)/(\d+)/(\d+)$`)
+var (
+	pollMessageURLPattern         = regexp.MustCompile(`^https://discord\.com/channels/(\d+)/(\d+)/(\d+)$`)
+	embeddedPollMessageURLPattern = regexp.MustCompile(`https://discord\.com/channels/(\d+)/(\d+)/(\d+)`)
+)
+
+type pollMessageRef struct {
+	channelID string
+	messageID string
+}
 
 func CorrectEventsFromResultMessage(session pollSession, message *discordgo.Message, botUserID string) error {
 	return correctEventsFromResultMessage(session, message, botUserID, time.Now())
@@ -35,11 +43,11 @@ func correctEventsFromResultMessage(session pollSession, message *discordgo.Mess
 	if !isFinalizedBotPoll(pollMessage, botUserID, now) {
 		return nil
 	}
-	events, err := session.GuildScheduledEvents(message.GuildID, false)
+	events, err := linkedEvents(session, message.GuildID, pollMessage, botUserID)
 	if err != nil {
 		return err
 	}
-	return correctLinkedEvents(session, message.GuildID, events, pollMessage, botUserID, now)
+	return correctScheduledEvents(session, message.GuildID, events, pollMessage.Poll, now, nil)
 }
 
 func correctEventsOnStartup(session pollSession, guildIDs []string, botUserID string, now time.Time) error {
@@ -59,41 +67,79 @@ func correctGuildEvents(session pollSession, guildID, botUserID string, now time
 	}
 
 	visited := map[string]bool{}
+	corrected := map[string]bool{}
 	var errs []error
 	for _, event := range events {
 		if !isPendingVotingEvent(event, botUserID) {
 			continue
 		}
-		channelID, messageID, ok := parsePollMessageURL(event.EntityMetadata.Location, guildID)
-		if !ok || visited[channelID+"/"+messageID] {
-			continue
-		}
-		visited[channelID+"/"+messageID] = true
+		for _, ref := range candidatePollMessageRefs(event, guildID) {
+			key := ref.channelID + "/" + ref.messageID
+			if visited[key] {
+				continue
+			}
+			visited[key] = true
 
-		pollMessage, err := session.ChannelMessage(channelID, messageID)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if !isFinalizedBotPoll(pollMessage, botUserID, now) {
-			continue
-		}
-		if err := correctLinkedEvents(session, guildID, events, pollMessage, botUserID, now); err != nil {
-			errs = append(errs, err)
+			pollMessage, err := session.ChannelMessage(ref.channelID, ref.messageID)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if !isFinalizedBotPoll(pollMessage, botUserID, now) {
+				continue
+			}
+			if err := correctLinkedEventsOnce(session, guildID, events, pollMessage, botUserID, now, corrected); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
 	return errors.Join(errs...)
 }
 
 func correctLinkedEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, botUserID string, now time.Time) error {
-	pollURL := buildMessageURL(guildID, pollMessage.ChannelID, pollMessage.ID)
+	return correctLinkedEventsOnce(session, guildID, events, pollMessage, botUserID, now, nil)
+}
+
+func correctLinkedEventsOnce(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, botUserID string, now time.Time, corrected map[string]bool) error {
+	if pollMessage == nil {
+		return nil
+	}
+	matched, err := selectLinkedEvents(session, guildID, events, pollMessage, botUserID)
+	if err != nil {
+		return err
+	}
+	return correctScheduledEvents(session, guildID, matched, pollMessage.Poll, now, corrected)
+}
+
+func selectLinkedEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, botUserID string) ([]*discordgo.GuildScheduledEvent, error) {
+	eventID, hasEventID, err := resolveLinkedEventID(session, guildID, pollMessage, botUserID)
+	if err != nil {
+		return nil, err
+	}
+	if hasEventID {
+		var linked []*discordgo.GuildScheduledEvent
+		for _, event := range events {
+			if event != nil && event.CreatorID == botUserID && event.ID == eventID {
+				linked = append(linked, event)
+			}
+		}
+		return linked, nil
+	}
+	return filterEventsByLocation(events, guildID, pollMessage, botUserID), nil
+}
+
+func correctScheduledEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, p *discordgo.Poll, now time.Time, corrected map[string]bool) error {
 	var errs []error
 	for _, event := range events {
-		if !isLinkedEvent(event, botUserID, pollURL) || event.Status != discordgo.GuildScheduledEventStatusScheduled {
+		if event == nil || event.Status != discordgo.GuildScheduledEventStatusScheduled || corrected[event.ID] {
 			continue
 		}
-		if err := correctEvent(session, guildID, event, pollMessage.Poll, now); err != nil {
+		if err := correctEvent(session, guildID, event, p, now); err != nil {
 			errs = append(errs, err)
+			continue
+		}
+		if corrected != nil {
+			corrected[event.ID] = true
 		}
 	}
 	return errors.Join(errs...)
@@ -145,4 +191,26 @@ func parsePollMessageURL(location, guildID string) (channelID, messageID string,
 		return "", "", false
 	}
 	return match[2], match[3], true
+}
+
+func candidatePollMessageRefs(event *discordgo.GuildScheduledEvent, guildID string) []pollMessageRef {
+	refs := extractPollMessageRefs(event.EntityMetadata.Location, guildID)
+	return append(refs, extractPollMessageRefs(event.Description, guildID)...)
+}
+
+func extractPollMessageRefs(text, guildID string) []pollMessageRef {
+	var refs []pollMessageRef
+	for _, idx := range embeddedPollMessageURLPattern.FindAllStringSubmatchIndex(text, -1) {
+		if hasURLBoundaryViolation(text, idx[0], idx[1]) {
+			continue
+		}
+		if text[idx[2]:idx[3]] != guildID {
+			continue
+		}
+		refs = append(refs, pollMessageRef{
+			channelID: text[idx[4]:idx[5]],
+			messageID: text[idx[6]:idx[7]],
+		})
+	}
+	return refs
 }
