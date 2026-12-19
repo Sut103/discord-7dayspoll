@@ -1045,3 +1045,307 @@ func TestCorrectEventsFromResultMessage_ExpiryBoundary(t *testing.T) {
 		}
 	})
 }
+
+func newVoiceVotingEvent(t *testing.T, id, description string) *discordgo.GuildScheduledEvent {
+	t.Helper()
+	event := newVotingEvent(t, id, "")
+	event.EntityType = discordgo.GuildScheduledEventEntityTypeVoice
+	event.ChannelID = testVoiceChannelID
+	event.EntityMetadata = discordgo.GuildScheduledEventEntityMetadata{}
+	event.Description = description
+	return event
+}
+
+func TestCorrectEventsFromResultMessage_RelocatedEventsAndExclusiveLink(t *testing.T) {
+	now := tokyoDate(t, time.September, 1, 12, 0, 0)
+	eventURL := buildEventURL(testGuildID, testEventID)
+	decoy := newVotingEvent(t, "555555555555555556", pollMessageURL())
+
+	t.Run("edits event after location changed to custom text", func(t *testing.T) {
+		pollMessage := withOriginalResponse(newFinalizedPollMessage(testPollMessageID), testLinkMessageID)
+		target := newVotingEvent(t, testEventID, "渋谷駅ハチ公前")
+		fake := &fakePollSession{
+			channelMessageResults: map[string]*discordgo.Message{
+				testPollMessageID: pollMessage,
+				testLinkMessageID: botMessage(testLinkMessageID, eventURL, sameInteraction()),
+			},
+			guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{decoy, target},
+		}
+
+		if err := correctEventsFromResultMessage(fake, newPollResultMessage(), testBotUserID, now); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(fake.guildScheduledEventEdits) != 1 {
+			t.Fatalf("edits = %+v, want only target event", fake.guildScheduledEventEdits)
+		}
+		assertEdit(t, fake.guildScheduledEventEdits[0], testGuildID, testEventID, "懇親会",
+			tokyoDate(t, time.September, 3, 0, 0, 0), tokyoDate(t, time.September, 3, 23, 59, 59))
+	})
+
+	t.Run("edits event after location changed to a voice channel", func(t *testing.T) {
+		pollMessage := withOriginalResponse(newFinalizedPollMessage(testPollMessageID), testLinkMessageID)
+		target := newVoiceVotingEvent(t, testEventID, "")
+		fake := &fakePollSession{
+			channelMessageResults: map[string]*discordgo.Message{
+				testPollMessageID: pollMessage,
+				testLinkMessageID: botMessage(testLinkMessageID, eventURL, sameInteraction()),
+			},
+			guildScheduledEventResults: map[string]*discordgo.GuildScheduledEvent{
+				testEventID: target,
+			},
+		}
+
+		if err := correctEventsFromResultMessage(fake, newPollResultMessage(), testBotUserID, now); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(fake.guildScheduledEventEdits) != 1 {
+			t.Fatalf("edits = %+v, want exactly one", fake.guildScheduledEventEdits)
+		}
+		assertEdit(t, fake.guildScheduledEventEdits[0], testGuildID, testEventID, "懇親会",
+			tokyoDate(t, time.September, 3, 0, 0, 0), tokyoDate(t, time.September, 3, 23, 59, 59))
+	})
+
+	t.Run("does not edit decoy by location when URL-referenced event is missing", func(t *testing.T) {
+		pollMessage := withOriginalResponse(newFinalizedPollMessage(testPollMessageID), testLinkMessageID)
+		fake := &fakePollSession{
+			channelMessageResults: map[string]*discordgo.Message{
+				testPollMessageID: pollMessage,
+				testLinkMessageID: botMessage(testLinkMessageID, eventURL, sameInteraction()),
+			},
+			guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{decoy},
+		}
+
+		if err := correctEventsFromResultMessage(fake, newPollResultMessage(), testBotUserID, now); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(fake.guildScheduledEventEdits) != 0 {
+			t.Errorf("edits = %+v, want none", fake.guildScheduledEventEdits)
+		}
+	})
+
+	t.Run("propagates link and single-event fetch failures", func(t *testing.T) {
+		wantErr := errors.New("api failure")
+		for name, setup := range map[string]func(*fakePollSession){
+			"link fetch fails": func(f *fakePollSession) {
+				f.channelMessageErrs = map[string]error{testLinkMessageID: wantErr}
+			},
+			"single event fetch fails": func(f *fakePollSession) {
+				f.channelMessageResults[testLinkMessageID] = botMessage(testLinkMessageID, eventURL, sameInteraction())
+				f.guildScheduledEventErrs = map[string]error{testEventID: wantErr}
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				pollMessage := withOriginalResponse(newFinalizedPollMessage(testPollMessageID), testLinkMessageID)
+				fake := &fakePollSession{
+					channelMessageResults:      map[string]*discordgo.Message{testPollMessageID: pollMessage},
+					guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{decoy},
+				}
+				setup(fake)
+
+				err := correctEventsFromResultMessage(fake, newPollResultMessage(), testBotUserID, now)
+				if !errors.Is(err, wantErr) {
+					t.Fatalf("err = %v, want %v", err, wantErr)
+				}
+				if len(fake.guildScheduledEventEdits) != 0 {
+					t.Errorf("edits = %+v, want none", fake.guildScheduledEventEdits)
+				}
+			})
+		}
+	})
+}
+
+func TestCorrectEventsOnStartup_RelocatedEventsAndFreeTextDescriptions(t *testing.T) {
+	const (
+		pollTextLocID  = "820000000000000001"
+		linkTextLocID  = "820000000000000101"
+		eventTextLocID = "820000000000000201"
+
+		pollVoiceID  = "820000000000000002"
+		linkVoiceID  = "820000000000000102"
+		eventVoiceID = "820000000000000202"
+
+		pollLocKeptID  = "820000000000000003"
+		linkLocKeptID  = "820000000000000103"
+		eventLocKeptID = "820000000000000203"
+
+		pollMultiURLID  = "820000000000000004"
+		linkMultiURLID  = "820000000000000104"
+		eventMultiURLID = "820000000000000204"
+
+		runningOtherPollID = "820000000000000005"
+	)
+	now := tokyoDate(t, time.September, 1, 12, 0, 0)
+	pollURL := func(id string) string { return buildMessageURL(testGuildID, testPollChannelID, id) }
+	eventURL := func(id string) string { return buildEventURL(testGuildID, id) }
+
+	eventTextLoc := newVotingEvent(t, eventTextLocID, "渋谷駅ハチ公前")
+	eventTextLoc.Description = "投票メッセージ: " + pollURL(pollTextLocID)
+
+	eventVoice := newVoiceVotingEvent(t, eventVoiceID, "Poll message: "+pollURL(pollVoiceID))
+
+	eventLocKept := newVotingEvent(t, eventLocKeptID, "会場案内 "+pollURL(pollLocKeptID))
+	eventLocKept.Description = "説明からURLは削除済み"
+
+	eventMultiURL := newVotingEvent(t, eventMultiURLID, "オンライン")
+	eventMultiURL.Description = strings.Join([]string{
+		"案内地図: https://example.com/map",
+		"別サーバーのURL: https://discord.com/channels/999999999999999999/" + testPollChannelID + "/820000000000000999",
+		"関連投票: <" + pollURL(runningOtherPollID) + ">",
+		"今回の投票は[こちら](" + pollURL(pollMultiURLID) + ")、確認お願いします。",
+		"再掲: " + pollURL(pollMultiURLID) + ".",
+	}, "\n")
+
+	runningPoll := newFinalizedPollMessage(runningOtherPollID)
+	runningPoll.Poll.Results.Finalized = false
+
+	fake := &fakePollSession{
+		guildScheduledEventsResults: map[string][]*discordgo.GuildScheduledEvent{
+			testGuildID: {eventTextLoc, eventVoice, eventLocKept, eventMultiURL},
+		},
+		channelMessageResults: map[string]*discordgo.Message{
+			pollTextLocID:      withOriginalResponse(newFinalizedPollMessage(pollTextLocID), linkTextLocID),
+			linkTextLocID:      botMessage(linkTextLocID, eventURL(eventTextLocID), nil),
+			pollVoiceID:        withOriginalResponse(newFinalizedPollMessage(pollVoiceID), linkVoiceID),
+			linkVoiceID:        botMessage(linkVoiceID, eventURL(eventVoiceID), nil),
+			pollLocKeptID:      withOriginalResponse(newFinalizedPollMessage(pollLocKeptID), linkLocKeptID),
+			linkLocKeptID:      botMessage(linkLocKeptID, eventURL(eventLocKeptID), nil),
+			pollMultiURLID:     withOriginalResponse(newFinalizedPollMessage(pollMultiURLID), linkMultiURLID),
+			linkMultiURLID:     botMessage(linkMultiURLID, eventURL(eventMultiURLID), nil),
+			runningOtherPollID: runningPoll,
+		},
+	}
+
+	if err := correctEventsOnStartup(fake, []string{testGuildID}, testBotUserID, now); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var gotEdited []string
+	for _, edit := range fake.guildScheduledEventEdits {
+		gotEdited = append(gotEdited, edit.eventID)
+	}
+	wantEdited := []string{eventTextLocID, eventVoiceID, eventLocKeptID, eventMultiURLID}
+	if !reflect.DeepEqual(gotEdited, wantEdited) {
+		t.Fatalf("edited events = %v, want %v", gotEdited, wantEdited)
+	}
+	for _, call := range fake.calls {
+		if call == "ChannelMessages" {
+			t.Errorf("calls = %v, must not scan surrounding messages", fake.calls)
+		}
+	}
+}
+
+func TestCorrectEventsOnStartup_IsolatesEventsFromForeignPollURLsAndMissingLinkedEvents(t *testing.T) {
+	const (
+		runningPollAID = "830000000000000001"
+		linkAID        = "830000000000000101"
+		eventAID       = "830000000000000201"
+
+		endedPollBID = "830000000000000002"
+		linkBID      = "830000000000000102"
+		eventBID     = "830000000000000202"
+
+		endedPollMissingEventID = "830000000000000003"
+		linkMissingEventID      = "830000000000000103"
+		deletedEventID          = "830000000000000203"
+
+		legacyEndedPollID = "830000000000000004"
+
+		decoyForMissingEventID = "830000000000000205"
+	)
+	now := tokyoDate(t, time.September, 1, 12, 0, 0)
+	pollURL := func(id string) string { return buildMessageURL(testGuildID, testPollChannelID, id) }
+	eventURL := func(id string) string { return buildEventURL(testGuildID, id) }
+
+	runningPollA := withOriginalResponse(newFinalizedPollMessage(runningPollAID), linkAID)
+	runningPollA.Poll.Results.Finalized = false
+
+	// Event A belongs to still-running Poll A, but its Location was overwritten with ended Poll B's URL
+	// and its Description mentions both Poll A, ended Poll B, and legacy ended Poll D.
+	eventA := newVotingEvent(t, eventAID, pollURL(endedPollBID))
+	eventA.Description = strings.Join([]string{
+		"自身の投票: " + pollURL(runningPollAID),
+		"前回の投票: " + pollURL(endedPollBID),
+		"旧形式の終了済み投票: " + pollURL(legacyEndedPollID),
+	}, "\n")
+
+	// Event B is Poll B's true event, whose location was moved to a voice channel.
+	eventB := newVoiceVotingEvent(t, eventBID, "投票メッセージ: "+pollURL(endedPollBID))
+
+	// Decoy event has its Location set to endedPollMissingEventID's URL, while that poll's
+	// link message still points to deletedEventID (which does not exist in guild events).
+	decoyEvent := newVotingEvent(t, decoyForMissingEventID, pollURL(endedPollMissingEventID))
+
+	fake := &fakePollSession{
+		guildScheduledEventsResults: map[string][]*discordgo.GuildScheduledEvent{
+			testGuildID: {eventA, eventB, decoyEvent},
+		},
+		channelMessageResults: map[string]*discordgo.Message{
+			runningPollAID:          runningPollA,
+			linkAID:                 botMessage(linkAID, eventURL(eventAID), nil),
+			endedPollBID:            withOriginalResponse(newFinalizedPollMessage(endedPollBID), linkBID),
+			linkBID:                 botMessage(linkBID, eventURL(eventBID), nil),
+			endedPollMissingEventID: withOriginalResponse(newFinalizedPollMessage(endedPollMissingEventID), linkMissingEventID),
+			linkMissingEventID:      botMessage(linkMissingEventID, eventURL(deletedEventID), nil),
+			legacyEndedPollID:       newFinalizedPollMessage(legacyEndedPollID),
+		},
+	}
+
+	if err := correctEventsOnStartup(fake, []string{testGuildID}, testBotUserID, now); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var gotEdited []string
+	for _, edit := range fake.guildScheduledEventEdits {
+		gotEdited = append(gotEdited, edit.eventID)
+	}
+	if want := []string{eventBID}; !reflect.DeepEqual(gotEdited, want) {
+		t.Fatalf("edited events = %v, want only %v (eventA and decoyEvent must remain untouched)", gotEdited, want)
+	}
+}
+
+func TestCorrectEventsOnStartup_LinkFetchErrorIsReturnedWithoutLocationFallback(t *testing.T) {
+	const (
+		failingLinkPollID = "840000000000000001"
+		failingLinkID     = "840000000000000101"
+		eventWithExactLoc = "840000000000000201"
+
+		healthyPollID  = "840000000000000002"
+		healthyLinkID  = "840000000000000102"
+		healthyEventID = "840000000000000202"
+	)
+	now := tokyoDate(t, time.September, 1, 12, 0, 0)
+	pollURL := func(id string) string { return buildMessageURL(testGuildID, testPollChannelID, id) }
+	linkErr := errors.New("link fetch timeout")
+
+	healthyEvent := newVotingEvent(t, healthyEventID, "渋谷")
+	healthyEvent.Description = "投票メッセージ: " + pollURL(healthyPollID)
+
+	fake := &fakePollSession{
+		guildScheduledEventsResults: map[string][]*discordgo.GuildScheduledEvent{
+			testGuildID: {
+				newVotingEvent(t, eventWithExactLoc, pollURL(failingLinkPollID)),
+				healthyEvent,
+			},
+		},
+		channelMessageResults: map[string]*discordgo.Message{
+			failingLinkPollID: withOriginalResponse(newFinalizedPollMessage(failingLinkPollID), failingLinkID),
+			healthyPollID:     withOriginalResponse(newFinalizedPollMessage(healthyPollID), healthyLinkID),
+			healthyLinkID:     botMessage(healthyLinkID, buildEventURL(testGuildID, healthyEventID), nil),
+		},
+		channelMessageErrs: map[string]error{
+			failingLinkID: linkErr,
+		},
+	}
+
+	err := correctEventsOnStartup(fake, []string{testGuildID}, testBotUserID, now)
+	if !errors.Is(err, linkErr) {
+		t.Fatalf("err = %v, want it to wrap %v", err, linkErr)
+	}
+	var gotEdited []string
+	for _, edit := range fake.guildScheduledEventEdits {
+		gotEdited = append(gotEdited, edit.eventID)
+	}
+	if want := []string{healthyEventID}; !reflect.DeepEqual(gotEdited, want) {
+		t.Fatalf("edited events = %v, want only %v", gotEdited, want)
+	}
+}
