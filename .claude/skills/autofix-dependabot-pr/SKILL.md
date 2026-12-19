@@ -55,7 +55,7 @@ AGENTS.md「10. 自動修正」の「着手の確認」を次のとおり行う�
 3. 次を実行する。`rev-parse FETCH_HEAD` の出力が `<SHA>` と一致することを確認し、一致しない場合は2の確認を満たさないものとして扱う。`$wt` を作成するコマンドは、`$wt` のパス、`$wt` の `HEAD`（以下 `<wt基点SHA>`）、`$wt` の管理ディレクトリ名（以下 `<wt管理名>`）を順に出力する。`<wt管理名>` が `^[A-Za-z0-9._-]+$` に一致しない場合は中止する
 
 ```bash
-ext="$(mktemp -d)" && mkdir -p "$ext/src" "$ext/ci" "$ext/repo" && : > "$ext/allowed-urls.txt" && echo "$ext"
+ext="$(mktemp -d)" && mkdir -p "$ext/src" "$ext/ci" "$ext/repo" "$ext/image" && : > "$ext/allowed-urls.txt" && echo "$ext"
 git -c core.hooksPath=/dev/null -c core.fsmonitor= fetch origin "refs/pull/<N>/head" && git -c core.hooksPath=/dev/null -c core.fsmonitor= rev-parse FETCH_HEAD
 wt="$(mktemp -d)" && wt="$(cd "$wt" && pwd -P)" && git -c core.hooksPath=/dev/null -c core.fsmonitor= worktree add --detach "$wt" origin/main && echo "$wt" && git -c core.hooksPath=/dev/null -c core.fsmonitor= -C "$wt" rev-parse --verify HEAD && basename "$(git -c core.hooksPath=/dev/null -c core.fsmonitor= -C "$wt" rev-parse --path-format=absolute --git-dir)"
 ```
