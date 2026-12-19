@@ -254,7 +254,7 @@ func TestLinkedEvents_ValidEventURLTakesExclusivePrecedenceOverLocation(t *testi
 	})
 }
 
-func TestLinkedEvents_FallsBackToExactLocationWhenEventURLUnavailable(t *testing.T) {
+func TestLinkedEvents_FallsBackToThePollLinkWhenEventURLUnavailable(t *testing.T) {
 	en := GetI18n(discordgo.EnglishUS)
 	ja := GetI18n(discordgo.Japanese)
 	humanAuthorLink := botMessage(testLinkMessageID, buildEventURL(testGuildID, "999999999999999999"), sameInteraction())
@@ -353,10 +353,14 @@ func TestLinkedEvents_FallsBackToExactLocationWhenEventURLUnavailable(t *testing
 		t.Run(tt.name, func(t *testing.T) {
 			exactMatch := botEvent(testEventID, pollMessageURL())
 			partialLocation := botEvent("555555555555555557", "Venue: "+pollMessageURL())
-			descriptionOnly := botEvent("555555555555555558", "Room A")
-			descriptionOnly.Description = "Poll message: " + pollMessageURL()
+			relocated := botEvent("555555555555555558", "Room A")
+			relocated.Description = "Room A has a projector\n\nPoll message: " + pollMessageURL()
 			humanExact := botEvent("555555555555555559", pollMessageURL())
 			humanExact.CreatorID = "human-1"
+			otherPollLink := botEvent("555555555555555560", pollMessageURL())
+			otherPollLink.Description = "Poll message: " + buildMessageURL(testGuildID, testPollChannelID, "777777777777777777")
+			linkInMiddle := botEvent("555555555555555561", "Room B")
+			linkInMiddle.Description = "Poll message: " + pollMessageURL() + "\nSee you there"
 
 			fake := &fakePollSession{
 				channelMessageResults: map[string]*discordgo.Message{
@@ -364,8 +368,10 @@ func TestLinkedEvents_FallsBackToExactLocationWhenEventURLUnavailable(t *testing
 				},
 				guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{
 					partialLocation,
-					descriptionOnly,
+					relocated,
 					humanExact,
+					otherPollLink,
+					linkInMiddle,
 					exactMatch,
 				},
 			}
@@ -378,8 +384,12 @@ func TestLinkedEvents_FallsBackToExactLocationWhenEventURLUnavailable(t *testing
 			if err != nil {
 				t.Fatalf("linkedEvents returned unexpected error: %v", err)
 			}
-			if len(got) != 1 || got[0].ID != testEventID {
-				t.Fatalf("linkedEvents = %+v, want only exact-location bot event %s", got, testEventID)
+			var gotIDs []string
+			for _, event := range got {
+				gotIDs = append(gotIDs, event.ID)
+			}
+			if want := []string{relocated.ID, testEventID}; !reflect.DeepEqual(gotIDs, want) {
+				t.Fatalf("linkedEvents = %v, want the bot events whose poll link is this poll %v", gotIDs, want)
 			}
 			if tt.wantMsgFetched {
 				if want := []string{testPollChannelID + "/" + testLinkMessageID}; !reflect.DeepEqual(fake.channelMessageRequested, want) {
