@@ -1,6 +1,10 @@
 package poll
 
-import "github.com/bwmarrin/discordgo"
+import (
+	"net/http"
+
+	"github.com/bwmarrin/discordgo"
+)
 
 type scheduledEventEdit struct {
 	guildID string
@@ -68,6 +72,14 @@ type fakePollSession struct {
 	guildScheduledEventEditGuildID string
 	guildScheduledEventEditEventID string
 	guildScheduledEventEditParams  *discordgo.GuildScheduledEventParams
+
+	channelResults   map[string]*discordgo.Channel
+	channelErrs      map[string]error
+	guildResult      *discordgo.Guild
+	guildErr         error
+	guildMembers     map[string]*discordgo.Member
+	guildMemberErr   error
+	scheduledEventFn func(guildID, eventID string) (*discordgo.GuildScheduledEvent, error)
 
 	pollExpireResult    *discordgo.Message
 	pollExpireErr       error
@@ -179,6 +191,9 @@ func (f *fakePollSession) eventsForGuild(guildID string) []*discordgo.GuildSched
 
 func (f *fakePollSession) GuildScheduledEvent(guildID, eventID string, userCount bool, options ...discordgo.RequestOption) (*discordgo.GuildScheduledEvent, error) {
 	f.calls = append(f.calls, "GuildScheduledEvent")
+	if f.scheduledEventFn != nil {
+		return f.scheduledEventFn(guildID, eventID)
+	}
 	if err := f.guildScheduledEventErrs[eventID]; err != nil {
 		return nil, err
 	}
@@ -236,6 +251,36 @@ func (f *fakePollSession) GuildScheduledEventEdit(guildID, eventID string, event
 		return f.guildScheduledEventEditResult, nil
 	}
 	return &discordgo.GuildScheduledEvent{ID: eventID, GuildID: guildID, Name: event.Name}, nil
+}
+
+func (f *fakePollSession) Channel(channelID string, options ...discordgo.RequestOption) (*discordgo.Channel, error) {
+	f.calls = append(f.calls, "Channel")
+	if err := f.channelErrs[channelID]; err != nil {
+		return nil, err
+	}
+	if channel, ok := f.channelResults[channelID]; ok {
+		return channel, nil
+	}
+	return nil, &discordgo.RESTError{
+		Response: &http.Response{StatusCode: http.StatusNotFound},
+		Message:  &discordgo.APIErrorMessage{Code: discordgo.ErrCodeUnknownChannel, Message: "Unknown Channel"},
+	}
+}
+
+func (f *fakePollSession) Guild(guildID string, options ...discordgo.RequestOption) (*discordgo.Guild, error) {
+	f.calls = append(f.calls, "Guild")
+	if f.guildErr != nil {
+		return nil, f.guildErr
+	}
+	return f.guildResult, nil
+}
+
+func (f *fakePollSession) GuildMember(guildID, userID string, options ...discordgo.RequestOption) (*discordgo.Member, error) {
+	f.calls = append(f.calls, "GuildMember")
+	if f.guildMemberErr != nil {
+		return nil, f.guildMemberErr
+	}
+	return f.guildMembers[userID], nil
 }
 
 // compile-time check: fakePollSession must satisfy pollSession.

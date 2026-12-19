@@ -92,9 +92,12 @@ func TestSlashCommandDescriptions(t *testing.T) {
 		{
 			name:    "poll-edit",
 			cmd:     EditSlashCommand(),
-			command: descriptionCase{"poll-edit", "Change the date and time of your poll's event", "投票のイベントの日時を変更する"},
+			command: descriptionCase{"poll-edit", "Change the description, location, or date and time of your poll's event", "投票のイベントの説明・開催場所・日時を変更する"},
 			options: []descriptionCase{
 				messageOption,
+				{"description", "e.g. Bring snacks — New event description (omit to keep current)", "例: お菓子持参 — イベントの新しい説明（省略時は現在の値）"},
+				{"location", "e.g. Shibuya Station — New location as text (omit to keep current)", "例: 渋谷駅 — 文字列で指定する新しい開催場所（省略時は現在の値）"},
+				{"voice-channel", "e.g. General — New location as a voice channel (omit to keep current)", "例: 雑談 — ボイスチャンネルで指定する新しい開催場所（省略時は現在の値）"},
 				{"date", "e.g. 08/31 — New event date (omit to keep current)", "例: 08/31 — イベントの新しい開催日（省略時は現在の値）"},
 				{"start-time", "e.g. 19:00 — New start time (omit to keep current)", "例: 19:00 — 新しい開始時刻（省略時は現在の値）"},
 				{"end-time", "e.g. 21:00 — New end time (omit to keep current)", "例: 21:00 — 新しい終了時刻（省略時は現在の値）"},

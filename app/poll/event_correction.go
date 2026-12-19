@@ -105,13 +105,29 @@ func correctScheduledEvents(session pollSession, guildID string, events []*disco
 		if event == nil || event.Status != discordgo.GuildScheduledEventStatusScheduled || corrected[event.ID] {
 			continue
 		}
-		if err := correctEvent(session, guildID, event, p, now); err != nil {
+		if err := correctLatestEvent(session, guildID, event.ID, p, now); err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		corrected[event.ID] = true
 	}
 	return errors.Join(errs...)
+}
+
+func correctLatestEvent(session pollSession, guildID, eventID string, p *discordgo.Poll, now time.Time) error {
+	unlock := scheduledEventLocks.lock(eventID)
+	defer unlock()
+	event, err := session.GuildScheduledEvent(guildID, eventID, false)
+	if err != nil {
+		if isDiscordNotFoundError(err, unknownScheduledEventErrorCode) {
+			return nil
+		}
+		return err
+	}
+	if event == nil || event.Status != discordgo.GuildScheduledEventStatusScheduled {
+		return nil
+	}
+	return correctEvent(session, guildID, event, p, now)
 }
 
 func correctEvent(session pollSession, guildID string, event *discordgo.GuildScheduledEvent, p *discordgo.Poll, now time.Time) error {
@@ -155,6 +171,9 @@ func isPendingVotingEvent(event *discordgo.GuildScheduledEvent, botUserID string
 }
 
 func candidatePollMessageRefs(event *discordgo.GuildScheduledEvent, guildID string) []pollMessageRef {
+	if footerURL, ok := footerPollMessageURL(event.Description); ok {
+		return extractPollMessageRefs(footerURL, guildID)
+	}
 	refs := extractPollMessageRefs(event.EntityMetadata.Location, guildID)
 	return append(refs, extractPollMessageRefs(event.Description, guildID)...)
 }
