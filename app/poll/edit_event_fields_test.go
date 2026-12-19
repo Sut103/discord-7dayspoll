@@ -848,6 +848,220 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 	})
 }
 
+func openEditModal(t *testing.T, fake *fakePollSession, locale discordgo.Locale) (string, map[string]string) {
+	t.Helper()
+	interaction := withEditMessageCommandData(inGuild(newCreatorInteraction()), newDeletablePollMessage())
+	interaction.Locale = locale
+	if err := EditFromMessage(fake, interaction, testBotUserID); err != nil {
+		t.Fatalf("EditFromMessage returned unexpected error: %v", err)
+	}
+	customID, values := shownModal(t, fake)
+	fake.calls = nil
+	return customID, values
+}
+
+func textLocatedEvent(location string) *discordgo.GuildScheduledEvent {
+	event := scheduledLinkedEvent()
+	event.EntityMetadata.Location = location
+	return event
+}
+
+func TestHandleEditModal_Location(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	submit := func(t *testing.T, fake *fakePollSession, customID string, values map[string]string) {
+		t.Helper()
+		runModalEdit(t, fake, withEditModalValues(inGuild(newCreatorInteraction()), customID, values), editNow)
+	}
+	textLocation := func(location string) *discordgo.GuildScheduledEventEntityMetadata {
+		return &discordgo.GuildScheduledEventEntityMetadata{Location: location}
+	}
+
+	t.Run("the current text location is shown", func(t *testing.T) {
+		_, values := openEditModal(t, editSessionWith(textLocatedEvent("Shibuya Station")), discordgo.EnglishUS)
+		if values["location"] != "Shibuya Station" {
+			t.Errorf("location = %q, want %q", values["location"], "Shibuya Station")
+		}
+	})
+
+	t.Run("a voice channel event shows a blank location", func(t *testing.T) {
+		_, values := openEditModal(t, editSessionWith(voiceLinkedEvent(timePtr(editCurrentEnd))), discordgo.EnglishUS)
+		if values["location"] != "" {
+			t.Errorf("location = %q, want blank", values["location"])
+		}
+	})
+
+	t.Run("the location input is labeled in each language", func(t *testing.T) {
+		label := func(locale discordgo.Locale) string {
+			fake := editSessionWith(textLocatedEvent("Shibuya Station"))
+			openEditModal(t, fake, locale)
+			for _, input := range textInputsOf(t, fake.interactionRespondArg.Data.Components) {
+				if input.CustomID == "location" {
+					return input.Label
+				}
+			}
+			t.Fatalf("no location input for locale %q", locale)
+			return ""
+		}
+		english, japanese := label(discordgo.EnglishUS), label(discordgo.Japanese)
+		if english == "" || japanese == "" || english == japanese {
+			t.Errorf("labels = %q (en) and %q (ja), want both set and localized", english, japanese)
+		}
+	})
+
+	t.Run("text to another text", func(t *testing.T) {
+		fake := editSessionWith(textLocatedEvent("Shibuya Station"))
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		values["location"] = "  Shinjuku Station "
+
+		submit(t, fake, customID, values)
+
+		got := onlyEditParams(t, fake)
+		want := discordgo.GuildScheduledEventParams{EntityType: discordgo.GuildScheduledEventEntityTypeExternal, EntityMetadata: textLocation("Shinjuku Station")}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("params = %+v, want %+v", got, want)
+		}
+		body, err := json.Marshal(got)
+		if err != nil {
+			t.Fatalf("marshal params: %v", err)
+		}
+		if !strings.Contains(string(body), `"channel_id":null`) {
+			t.Errorf("request body %s does not clear channel_id", body)
+		}
+		if got, want := editedContent(t, fake), successWith(i18n, "Location: Shinjuku Station"); got != want {
+			t.Errorf("content = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a voice channel to text keeps the end time Discord requires", func(t *testing.T) {
+		fake := editSessionWith(voiceLinkedEvent(timePtr(editCurrentEnd)))
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		values["location"] = "Shibuya Station"
+
+		submit(t, fake, customID, values)
+
+		want := discordgo.GuildScheduledEventParams{
+			EntityType:       discordgo.GuildScheduledEventEntityTypeExternal,
+			EntityMetadata:   textLocation("Shibuya Station"),
+			ScheduledEndTime: timePtr(editCurrentEnd),
+		}
+		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, want) {
+			t.Errorf("params = %+v, want %+v", got, want)
+		}
+		if got, want := editedContent(t, fake), successWith(i18n, "Location: Shibuya Station"); got != want {
+			t.Errorf("content = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a voice channel without an end time to text needs an end time", func(t *testing.T) {
+		fake := editSessionWith(voiceLinkedEvent(nil))
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		values["location"] = "Shibuya Station"
+
+		submit(t, fake, customID, values)
+
+		assertNotEdited(t, fake)
+		assertDeferredRejection(t, fake, i18n.PollEditEndTimeRequired)
+	})
+
+	t.Run("a voice channel without an end time to text with an end time", func(t *testing.T) {
+		fake := editSessionWith(voiceLinkedEvent(nil))
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		values["location"] = "Shibuya Station"
+		values["end-time"] = "21:00"
+
+		submit(t, fake, customID, values)
+
+		got := onlyEditParams(t, fake)
+		wantEnd := time.Date(2026, time.December, 10, 21, 0, 0, 0, time.Local)
+		if got.ScheduledEndTime == nil || !got.ScheduledEndTime.Equal(wantEnd) {
+			t.Errorf("ScheduledEndTime = %v, want %v", got.ScheduledEndTime, wantEnd)
+		}
+		if got.EntityType != discordgo.GuildScheduledEventEntityTypeExternal || !reflect.DeepEqual(got.EntityMetadata, textLocation("Shibuya Station")) {
+			t.Errorf("params = %+v, want a text location", got)
+		}
+	})
+
+	t.Run("moving to text after the invoker lost access to the voice channel", func(t *testing.T) {
+		fake := editSessionWith(voiceLinkedEvent(timePtr(editCurrentEnd)))
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		fake.channelResults[testVoiceChannelID] = voiceChannel(testVoiceChannelID, memberDeny(testCreatorID, discordgo.PermissionVoiceConnect))
+		values["location"] = "Shibuya Station"
+
+		submit(t, fake, customID, values)
+
+		if got := onlyEditParams(t, fake); got.EntityType != discordgo.GuildScheduledEventEntityTypeExternal {
+			t.Errorf("params = %+v, want a text location", got)
+		}
+	})
+
+	t.Run("a blank or unchanged location keeps the current one", func(t *testing.T) {
+		for _, location := range []string{"", "Shibuya Station"} {
+			fake := editSessionWith(textLocatedEvent("Shibuya Station"))
+			customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+			values["location"] = location
+			values["date"] = "12/20"
+
+			submit(t, fake, customID, values)
+
+			got := onlyEditParams(t, fake)
+			if got.EntityType != 0 || got.EntityMetadata != nil || got.ChannelID != "" {
+				t.Errorf("location %q: params = %+v, want the location left unchanged", location, got)
+			}
+		}
+	})
+
+	t.Run("a location changed by someone else while the modal was open is kept", func(t *testing.T) {
+		fake := editSessionWith(textLocatedEvent("Shibuya Station"))
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		fake.guildScheduledEventsResult = []*discordgo.GuildScheduledEvent{textLocatedEvent("Ikebukuro Station")}
+		values["description"] = "New text"
+
+		submit(t, fake, customID, values)
+
+		want := discordgo.GuildScheduledEventParams{Description: "New text\n\n" + enFooter()}
+		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, want) {
+			t.Errorf("params = %+v, want only the description %+v", got, want)
+		}
+	})
+
+	rejections := []struct {
+		name     string
+		location string
+		want     string
+	}{
+		{"a location of only spaces", "   ", i18n.PollEditBlankText},
+		{"a location of only full-width spaces", "\u3000\u3000", i18n.PollEditBlankText},
+		{"a location over the limit", strings.Repeat("あ", 101), fmt.Sprintf(i18n.PollEditLocationTooLong, 100)},
+	}
+	for _, tt := range rejections {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := editSessionWith(voiceLinkedEvent(nil))
+			customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+			values["location"] = tt.location
+
+			submit(t, fake, customID, values)
+
+			if !reflect.DeepEqual(fake.calls, editPermissionRejectedCalls) {
+				t.Fatalf("calls = %v, want %v", fake.calls, editPermissionRejectedCalls)
+			}
+			assertDeferredRejection(t, fake, tt.want)
+		})
+	}
+
+	t.Run("a bystander submitting a crafted location", func(t *testing.T) {
+		fake := editSessionWith(voiceLinkedEvent(nil))
+		interaction := withEditModalValues(inGuild(newBystanderInteraction()), "poll-edit:"+testPollMessageID,
+			map[string]string{"location": "Shibuya Station"})
+
+		runModalEdit(t, fake, interaction, editNow)
+
+		if !reflect.DeepEqual(fake.calls, editPermissionRejectedCalls) {
+			t.Fatalf("calls = %v, want %v", fake.calls, editPermissionRejectedCalls)
+		}
+		assertDeferredRejection(t, fake, i18n.PollEditNoPermission)
+	})
+}
+
 func TestEditEvent_BuildsOnTheLatestEventState(t *testing.T) {
 	stale := scheduledLinkedEvent()
 	latest := scheduledLinkedEvent()

@@ -64,7 +64,7 @@ func withEditModalData(interaction *discordgo.Interaction, customID, date, start
 
 func withEditModalValues(interaction *discordgo.Interaction, customID string, values map[string]string) *discordgo.Interaction {
 	var rows []discordgo.MessageComponent
-	for _, id := range []string{"description", "date", "start-time", "end-time"} {
+	for _, id := range []string{"description", "location", "date", "start-time", "end-time"} {
 		rows = append(rows, &discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			&discordgo.TextInput{CustomID: id, Value: values[id]},
 		}})
@@ -303,6 +303,7 @@ func TestEditFromMessage_ShowsModalWithCurrentSchedule(t *testing.T) {
 		maxLength int
 	}{
 		{"description", "", 1000},
+		{"location", pollMessageURL(), 100},
 		{"date", "12/10", dateFieldMaxLength},
 		{"start-time", "00:00", timeFieldMaxLength},
 		{"end-time", "23:59", timeFieldMaxLength},
@@ -354,7 +355,7 @@ func TestEditFromMessage_PrefersTheScheduledEvent(t *testing.T) {
 		t.Fatalf("response = %+v, want a modal", fake.interactionRespondArg)
 	}
 	inputs := textInputsOf(t, fake.interactionRespondArg.Data.Components)
-	if len(inputs) != 4 || inputs[1].Value != "12/10" {
+	if len(inputs) != 5 || inputs[2].Value != "12/10" {
 		t.Errorf("inputs = %+v, want the scheduled event's date 12/10", inputs)
 	}
 }
@@ -879,7 +880,7 @@ func TestEditEvent_AfterLocationChangedToTextOrVoice(t *testing.T) {
 				t.Fatalf("response = %+v, want a modal", fake.interactionRespondArg)
 			}
 			inputs := textInputsOf(t, fake.interactionRespondArg.Data.Components)
-			if len(inputs) != 4 || inputs[1].Value != "12/10" {
+			if len(inputs) != 5 || inputs[2].Value != "12/10" {
 				t.Errorf("inputs = %+v, want modal pre-filled with 12/10", inputs)
 			}
 		})
