@@ -76,7 +76,8 @@ mkdir "$ext/lock" && { git -c core.hooksPath=/dev/null -c core.fsmonitor= cat-fi
 bash <(git -c core.hooksPath=/dev/null -c core.fsmonitor= cat-file blob origin/main:.github/scripts/check-actions-lock.sh) "$ext/lock/before" "$ext/lock/after"; echo "check-exit=$?"
 ```
 
-- 4行目の出力が `check-exit=0` と、`ok`・`identity_changed`・`action_added`・`commit_changed`・`unverifiable` のいずれかの行のみから成る場合に限り、それらの行を検査結果とする。満たさない場合は `unverifiable` として扱う
+- 4行目の出力が、`check-exit=0` と、`ok`・`identity_changed`・`action_added`・`commit_changed`・`unverifiable` のいずれかの行のみから成り、かつ結果の行が1行以上ある場合に限り、それらの行を検査結果とする。ただし、`ok` が他の結果の行と同時に出力された場合は、検査結果を `unverifiable` として扱う
+- 結果の行が1行も無い場合、および `origin/main` から検査スクリプトを取得できない場合（`cat-file` の失敗を含む）は、検査が実行されていないものとして、検査結果を `unverifiable` として扱う。前項を満たさない場合も同様とする
 - `$ext/lock` は外部文書と同様に表示・`Read` せず、読み取り担当にも渡さない
 - 次のいずれかに該当する場合は、AGENTS.md「7. 判定」により、PR全体を「要判断」とする。確認事項には、該当した事由を次表の文言で記載し、`actions.lock` の内容を転記しない
 
