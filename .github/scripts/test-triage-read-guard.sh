@@ -379,6 +379,10 @@ for c in "rg SYNTHETIC '$s'" "rg -n SYNTHETIC '$tr'" "rg SYNTHETIC /tmp" "rg SYN
   "cd '$tr' && rg SYNTHETIC" "rg SYNTHETIC '$f'"; do
   expect_deny "bash, recursive search from the storage or above: $c" "$(call Bash "$root" "$(bash_in "$c")")"
 done
+for c in "/usr/bin/gre? -r SYNTHETIC '$tr'" "/usr/bin/r[g] SYNTHETIC '$tr'" "r[g] SYNTHETIC '$tr'" "r[g] SYNTHETIC /tmp" \
+  "cd '$tr' && r[g] SYNTHETIC"; do
+  expect_deny "bash, command name not interpretable, search from above the storage: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
 
 for c in 'for n in 1 2 3; do echo "$n"; done' "for a in type area; do grep -c \"^\$a:\" '$tr/rules/classification.md'; done"; do
   expect_allow "bash: $c" "$(call Bash "$root" "$(bash_in "$c")")"
