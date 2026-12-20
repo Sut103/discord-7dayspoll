@@ -261,6 +261,7 @@ def max_expanded_length: 4096;
 def max_reanalyzed_length: 4096;
 def variable_value($name; $vars; $cwd):
   if $name == "PWD" then ($cwd // unknown_mark)
+  elif $name == "IFS" then unknown_mark
   elif ($vars | has($name)) then $vars[$name]
   else ($ENV[$name] // unknown_mark) end;
 def expand_variables($vars; $cwd):
@@ -318,6 +319,7 @@ def assign($word; $vars; $cwd):
   | $vars + {($name): (if $lhs != $name or $e.unknown then unknown_mark else $e.value end)};
 
 def basename: split("/") | .[-1];
+def command_name: if .unknown or (.glob and (.value | IN("[", "[[") | not)) then null else .value | basename end;
 
 def wrapper_value_options:
   {sudo: ["-u", "-g", "-C", "-p", "-r", "-t", "-T", "-U", "--user", "--group", "--close-from", "--host",
@@ -437,7 +439,7 @@ def analyze($command_line; $state; $depth):
               elif $stripped.uninterpretable then (if $to_file then . else .deny = true end)
               elif ($words | length) == 0 then .
               else
-                (if $words[0].unknown then null else ($words[0].value | basename) end) as $name
+                ($words[0] | command_name) as $name
                 | $words[1:] as $args
                 | if $name == "cd" or $name == "pushd" then
                     ([$args[] | select(.value | startswith("-") | not)] | .[0]) as $target
@@ -462,7 +464,7 @@ def analyze($command_line; $state; $depth):
                     | if any($args[]; .unknown) or ($evaluated | length) > max_reanalyzed_length then .deny = true
                       else analyze($evaluated; .; $depth + 1) end
                   elif $name == null or ($name | IN(readers[])) then
-                    if ($to_file | not) and reads_storage($name // ""; $args; $inputs; $before) then .deny = true else . end
+                    if ($to_file | not) and reads_storage($name // ""; (if $name == null then $words else $args end); $inputs; $before) then .deny = true else . end
                   else . end
               end
           end)
