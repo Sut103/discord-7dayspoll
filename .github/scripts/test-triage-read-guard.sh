@@ -164,6 +164,11 @@ if no_storage_exists; then
   expect_allow "no storage: create and read in one command" "$(call Bash "$root" "$(bash_in 'tr="$(mktemp -d /tmp/triage-issue-labels.XXXXXXXXXX)" && mkdir -p "$tr/untrusted/issue-1" && gh api repos/o/r/issues/1 --jq .body > "$tr/untrusted/issue-1/body.txt" && cat "$tr/untrusted/issue-1/body.txt"')")"
   expect_allow "no storage: literal path matching the rule" "$(call Bash "$root" "$(bash_in 'cat /tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt')")"
   expect_allow "no storage: Read of a literal path matching the rule" "$(call Read "$root" "$(read_in /tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt)")"
+  for c in 'cat$IFS/tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt' \
+    '${TRIAGE_READ_GUARD_TEST_UNSET}cat /tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt' \
+    '{cat,/tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt}'; do
+    expect_allow "no storage, command name not interpretable: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+  done
   for c in 'for f in $(git ls-files .claude); do grep -l triage-issue-labels "$f"; done' \
     'cd "$(git rev-parse --show-toplevel)" && grep -rn triage-issue-labels .claude' \
     'grep -n triage-issue-labels "$SOME_UNSET_VAR_X"/CLAUDE.md' \
@@ -255,6 +260,14 @@ done
 for c in "cat {,}$f" "cat {/,}${f#/}" "head {,,}$s/issue-1/body.txt" "cat $tr/rules/{.,}./untrusted/issue-1/title.txt" \
   "cat $tr/rules/{..,x}/untrusted/issue-1/title.txt" "cd '$tr/rules' && cat {.,}./untrusted/issue-1/title.txt"; do
   expect_deny "bash, brace expansion that may leave the static prefix: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
+for c in "cat\$IFS$f" "cat\${IFS}$s/issue-1/body.txt" "IFS=' '; cat\$IFS$f" "\${TRIAGE_READ_GUARD_TEST_UNSET}cat '$f'" \
+  "\${TRIAGE_READ_GUARD_TEST_UNSET}cat\$IFS$f" "c\$TRIAGE_READ_GUARD_TEST_UNSET$f" "\"\$(echo cat)\" '$f'" "{cat,$f}" \
+  "{head,-n1,$f}" "/usr/bin/ca? '$f'" "cd '$s/issue-1' && cat\$IFS./title.txt"; do
+  expect_deny "bash, command name not interpretable: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
+for c in '[ -f README.md ] && echo yes' '[[ -n x ]] && echo yes' 'if [ -d app ]; then ls app; fi'; do
+  expect_allow "bash, test command while the storage exists: $c" "$(call Bash "$root" "$(bash_in "$c")")"
 done
 expect_deny "Monitor-style command" "$(call Monitor "$root" "$(bash_in "tail -f '$f'")")"
 
