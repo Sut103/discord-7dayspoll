@@ -33,7 +33,7 @@ func cancelAndAnnounce(session pollSession, interaction *discordgo.Interaction, 
 	if !ok {
 		return notice
 	}
-	if err := postCancelNotice(session, message.ChannelID, announcement); err != nil {
+	if err := postChannelNotice(session, message.ChannelID, announcement); err != nil {
 		log.Println("Failed to post the cancellation notice:", err)
 		return notice + "\n" + i18n.PollCancelNoticeFailed
 	}
@@ -69,19 +69,22 @@ func (t cancelNoticeTarget) eventsCanceled(i18n I18n, events canceledEvents, pol
 	return strings.Join(append(lines, pollStatus), "\n")
 }
 
+func (t cancelNoticeTarget) headline(template string) string {
+	return fmt.Sprintf(template, "<@"+t.organizerID+">", t.pollMessage.Poll.Question.Text, pollPostedAt(t.pollMessage))
+}
+
 // The posting time tells apart polls that share a title and organizer, even after the poll
 // message itself has been deleted.
-func (t cancelNoticeTarget) headline(template string) string {
-	posted, err := discordgo.SnowflakeTimestamp(t.pollMessage.ID)
+func pollPostedAt(pollMessage *discordgo.Message) string {
+	posted, err := discordgo.SnowflakeTimestamp(pollMessage.ID)
 	if err != nil {
-		posted = t.pollMessage.Timestamp
+		posted = pollMessage.Timestamp
 	}
-	postedAt := fmt.Sprintf("<t:%d:d> <t:%d:T>", posted.Unix(), posted.Unix())
-	return fmt.Sprintf(template, "<@"+t.organizerID+">", t.pollMessage.Poll.Question.Text, postedAt)
+	return fmt.Sprintf("<t:%d:d> <t:%d:T>", posted.Unix(), posted.Unix())
 }
 
 // The title and event names are user input, so no mention in the notice may notify anyone.
-func postCancelNotice(session pollSession, channelID, content string) error {
+func postChannelNotice(session pollSession, channelID, content string) error {
 	_, err := session.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
 		Content:         content,
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
