@@ -377,9 +377,9 @@ def pattern_given_by_option:
   any(.[]; (.unknown | not) and (.value | test("^-[A-Za-z]*[ef]|^--(regexp|file)(=|$)")));
 
 def reads_storage($command; $args; $inputs; $state):
-  ($command | IN(recursive_by_default[]))
-  or (($command | IN(grep_family[])) and any($args[];
-        .value | test("^-[A-Za-z]*[rR]") or IN("--recursive", "--dereference-recursive", "--directories=recurse") or . == "recurse"))
+  (($command | IN(recursive_by_default[]))
+   or (($command | IN(grep_family[])) and any($args[];
+         .value | test("^-[A-Za-z]*[rR]") or IN("--recursive", "--dereference-recursive", "--directories=recurse") or . == "recurse")))
   as $recursive
   | ($args | positional_args) as $positional
   | (if ($command | IN(grep_family[], recursive_by_default[])) and ($args | pattern_given_by_option | not) then $positional[1:]
@@ -444,8 +444,9 @@ def analyze($command_line; $state; $depth):
                       elif ($args[$i + 1] == null) or $args[$i + 1].unknown then .deny = true
                       else analyze($args[$i + 1].value; .; $depth + 1) end
                   elif $name == "eval" then
-                    if any($args[]; .unknown) then .deny = true
-                    else analyze([$args[].value] | join(" "); .; $depth + 1) end
+                    ([$args[].value] | join(" ")) as $evaluated
+                    | if any($args[]; .unknown) or ($evaluated | length) > max_expanded_length then .deny = true
+                      else analyze($evaluated; .; $depth + 1) end
                   elif $name == null or ($name | IN(readers[])) then
                     if ($to_file | not) and reads_storage($name // ""; $args; $inputs; $before) then .deny = true else . end
                   else . end
