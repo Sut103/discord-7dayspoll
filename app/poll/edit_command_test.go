@@ -209,8 +209,9 @@ func TestEditSuccessItemsTakeTheirValue(t *testing.T) {
 	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese} {
 		i18n := GetI18n(locale)
 		for name, format := range map[string]string{
-			"PollEditChangedSchedule": i18n.PollEditChangedSchedule,
-			"PollEditChangedLocation": i18n.PollEditChangedLocation,
+			"PollEditChangedSchedule":         i18n.PollEditChangedSchedule,
+			"PollEditChangedLocation":         i18n.PollEditChangedLocation,
+			"PollEditVoiceChannelCurrentText": i18n.PollEditVoiceChannelCurrentText,
 		} {
 			if got := fmt.Sprintf(format, "12/20 19:00–21:00"); !strings.Contains(got, "12/20 19:00–21:00") || strings.Contains(got, "%!") {
 				t.Errorf("%s %s %q does not take the new value as its only argument", locale, name, format)
@@ -249,8 +250,8 @@ func TestEditFromMessage_ShowsModalWithCurrentSchedule(t *testing.T) {
 	if response.Data == nil {
 		t.Fatal("modal has no data")
 	}
-	if want := "poll-edit:" + testPollMessageID + ":"; !strings.HasPrefix(response.Data.CustomID, want) || len(response.Data.CustomID) > 100 {
-		t.Errorf("modal CustomID = %q, want prefix %q within 100 characters", response.Data.CustomID, want)
+	if customID := response.Data.CustomID; !IsEditModal(customID) || !strings.Contains(customID, testPollMessageID) || len(customID) > 100 {
+		t.Errorf("modal CustomID = %q, want an Edit Event modal for %q within 100 characters", customID, testPollMessageID)
 	}
 	if response.Data.Title == "" {
 		t.Error("modal has no title")
@@ -262,11 +263,11 @@ func TestEditFromMessage_ShowsModalWithCurrentSchedule(t *testing.T) {
 		style         discordgo.TextInputStyle
 		maxLength     int
 	}{
-		{"description", "", discordComponentTypeTextInput, discordgo.TextInputParagraph, 1000},
-		{"location", pollMessageURL(), discordComponentTypeTextInput, discordgo.TextInputShort, 100},
+		{"date", "12/10", discordComponentTypeTextInput, discordgo.TextInputShort, -1},
+		{"start-time", "00:00", discordComponentTypeTextInput, discordgo.TextInputShort, -1},
+		{"end-time", "23:59", discordComponentTypeTextInput, discordgo.TextInputShort, -1},
 		{"voice-channel", "", discordComponentTypeChannelSelect, 0, 0},
-		{"start", "12/10 00:00", discordComponentTypeTextInput, discordgo.TextInputShort, -1},
-		{"end-time", "23:59", discordComponentTypeTextInput, discordgo.TextInputShort, timeFieldMaxLength},
+		{"description", "", discordComponentTypeTextInput, discordgo.TextInputParagraph, 1000},
 	}
 	if len(fields) != len(want) {
 		t.Fatalf("got %d fields, want %d", len(fields), len(want))
@@ -294,8 +295,8 @@ func TestEditFromMessage_ShowsModalWithCurrentSchedule(t *testing.T) {
 		if want[i].maxLength >= 0 && input.MaxLength != want[i].maxLength {
 			t.Errorf("field %q max_length = %d, want %d", input.CustomID, input.MaxLength, want[i].maxLength)
 		}
-		if want[i].maxLength < 0 && input.MaxLength != 0 && input.MaxLength < len(" 12/20  19:00 ") {
-			t.Errorf("field %q max_length = %d, want room for spaces around and between the date and time", input.CustomID, input.MaxLength)
+		if want[i].maxLength < 0 && input.MaxLength != 0 && input.MaxLength < len(" 12/20 ") {
+			t.Errorf("field %q max_length = %d, want room for spaces around the value", input.CustomID, input.MaxLength)
 		}
 		if input.MinLength != 0 {
 			t.Errorf("field %q min_length = %d, want unset so that 9:30 is accepted", input.CustomID, input.MinLength)
@@ -317,7 +318,7 @@ func TestEditFromMessage_PrefersTheScheduledEvent(t *testing.T) {
 	if fake.interactionRespondArg == nil || fake.interactionRespondArg.Type != discordgo.InteractionResponseModal {
 		t.Fatalf("response = %+v, want a modal", fake.interactionRespondArg)
 	}
-	if _, values := shownModal(t, fake); values["start"] != "12/10 00:00" {
+	if _, values := shownModal(t, fake); values["date"] != "12/10" || values["start-time"] != "00:00" {
 		t.Errorf("values = %v, want the scheduled event's start 12/10 00:00", values)
 	}
 }
@@ -394,7 +395,7 @@ func TestHandleEditModal_UpdatesEvent(t *testing.T) {
 	fake := newEditSession()
 	i18n := GetI18n(discordgo.EnglishUS)
 
-	if err := handleEditModal(fake, editModalSubmission(t, "12/20 19:00", "21:00"), testBotUserID, editNow); err != nil {
+	if err := handleEditModal(fake, editModalSubmission(t, "12/20", "19:00", "21:00"), testBotUserID, editNow); err != nil {
 		t.Fatalf("handleEditModal returned unexpected error: %v", err)
 	}
 
@@ -416,27 +417,27 @@ func TestHandleEditModal_UpdatesEvent(t *testing.T) {
 func TestHandleEditModal_UnchangedPartsKeepCurrentValues(t *testing.T) {
 	tests := []struct {
 		name               string
-		start, end         string
+		date, start, end   string
 		wantStart, wantEnd time.Time
 		wantSchedule       string
 	}{
 		{
 			name:         "only the date moves both times to the new day",
-			start:        "12/20 00:00",
+			date:         "12/20",
 			wantStart:    time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC),
 			wantEnd:      time.Date(2026, time.December, 20, 23, 59, 59, 0, time.UTC),
 			wantSchedule: "12/20 00:00–23:59",
 		},
 		{
 			name:         "only the start time keeps the current day",
-			start:        "12/10 09:00",
+			start:        "09:00",
 			wantStart:    time.Date(2026, time.December, 10, 9, 0, 0, 0, time.UTC),
 			wantEnd:      editCurrentEnd,
 			wantSchedule: "12/10 09:00–23:59",
 		},
 		{
 			name:         "a single-digit hour",
-			start:        "12/10 9:30",
+			start:        "9:30",
 			wantStart:    time.Date(2026, time.December, 10, 9, 30, 0, 0, time.UTC),
 			wantEnd:      editCurrentEnd,
 			wantSchedule: "12/10 09:30–23:59",
@@ -449,22 +450,22 @@ func TestHandleEditModal_UnchangedPartsKeepCurrentValues(t *testing.T) {
 			wantSchedule: "12/10 00:00–12:00",
 		},
 		{
-			name:  "spaces around and between the date and time are ignored",
-			start: " 12/20   19:00 ", end: "21:00 ",
+			name: "spaces around the values are ignored",
+			date: " 12/20 ", start: "  19:00", end: "21:00 ",
 			wantStart:    time.Date(2026, time.December, 20, 19, 0, 0, 0, time.UTC),
 			wantEnd:      time.Date(2026, time.December, 20, 21, 0, 0, 0, time.UTC),
 			wantSchedule: "12/20 19:00–21:00",
 		},
 		{
-			name:  "a date before today falls in the next year",
-			start: "11/30 19:00", end: "21:00",
+			name: "a date before today falls in the next year",
+			date: "11/30", start: "19:00", end: "21:00",
 			wantStart:    time.Date(2027, time.November, 30, 19, 0, 0, 0, time.UTC),
 			wantEnd:      time.Date(2027, time.November, 30, 21, 0, 0, 0, time.UTC),
 			wantSchedule: "11/30 19:00–21:00",
 		},
 		{
-			name:  "today stays in this year",
-			start: "12/01 19:00", end: "21:00",
+			name: "today stays in this year",
+			date: "12/01", start: "19:00", end: "21:00",
 			wantStart:    time.Date(2026, time.December, 1, 19, 0, 0, 0, time.UTC),
 			wantEnd:      time.Date(2026, time.December, 1, 21, 0, 0, 0, time.UTC),
 			wantSchedule: "12/01 19:00–21:00",
@@ -476,7 +477,7 @@ func TestHandleEditModal_UnchangedPartsKeepCurrentValues(t *testing.T) {
 			fake := newEditSession()
 			i18n := GetI18n(discordgo.EnglishUS)
 
-			if err := handleEditModal(fake, editModalSubmission(t, tt.start, tt.end), testBotUserID, editNow); err != nil {
+			if err := handleEditModal(fake, editModalSubmission(t, tt.date, tt.start, tt.end), testBotUserID, editNow); err != nil {
 				t.Fatalf("handleEditModal returned unexpected error: %v", err)
 			}
 
@@ -493,40 +494,37 @@ func TestHandleEditModal_UnchangedPartsKeepCurrentValues(t *testing.T) {
 
 func TestHandleEditModal_InputRejections(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
-	const formInvalidFormat = "Enter the start as MM/DD HH:MM (date and time separated by a space) and the end time as HH:MM (24-hour)."
+	const invalidFormat = "Enter the date as MM/DD and the times as HH:MM (24-hour)."
 
 	tests := []struct {
-		name       string
-		start, end string
-		want       string
+		name             string
+		date, start, end string
+		want             string
 	}{
-		{"a date with dashes", "12-20 00:00", "", formInvalidFormat},
-		{"a month out of range", "13/01 00:00", "", formInvalidFormat},
-		{"a day out of range", "12/32 00:00", "", formInvalidFormat},
-		{"a date that does not exist", "11/31 00:00", "", formInvalidFormat},
-		{"a date with a year", "2026/12/20 00:00", "", formInvalidFormat},
-		{"an hour out of range", "12/10 24:00", "", formInvalidFormat},
-		{"a 12-hour time", "12/10 7pm", "", formInvalidFormat},
-		{"a minute out of range", "", "21:60", formInvalidFormat},
-		{"only a new date", "12/20", "", formInvalidFormat},
-		{"only a new time", "19:00", "", formInvalidFormat},
-		{"the shown date without its time", "12/10", "", formInvalidFormat},
-		{"the date and time joined", "12/2019:00", "", formInvalidFormat},
-		{"a full-width space between", "12/20\u300019:00", "", formInvalidFormat},
-		{"a tab between", "12/20\t19:00", "", formInvalidFormat},
-		{"an extra value", "12/20 19:00 21:00", "", formInvalidFormat},
-		{"a start after the end", "12/20 21:00", "19:00", i18n.PollEditInvalidRange},
-		{"a start equal to the end", "12/20 19:00", "19:00", i18n.PollEditInvalidRange},
-		{"a start after the kept end", "", "00:00", i18n.PollEditInvalidRange},
-		{"a start earlier today", "12/01 11:00", "13:00", i18n.PollEditStartInPast},
-		{"a start right now", "12/01 12:00", "13:00", i18n.PollEditStartInPast},
+		{name: "a date with dashes", date: "12-20", want: invalidFormat},
+		{name: "a month out of range", date: "13/01", want: invalidFormat},
+		{name: "a day out of range", date: "12/32", want: invalidFormat},
+		{name: "a date that does not exist", date: "11/31", want: invalidFormat},
+		{name: "a date with a year", date: "2026/12/20", want: invalidFormat},
+		{name: "a date with a time", date: "12/20 19:00", want: invalidFormat},
+		{name: "full-width digits", date: "１２/２０", want: invalidFormat},
+		{name: "an hour out of range", start: "24:00", want: invalidFormat},
+		{name: "a 12-hour time", start: "7pm", want: invalidFormat},
+		{name: "a time with seconds", start: "19:00:00", want: invalidFormat},
+		{name: "a date in the time field", start: "12/20", want: invalidFormat},
+		{name: "a minute out of range", end: "21:60", want: invalidFormat},
+		{name: "a start after the end", date: "12/20", start: "21:00", end: "19:00", want: i18n.PollEditInvalidRange},
+		{name: "a start equal to the end", date: "12/20", start: "19:00", end: "19:00", want: i18n.PollEditInvalidRange},
+		{name: "a start after the kept end", end: "00:00", want: i18n.PollEditInvalidRange},
+		{name: "a start earlier today", date: "12/01", start: "11:00", end: "13:00", want: i18n.PollEditStartInPast},
+		{name: "a start right now", date: "12/01", start: "12:00", end: "13:00", want: i18n.PollEditStartInPast},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := newEditSession()
 
-			if err := handleEditModal(fake, editModalSubmission(t, tt.start, tt.end), testBotUserID, editNow); err != nil {
+			if err := handleEditModal(fake, editModalSubmission(t, tt.date, tt.start, tt.end), testBotUserID, editNow); err != nil {
 				t.Fatalf("handleEditModal returned unexpected error: %v", err)
 			}
 
@@ -537,18 +535,19 @@ func TestHandleEditModal_InputRejections(t *testing.T) {
 }
 
 func TestHandleEditModal_InvalidFormatInJapanese(t *testing.T) {
-	const want = "開始日時はMM/DD HH:MM（日付と時刻を半角スペースで区切る）、終了時刻はHH:MM（24時間制）の形式で入力してください。"
+	const want = "開催日はMM/DD、時刻はHH:MM（24時間制）の形式で入力してください。"
 	for _, tt := range []struct {
-		name       string
-		start, end string
+		name             string
+		date, start, end string
 	}{
-		{"a start without its time", "12/20", ""},
-		{"a start that is not a date", "13/01 00:00", ""},
-		{"an end that is not a time", "", "21:60"},
+		{name: "a date with a time", date: "12/20 19:00"},
+		{name: "a date that does not exist", date: "13/01"},
+		{name: "a start that is not a time", start: "7pm"},
+		{name: "an end that is not a time", end: "21:60"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := newEditSession()
-			interaction := editModalSubmission(t, tt.start, tt.end)
+			interaction := editModalSubmission(t, tt.date, tt.start, tt.end)
 			interaction.Locale = discordgo.Japanese
 
 			if err := handleEditModal(fake, interaction, testBotUserID, editNow); err != nil {
@@ -576,28 +575,28 @@ func TestHandleEditModal_RevalidatesOnSubmit(t *testing.T) {
 		{
 			name:        "a malformed custom ID",
 			fake:        newEditSession(),
-			interaction: withEditModalValues(t, inGuild(newCreatorInteraction()), "poll-edit:not-a-message", map[string]string{"start": "12/20 00:00"}),
+			interaction: withEditModalValues(t, inGuild(newCreatorInteraction()), "poll-edit:not-a-message", map[string]string{"date": "12/20"}),
 			wantCalls:   []string{"InteractionRespond"},
 			want:        i18n.PollTargetNotFound,
 		},
 		{
 			name:        "the poll was deleted",
 			fake:        &fakePollSession{channelMessageErr: errors.New("unknown message")},
-			interaction: editModalSubmission(t, "12/20 00:00", ""),
+			interaction: editModalSubmission(t, "12/20", "", ""),
 			wantCalls:   []string{"ChannelMessage", "InteractionRespond"},
 			want:        i18n.PollTargetNotFound,
 		},
 		{
 			name:        "a nil message without error",
 			fake:        &fakePollSession{},
-			interaction: editModalSubmission(t, "12/20 00:00", ""),
+			interaction: editModalSubmission(t, "12/20", "", ""),
 			wantCalls:   []string{"ChannelMessage", "InteractionRespond"},
 			want:        i18n.PollTargetNotFound,
 		},
 		{
 			name:        "a bystander submitting a crafted modal",
 			fake:        newEditSession(),
-			interaction: withEditModalValues(t, inGuild(newBystanderInteraction()), "poll-edit:"+testPollMessageID, map[string]string{"start": "12/20 00:00"}),
+			interaction: withEditModalValues(t, inGuild(newBystanderInteraction()), "poll-edit:"+testPollMessageID, map[string]string{"date": "12/20"}),
 			wantCalls:   editPermissionRejectedCalls,
 			deferred:    true,
 			want:        i18n.PollEditNoPermission,
@@ -605,7 +604,7 @@ func TestHandleEditModal_RevalidatesOnSubmit(t *testing.T) {
 		{
 			name:        "the event started after the modal was shown",
 			fake:        &fakePollSession{channelMessageResult: newDeletablePollMessage(), guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{started}},
-			interaction: editModalSubmission(t, "12/20 00:00", ""),
+			interaction: editModalSubmission(t, "12/20", "", ""),
 			wantCalls:   editEventRejectedCalls,
 			deferred:    true,
 			want:        i18n.PollEditEventNotScheduled,
@@ -613,7 +612,7 @@ func TestHandleEditModal_RevalidatesOnSubmit(t *testing.T) {
 		{
 			name:        "the event was deleted after the modal was shown",
 			fake:        &fakePollSession{channelMessageResult: newDeletablePollMessage()},
-			interaction: editModalSubmission(t, "12/20 00:00", ""),
+			interaction: editModalSubmission(t, "12/20", "", ""),
 			wantCalls:   editEventRejectedCalls,
 			deferred:    true,
 			want:        i18n.PollEditEventNotFound,
@@ -621,7 +620,7 @@ func TestHandleEditModal_RevalidatesOnSubmit(t *testing.T) {
 		{
 			name:        "the events cannot be fetched",
 			fake:        &fakePollSession{channelMessageResult: newDeletablePollMessage(), guildScheduledEventsErr: errors.New("boom")},
-			interaction: editModalSubmission(t, "12/20 00:00", ""),
+			interaction: editModalSubmission(t, "12/20", "", ""),
 			wantCalls:   editEventRejectedCalls,
 			deferred:    true,
 			want:        i18n.PollEditFailed,
@@ -646,7 +645,7 @@ func TestHandleEditModal_EditFailure(t *testing.T) {
 	fake.guildScheduledEventEditErr = errors.New("discord unavailable")
 	i18n := GetI18n(discordgo.EnglishUS)
 
-	if err := handleEditModal(fake, editModalSubmission(t, "12/20 19:00", "21:00"), testBotUserID, editNow); err != nil {
+	if err := handleEditModal(fake, editModalSubmission(t, "12/20", "19:00", "21:00"), testBotUserID, editNow); err != nil {
 		t.Fatalf("handleEditModal returned unexpected error: %v", err)
 	}
 
@@ -663,7 +662,7 @@ func TestHandleEditModal_DeferFailureStops(t *testing.T) {
 	fake := newEditSession()
 	fake.interactionRespondErr = wantErr
 
-	err := handleEditModal(fake, editModalSubmission(t, "12/20 19:00", "21:00"), testBotUserID, editNow)
+	err := handleEditModal(fake, editModalSubmission(t, "12/20", "19:00", "21:00"), testBotUserID, editNow)
 
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("err = %v, want %v", err, wantErr)
@@ -684,7 +683,7 @@ func TestHandleEditModal_UsesTheLocaleTimeZone(t *testing.T) {
 			time.Date(2026, time.December, 10, 0, 0, 0, 0, tokyo), time.Date(2026, time.December, 10, 23, 59, 59, 0, tokyo)),
 	}
 	customID, values := openEditModal(t, fake, discordgo.Japanese)
-	values["start"] = "12/20 19:00"
+	values["date"], values["start-time"] = "12/20", "19:00"
 	interaction := withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values)
 	interaction.Locale = discordgo.Japanese
 	i18n := GetI18n(discordgo.Japanese)
@@ -875,7 +874,7 @@ func TestEditEvent_AfterLocationChangedToTextOrVoice(t *testing.T) {
 			if fake.interactionRespondArg == nil || fake.interactionRespondArg.Type != discordgo.InteractionResponseModal {
 				t.Fatalf("response = %+v, want a modal", fake.interactionRespondArg)
 			}
-			if _, values := shownModal(t, fake); values["start"] != "12/10 00:00" {
+			if _, values := shownModal(t, fake); values["date"] != "12/10" || values["start-time"] != "00:00" {
 				t.Errorf("values = %v, want modal pre-filled with 12/10 00:00", values)
 			}
 		})
@@ -919,7 +918,7 @@ func TestEditEvent_AfterLocationChangedToTextOrVoice(t *testing.T) {
 			}
 			withVoiceAccess(fake)
 
-			if err := handleEditModal(fake, editModalSubmission(t, "12/20 19:00", "21:00"), testBotUserID, editNow); err != nil {
+			if err := handleEditModal(fake, editModalSubmission(t, "12/20", "19:00", "21:00"), testBotUserID, editNow); err != nil {
 				t.Fatalf("handleEditModal returned unexpected error: %v", err)
 			}
 
@@ -1032,7 +1031,7 @@ func TestEditEvent_LinkResolutionAPIFailuresReportEditFailed(t *testing.T) {
 			}
 			setup(fake)
 
-			if err := handleEditModal(fake, editModalSubmission(t, "12/20 00:00", ""), testBotUserID, editNow); err != nil {
+			if err := handleEditModal(fake, editModalSubmission(t, "12/20", "", ""), testBotUserID, editNow); err != nil {
 				t.Fatalf("handleEditModal returned unexpected error: %v", err)
 			}
 			assertDeferredRejection(t, fake, i18n.PollEditFailed)

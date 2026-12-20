@@ -46,7 +46,6 @@ type I18n struct {
 	PollEditEventNotFound           string
 	PollEditEventNotScheduled       string
 	PollEditInvalidFormat           string
-	PollEditFormInvalidFormat       string
 	PollEditInvalidRange            string
 	PollEditStartInPast             string
 	PollEditFailed                  string
@@ -54,12 +53,16 @@ type I18n struct {
 	PollTimeInvalidRange            string
 	PollEditSuccess                 string
 	PollEditModalTitle              string
-	PollEditStartLabel              string
+	PollEditDateLabel               string
+	PollEditDateDescription         string
+	PollEditStartTimeLabel          string
+	PollEditStartTimeDescription    string
 	PollEditEndTimeLabel            string
+	PollEditEndTimeDescription      string
 	PollEditDescriptionLabel        string
-	PollEditLocationLabel           string
 	PollEditVoiceChannelLabel       string
-	PollEditVoiceChannelDescription string
+	PollEditVoiceChannelHint        string
+	PollEditVoiceChannelCurrentText string
 	PollEditFormOutdated            string
 	PollEditNothingToChange         string
 	PollEditLocationConflict        string
@@ -120,7 +123,6 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEditEventNotFound:           "This poll has no linked event.",
 		PollEditEventNotScheduled:       "The linked event has already started or ended and can no longer be edited.",
 		PollEditInvalidFormat:           "Enter the date as MM/DD and the times as HH:MM (24-hour).",
-		PollEditFormInvalidFormat:       "Enter the start as MM/DD HH:MM (date and time separated by a space) and the end time as HH:MM (24-hour).",
 		PollEditInvalidRange:            "The start time must be earlier than the end time on the same day.",
 		PollEditStartInPast:             "The start time must be in the future.",
 		PollEditFailed:                  "Failed to update the event. Please try again.",
@@ -128,12 +130,16 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollTimeInvalidRange:            "The start time must be earlier than the end time.",
 		PollEditSuccess:                 "The event has been updated:",
 		PollEditModalTitle:              "Edit Event",
-		PollEditStartLabel:              "Start (MM/DD HH:MM)",
+		PollEditDateLabel:               "Date (MM/DD)",
+		PollEditDateDescription:         "e.g. 08/31",
+		PollEditStartTimeLabel:          "Start time (HH:MM)",
+		PollEditStartTimeDescription:    "24-hour, e.g. 19:00",
 		PollEditEndTimeLabel:            "End time (HH:MM)",
+		PollEditEndTimeDescription:      "24-hour, e.g. 21:00",
 		PollEditDescriptionLabel:        "Description",
-		PollEditLocationLabel:           "Location (text)",
 		PollEditVoiceChannelLabel:       "Location (voice channel)",
-		PollEditVoiceChannelDescription: "Change either this or the text location, not both.",
+		PollEditVoiceChannelHint:        "To set or change a text location, use /poll-edit.",
+		PollEditVoiceChannelCurrentText: "Current text location: %s (change it with /poll-edit)",
 		PollEditFormOutdated:            "This form is out of date. Open Edit Event again to edit the event.",
 		PollEditNothingToChange:         "Specify at least one item to change.",
 		PollEditLocationConflict:        "Specify either a voice channel or a text location, not both.",
@@ -192,7 +198,6 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEditEventNotFound:           "この投票に紐付くイベントがありません。",
 		PollEditEventNotScheduled:       "紐付くイベントはすでに開始または終了しているため、編集できません。",
 		PollEditInvalidFormat:           "開催日はMM/DD、時刻はHH:MM（24時間制）の形式で入力してください。",
-		PollEditFormInvalidFormat:       "開始日時はMM/DD HH:MM（日付と時刻を半角スペースで区切る）、終了時刻はHH:MM（24時間制）の形式で入力してください。",
 		PollEditInvalidRange:            "開始時刻は同じ日の終了時刻より前にしてください。",
 		PollEditStartInPast:             "開始日時は現在より後にしてください。",
 		PollEditFailed:                  "イベントの更新に失敗しました。もう一度お試しください。",
@@ -200,12 +205,16 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollTimeInvalidRange:            "開始時刻は終了時刻より前にしてください。",
 		PollEditSuccess:                 "イベントを更新しました。",
 		PollEditModalTitle:              "イベントを編集",
-		PollEditStartLabel:              "開始日時（MM/DD HH:MM）",
+		PollEditDateLabel:               "日付（MM/DD）",
+		PollEditDateDescription:         "例: 08/31",
+		PollEditStartTimeLabel:          "開始時刻（HH:MM）",
+		PollEditStartTimeDescription:    "24時間制。例: 19:00",
 		PollEditEndTimeLabel:            "終了時刻（HH:MM）",
+		PollEditEndTimeDescription:      "24時間制。例: 21:00",
 		PollEditDescriptionLabel:        "説明",
-		PollEditLocationLabel:           "開催場所（文字列）",
 		PollEditVoiceChannelLabel:       "開催場所（ボイスチャンネル）",
-		PollEditVoiceChannelDescription: "文字列の開催場所といずれか一方のみを変更できます。",
+		PollEditVoiceChannelHint:        "文字列の開催場所は /poll-edit で指定・変更できます。",
+		PollEditVoiceChannelCurrentText: "現在の文字列の開催場所: %s（/poll-edit で変更できます）",
 		PollEditFormOutdated:            "このフォームは古い形式です。もう一度「イベントを編集」を開いてください。",
 		PollEditNothingToChange:         "変更する項目を1つ以上指定してください。",
 		PollEditLocationConflict:        "開催場所は、ボイスチャンネルと文字列のいずれか一方のみを指定してください。",

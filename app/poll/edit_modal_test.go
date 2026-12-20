@@ -3,11 +3,13 @@ package poll
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
@@ -21,9 +23,10 @@ const (
 	discordLabelDescriptionMaxLength  = 100
 	discordModalMaxComponents         = 5
 	legacyShownDigests                = "0123456789abcdef0123456789abcdef01234567"
+	previousLabelFormShownDigests     = legacyShownDigests + "89abcdef"
 )
 
-var editModalFieldIDs = []string{"description", "location", "voice-channel", "start", "end-time"}
+var editModalFieldIDs = []string{"date", "start-time", "end-time", "voice-channel", "description"}
 
 type shownModalField struct {
 	Type        int             `json:"type"`
@@ -67,6 +70,11 @@ func (f shownModalField) rawInput(t *testing.T) map[string]any {
 	return raw
 }
 
+// Discord does not document whether it counts code points or UTF-16 units, so both must fit.
+func withinDiscordLength(s string, limit int) bool {
+	return utf8.ValidString(s) && utf8.RuneCountInString(s) <= limit && len(utf16.Encode([]rune(s))) <= limit
+}
+
 // Decoded from the JSON sent to Discord so that the checks cover what the API receives.
 func shownModalFields(t *testing.T, fake *fakePollSession) (string, []shownModalField) {
 	t.Helper()
@@ -88,6 +96,18 @@ func shownModalFields(t *testing.T, fake *fakePollSession) (string, []shownModal
 		}
 	}
 	return response.Data.CustomID, fields
+}
+
+func shownModalFieldByID(t *testing.T, fake *fakePollSession, customID string) shownModalField {
+	t.Helper()
+	_, fields := shownModalFields(t, fake)
+	for _, field := range fields {
+		if field.input(t).CustomID == customID {
+			return field
+		}
+	}
+	t.Fatalf("the modal has no %q field", customID)
+	return shownModalField{}
 }
 
 func shownModal(t *testing.T, fake *fakePollSession) (string, map[string]string) {
@@ -122,11 +142,9 @@ func decodeModalSubmission(t *testing.T, customID string, components []any) disc
 	return data
 }
 
-// Built as the JSON Discord sends, so the submission goes through discordgo's decoding.
-func withEditModalValues(t *testing.T, interaction *discordgo.Interaction, customID string, values map[string]string) *discordgo.Interaction {
-	t.Helper()
+func submittedLabels(ids []string, values map[string]string) []any {
 	var labels []any
-	for i, id := range editModalFieldIDs {
+	for i, id := range ids {
 		component := map[string]any{"type": discordComponentTypeTextInput, "id": 2*i + 2, "custom_id": id, "value": values[id]}
 		if id == "voice-channel" {
 			selected := []string{}
@@ -137,9 +155,20 @@ func withEditModalValues(t *testing.T, interaction *discordgo.Interaction, custo
 		}
 		labels = append(labels, map[string]any{"type": discordComponentTypeLabel, "id": 2*i + 1, "component": component})
 	}
+	return labels
+}
+
+// Built as the JSON Discord sends, so the submission goes through discordgo's decoding.
+func withModalComponents(t *testing.T, interaction *discordgo.Interaction, customID string, components []any) *discordgo.Interaction {
+	t.Helper()
 	interaction.Type = discordgo.InteractionModalSubmit
-	interaction.Data = decodeModalSubmission(t, customID, labels)
+	interaction.Data = decodeModalSubmission(t, customID, components)
 	return interaction
+}
+
+func withEditModalValues(t *testing.T, interaction *discordgo.Interaction, customID string, values map[string]string) *discordgo.Interaction {
+	t.Helper()
+	return withModalComponents(t, interaction, customID, submittedLabels(editModalFieldIDs, values))
 }
 
 func withLegacyEditModalValues(t *testing.T, interaction *discordgo.Interaction, customID string, values map[string]string) *discordgo.Interaction {
@@ -150,42 +179,52 @@ func withLegacyEditModalValues(t *testing.T, interaction *discordgo.Interaction,
 			map[string]any{"type": discordComponentTypeTextInput, "custom_id": id, "value": values[id]},
 		}})
 	}
-	interaction.Type = discordgo.InteractionModalSubmit
-	interaction.Data = decodeModalSubmission(t, customID, rows)
-	return interaction
+	return withModalComponents(t, interaction, customID, rows)
 }
 
-func editModalSubmission(t *testing.T, start, end string) *discordgo.Interaction {
+// The form shown before this layout: a text location and a combined start field beside the voice channel.
+func withPreviousLabelFormValues(t *testing.T, interaction *discordgo.Interaction, customID string, values map[string]string) *discordgo.Interaction {
+	t.Helper()
+	return withModalComponents(t, interaction, customID,
+		submittedLabels([]string{"description", "location", "voice-channel", "start", "end-time"}, values))
+}
+
+func editModalSubmission(t *testing.T, date, start, end string) *discordgo.Interaction {
 	t.Helper()
 	customID, values := openEditModal(t, newEditSession(), discordgo.EnglishUS)
-	if start != "" {
-		values["start"] = start
-	}
-	if end != "" {
-		values["end-time"] = end
+	for field, value := range map[string]string{"date": date, "start-time": start, "end-time": end} {
+		if value != "" {
+			values[field] = value
+		}
 	}
 	return withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values)
 }
 
 func TestEditFromMessage_ModalIsBuiltFromLabels(t *testing.T) {
-	labels := map[discordgo.Locale][]string{}
-	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese} {
-		fake := editSessionWith(voiceLinkedEvent(nil))
+	type shownTexts struct {
+		title        string
+		labels       []string
+		descriptions []string
+	}
+	shown := map[discordgo.Locale]shownTexts{}
+	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese, discordgo.French} {
+		fake := editSessionWith(textLocatedEvent("Shibuya Station"))
 		openEditModal(t, fake, locale)
 		_, fields := shownModalFields(t, fake)
 
 		if len(fields) != len(editModalFieldIDs) || len(fields) > discordModalMaxComponents {
 			t.Fatalf("%s: got %d top-level components, want %d within Discord's limit of %d", locale, len(fields), len(editModalFieldIDs), discordModalMaxComponents)
 		}
+		texts := shownTexts{title: fake.interactionRespondArg.Data.Title}
 		for i, field := range fields {
 			input := field.input(t)
 			if input.CustomID != editModalFieldIDs[i] {
 				t.Errorf("%s: field[%d] = %q, want %q", locale, i, input.CustomID, editModalFieldIDs[i])
 			}
-			if field.Label == "" || utf8.RuneCountInString(field.Label) > discordLabelMaxLength {
+			if field.Label == "" || !withinDiscordLength(field.Label, discordLabelMaxLength) {
 				t.Errorf("%s: label %q of %q is empty or over %d characters", locale, field.Label, input.CustomID, discordLabelMaxLength)
 			}
-			if utf8.RuneCountInString(field.Description) > discordLabelDescriptionMaxLength {
+			if !withinDiscordLength(field.Description, discordLabelDescriptionMaxLength) {
 				t.Errorf("%s: description %q of %q is over %d characters", locale, field.Description, input.CustomID, discordLabelDescriptionMaxLength)
 			}
 			if _, has := field.rawInput(t)["label"]; has {
@@ -194,12 +233,51 @@ func TestEditFromMessage_ModalIsBuiltFromLabels(t *testing.T) {
 			if input.Required == nil || *input.Required {
 				t.Errorf("%s: %q required = %v, want explicitly optional", locale, input.CustomID, input.Required)
 			}
-			labels[locale] = append(labels[locale], field.Label)
+			texts.labels = append(texts.labels, field.Label)
+			texts.descriptions = append(texts.descriptions, field.Description)
+		}
+		shown[locale] = texts
+	}
+
+	english, japanese := shown[discordgo.EnglishUS], shown[discordgo.Japanese]
+	if english.title == "" || english.title == japanese.title {
+		t.Errorf("titles = %q (en) and %q (ja), want both set and localized", english.title, japanese.title)
+	}
+	for i := range english.labels {
+		if english.labels[i] == japanese.labels[i] {
+			t.Errorf("label %q is not localized", english.labels[i])
+		}
+		if english.descriptions[i] != "" && english.descriptions[i] == japanese.descriptions[i] {
+			t.Errorf("description %q is not localized", english.descriptions[i])
+		}
+		if (english.descriptions[i] == "") != (japanese.descriptions[i] == "") {
+			t.Errorf("descriptions %q (en) and %q (ja) differ in presence", english.descriptions[i], japanese.descriptions[i])
 		}
 	}
-	for i := range labels[discordgo.EnglishUS] {
-		if i < len(labels[discordgo.Japanese]) && labels[discordgo.EnglishUS][i] == labels[discordgo.Japanese][i] {
-			t.Errorf("label %q is not localized", labels[discordgo.EnglishUS][i])
+	if !reflect.DeepEqual(shown[discordgo.French], english) {
+		t.Errorf("French texts = %+v, want the English ones %+v", shown[discordgo.French], english)
+	}
+}
+
+func TestEditFromMessage_FieldsShowWhatToEnter(t *testing.T) {
+	formats := map[string]string{"date": "MM/DD", "start-time": "HH:MM", "end-time": "HH:MM"}
+	locationWords := map[discordgo.Locale]string{discordgo.EnglishUS: "Location", discordgo.Japanese: "開催場所"}
+	for locale, locationWord := range locationWords {
+		fake := editSessionWith(textLocatedEvent("Shibuya Station"))
+		openEditModal(t, fake, locale)
+		_, fields := shownModalFields(t, fake)
+
+		for _, field := range fields {
+			input := field.input(t)
+			if format, ok := formats[input.CustomID]; ok && !strings.Contains(field.Label+field.Description, format) {
+				t.Errorf("%s: %q label %q and description %q do not show %s", locale, input.CustomID, field.Label, field.Description, format)
+			}
+			if input.CustomID == "voice-channel" && !strings.Contains(field.Label, locationWord) {
+				t.Errorf("%s: voice channel label %q does not say it is the location", locale, field.Label)
+			}
+			if input.Type == discordComponentTypeTextInput && input.CustomID != "description" && formats[input.CustomID] == "" {
+				t.Errorf("%s: unexpected text input %q", locale, input.CustomID)
+			}
 		}
 	}
 }
@@ -207,15 +285,11 @@ func TestEditFromMessage_ModalIsBuiltFromLabels(t *testing.T) {
 func TestEditFromMessage_VoiceChannelSelect(t *testing.T) {
 	fake := editSessionWith(voiceLinkedEvent(nil))
 	openEditModal(t, fake, discordgo.EnglishUS)
-	_, fields := shownModalFields(t, fake)
-	if len(fields) != len(editModalFieldIDs) {
-		t.Fatalf("got %d fields, want %d", len(fields), len(editModalFieldIDs))
-	}
-	field := fields[2]
+	field := shownModalFieldByID(t, fake, "voice-channel")
 	input := field.input(t)
 
-	if input.Type != discordComponentTypeChannelSelect || input.CustomID != "voice-channel" {
-		t.Fatalf("field[2] = %+v, want the voice channel select", input)
+	if input.Type != discordComponentTypeChannelSelect {
+		t.Fatalf("voice channel field = %+v, want a channel select", input)
 	}
 	if !reflect.DeepEqual(input.ChannelTypes, []discordgo.ChannelType{discordgo.ChannelTypeGuildVoice}) {
 		t.Errorf("channel_types = %v, want only voice channels", input.ChannelTypes)
@@ -229,6 +303,93 @@ func TestEditFromMessage_VoiceChannelSelect(t *testing.T) {
 	}
 	if placeholder, has := raw["placeholder"]; has && placeholder == "" {
 		t.Errorf("channel select %v includes an empty placeholder", raw)
+	}
+}
+
+func TestEditFromMessage_VoiceChannelDescription(t *testing.T) {
+	shownDescription := func(t *testing.T, event *discordgo.GuildScheduledEvent, locale discordgo.Locale, setup func(*fakePollSession)) string {
+		t.Helper()
+		fake := editSessionWith(event)
+		if setup != nil {
+			setup(fake)
+		}
+		openEditModal(t, fake, locale)
+		return shownModalFieldByID(t, fake, "voice-channel").Description
+	}
+	locales := []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese}
+
+	var generic []string
+	for _, locale := range locales {
+		generic = append(generic, shownDescription(t, voiceLinkedEvent(nil), locale, nil))
+	}
+	for i, description := range generic {
+		if !strings.Contains(description, "/poll-edit") || !withinDiscordLength(description, discordLabelDescriptionMaxLength) {
+			t.Errorf("%s: description %q does not point to /poll-edit within the limit", locales[i], description)
+		}
+	}
+
+	t.Run("a text location is shown with /poll-edit", func(t *testing.T) {
+		for i, locale := range locales {
+			description := shownDescription(t, textLocatedEvent("  Shibuya Station "), locale, nil)
+			if !strings.Contains(description, "Shibuya Station") || !strings.Contains(description, "/poll-edit") {
+				t.Errorf("%s: description = %q, want the current location and /poll-edit", locale, description)
+			}
+			if description == generic[i] || !withinDiscordLength(description, discordLabelDescriptionMaxLength) {
+				t.Errorf("%s: description = %q, want it to differ from the generic hint within the limit", locale, description)
+			}
+		}
+	})
+
+	for name, location := range map[string]string{
+		"the poll message link":     pollMessageURL(),
+		"80 characters":             strings.Repeat("x", 80),
+		"100 full-width characters": strings.Repeat("あ", 100),
+		"100 emoji":                 strings.Repeat("😀", 100),
+	} {
+		t.Run("a long text location is shortened: "+name, func(t *testing.T) {
+			for _, locale := range locales {
+				description := shownDescription(t, textLocatedEvent(location), locale, nil)
+				if !withinDiscordLength(description, discordLabelDescriptionMaxLength) {
+					t.Errorf("%s: description %q is over %d characters", locale, description, discordLabelDescriptionMaxLength)
+				}
+				if !strings.Contains(description, "/poll-edit") {
+					t.Errorf("%s: description = %q, want /poll-edit kept", locale, description)
+				}
+			}
+		})
+	}
+
+	otherCases := map[string]struct {
+		event func() *discordgo.GuildScheduledEvent
+		setup func(*fakePollSession)
+	}{
+		"a voice channel the invoker can join": {event: func() *discordgo.GuildScheduledEvent { return voiceLinkedEvent(nil) }},
+		"a voice channel the invoker cannot view": {
+			event: func() *discordgo.GuildScheduledEvent { return voiceLinkedEvent(nil) },
+			setup: func(f *fakePollSession) {
+				f.channelResults[testVoiceChannelID] = voiceChannel(testVoiceChannelID, memberDeny(testCreatorID, discordgo.PermissionViewChannel))
+			},
+		},
+		"an empty text location":    {event: func() *discordgo.GuildScheduledEvent { return textLocatedEvent("") }},
+		"a text location of spaces": {event: func() *discordgo.GuildScheduledEvent { return textLocatedEvent(" \u3000 ") }},
+		"a stage channel": {event: func() *discordgo.GuildScheduledEvent {
+			event := voiceLinkedEvent(nil)
+			event.EntityType = discordgo.GuildScheduledEventEntityTypeStageInstance
+			return event
+		}},
+	}
+	for name, tt := range otherCases {
+		t.Run(name+" shows only the /poll-edit hint", func(t *testing.T) {
+			for i, locale := range locales {
+				description := shownDescription(t, tt.event(), locale, tt.setup)
+				if description != generic[i] {
+					t.Errorf("%s: description = %q, want the generic hint %q", locale, description, generic[i])
+				}
+				if strings.Contains(description, testVoiceChannelID) {
+					t.Errorf("%s: description %q reveals the channel", locale, description)
+				}
+			}
+		})
 	}
 }
 
@@ -355,8 +516,24 @@ func TestEditFromMessage_ShowsTheModalWhenTheVoiceChannelCheckHangs(t *testing.T
 		t.Errorf("the modal took %v, want it well within Discord's 3-second window", elapsed)
 	}
 	_, values := shownModal(t, fake)
-	if values["voice-channel"] != "" || values["start"] != "12/10 00:00" {
+	if values["voice-channel"] != "" || values["date"] != "12/10" || values["start-time"] != "00:00" {
 		t.Errorf("values = %v, want the modal without a voice channel selected", values)
+	}
+}
+
+func TestEditFromMessage_SkipsTheVoiceChannelCheckPastItsDeadline(t *testing.T) {
+	fake := editSessionWith(voiceLinkedEvent(timePtr(editCurrentEnd)))
+	interaction := withEditMessageCommandData(inGuild(newCreatorInteraction()), newDeletablePollMessage())
+
+	if err := editFromMessage(fake, interaction, testBotUserID, time.Now().Add(-time.Millisecond)); err != nil {
+		t.Fatalf("editFromMessage returned unexpected error: %v", err)
+	}
+
+	if want := []string{"GuildScheduledEvents", "InteractionRespond"}; !reflect.DeepEqual(fake.calls, want) {
+		t.Errorf("calls = %v, want %v without a voice channel lookup", fake.calls, want)
+	}
+	if _, values := shownModal(t, fake); values["voice-channel"] != "" {
+		t.Errorf("voice channel shown = %q, want none", values["voice-channel"])
 	}
 }
 
@@ -366,6 +543,7 @@ func TestHandleEditModal_VoiceChannel(t *testing.T) {
 		t.Helper()
 		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 	}
+	onlyDescription := discordgo.GuildScheduledEventParams{Description: "Bring snacks\n\n" + enFooter()}
 
 	t.Run("text to a voice channel", func(t *testing.T) {
 		fake := editSessionWith(textLocatedEvent("Shibuya Station"))
@@ -421,6 +599,12 @@ func TestHandleEditModal_VoiceChannel(t *testing.T) {
 		if content := editedContent(t, fake); content != want {
 			t.Errorf("content = %q, want %q", content, want)
 		}
+		edited := voiceBotEvent(testEventID, got.ChannelID)
+		edited.Description = got.Description
+		thisPoll := []pollMessageRef{{channelID: testPollChannelID, messageID: testPollMessageID}}
+		if refs := candidatePollMessageRefs(edited, testGuildID); !reflect.DeepEqual(refs, thisPoll) {
+			t.Errorf("refs = %+v, want the edited event to stay linked to %+v", refs, thisPoll)
+		}
 	})
 
 	t.Run("the shown voice channel left as is keeps the location", func(t *testing.T) {
@@ -430,39 +614,59 @@ func TestHandleEditModal_VoiceChannel(t *testing.T) {
 
 		submit(t, fake, customID, values)
 
-		want := discordgo.GuildScheduledEventParams{Description: "Bring snacks\n\n" + enFooter()}
-		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, want) {
-			t.Errorf("params = %+v, want %+v", got, want)
+		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, onlyDescription) {
+			t.Errorf("params = %+v, want %+v", got, onlyDescription)
 		}
 	})
 
-	t.Run("the shown text location left as is does not conflict with a voice channel", func(t *testing.T) {
-		fake := editSessionWith(textLocatedEvent("Shibuya Station"))
+	t.Run("a deselected voice channel keeps the location", func(t *testing.T) {
+		fake := editSessionWith(voiceLinkedEvent(nil))
 		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
-		if values["location"] != "Shibuya Station" {
-			t.Fatalf("location shown = %q, want %q", values["location"], "Shibuya Station")
-		}
-		values["voice-channel"] = testOtherVoiceChannelID
+		values["voice-channel"] = ""
+		values["description"] = "Bring snacks"
 
 		submit(t, fake, customID, values)
 
-		if got := onlyEditParams(t, fake); got.ChannelID != testOtherVoiceChannelID {
-			t.Errorf("params = %+v, want the voice channel", got)
+		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, onlyDescription) {
+			t.Errorf("params = %+v, want %+v", got, onlyDescription)
 		}
 	})
 
-	t.Run("a changed text location and a voice channel conflict", func(t *testing.T) {
-		fake := editSessionWith(textLocatedEvent("Shibuya Station"))
+	t.Run("a voice channel left out of the submission keeps the location", func(t *testing.T) {
+		fake := editSessionWith(voiceLinkedEvent(nil))
 		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
-		values["location"] = "Shinjuku Station"
-		values["voice-channel"] = testVoiceChannelID
+		values["description"] = "Bring snacks"
+		interaction := withModalComponents(t, inGuild(newCreatorInteraction()), customID,
+			submittedLabels([]string{"date", "start-time", "end-time", "description"}, values))
+
+		runModalEdit(t, fake, interaction, editNow)
+
+		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, onlyDescription) {
+			t.Errorf("params = %+v, want %+v", got, onlyDescription)
+		}
+	})
+
+	t.Run("only deselecting the voice channel changes nothing", func(t *testing.T) {
+		fake := editSessionWith(voiceLinkedEvent(nil))
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		values["voice-channel"] = ""
 
 		submit(t, fake, customID, values)
 
-		if !reflect.DeepEqual(fake.calls, editPermissionRejectedCalls) {
-			t.Fatalf("calls = %v, want %v", fake.calls, editPermissionRejectedCalls)
+		assertNotEdited(t, fake)
+		assertDeferredRejection(t, fake, i18n.PollEditNothingToChange)
+	})
+
+	t.Run("a text location is kept when other fields change", func(t *testing.T) {
+		fake := editSessionWith(textLocatedEvent("Shibuya Station"))
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		values["description"] = "Bring snacks"
+
+		submit(t, fake, customID, values)
+
+		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, onlyDescription) {
+			t.Errorf("params = %+v, want %+v", got, onlyDescription)
 		}
-		assertDeferredRejection(t, fake, i18n.PollEditLocationConflict)
 	})
 
 	t.Run("a voice channel changed by someone else while the modal was open is kept", func(t *testing.T) {
@@ -471,13 +675,12 @@ func TestHandleEditModal_VoiceChannel(t *testing.T) {
 		moved := voiceLinkedEvent(nil)
 		moved.ChannelID = testOtherVoiceChannelID
 		fake.guildScheduledEventsResult = []*discordgo.GuildScheduledEvent{moved}
-		values["description"] = "New text"
+		values["description"] = "Bring snacks"
 
 		submit(t, fake, customID, values)
 
-		want := discordgo.GuildScheduledEventParams{Description: "New text\n\n" + enFooter()}
-		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, want) {
-			t.Errorf("params = %+v, want only the description %+v", got, want)
+		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, onlyDescription) {
+			t.Errorf("params = %+v, want only the description %+v", got, onlyDescription)
 		}
 	})
 
@@ -620,18 +823,23 @@ func TestHandleEditModal_VoiceChannelChecksMatchPollEdit(t *testing.T) {
 	}
 }
 
-func TestHandleEditModal_StartField(t *testing.T) {
+func TestHandleEditModal_ScheduleFields(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 	submit := func(t *testing.T, fake *fakePollSession, customID string, values map[string]string) {
 		t.Helper()
 		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 	}
 
-	for _, start := range []string{"12/10 0:00", "  12/10    00:00 "} {
-		t.Run("the shown date and time written as "+start, func(t *testing.T) {
+	for name, written := range map[string]map[string]string{
+		"the shown values written differently": {"date": " 12/10 ", "start-time": "0:00", "end-time": " 23:59"},
+		"only spaces":                          {"date": "   ", "start-time": " ", "end-time": "\u3000"},
+	} {
+		t.Run(name+" change nothing", func(t *testing.T) {
 			fake := editSessionWith(scheduledLinkedEvent())
 			customID, values := openEditModal(t, fake, discordgo.EnglishUS)
-			values["start"] = start
+			for field, value := range written {
+				values[field] = value
+			}
 
 			submit(t, fake, customID, values)
 
@@ -640,6 +848,20 @@ func TestHandleEditModal_StartField(t *testing.T) {
 		})
 	}
 
+	t.Run("spaces in the schedule fields keep the schedule when the description changes", func(t *testing.T) {
+		fake := editSessionWith(scheduledLinkedEvent())
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		values["date"], values["start-time"], values["end-time"] = " ", " ", " "
+		values["description"] = "Bring snacks"
+
+		submit(t, fake, customID, values)
+
+		want := discordgo.GuildScheduledEventParams{Description: "Bring snacks\n\n" + enFooter()}
+		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, want) {
+			t.Errorf("params = %+v, want %+v", got, want)
+		}
+	})
+
 	moved := func() *discordgo.GuildScheduledEvent {
 		event := scheduledLinkedEvent()
 		event.ScheduledStartTime = time.Date(2026, time.December, 15, 19, 0, 0, 0, time.UTC)
@@ -647,11 +869,11 @@ func TestHandleEditModal_StartField(t *testing.T) {
 		return event
 	}
 
-	t.Run("only the time changed keeps a date moved meanwhile", func(t *testing.T) {
+	t.Run("only the start time changed keeps a date and an end moved meanwhile", func(t *testing.T) {
 		fake := editSessionWith(scheduledLinkedEvent())
 		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
 		fake.guildScheduledEventsResult = []*discordgo.GuildScheduledEvent{moved()}
-		values["start"] = "12/10 10:00"
+		values["start-time"] = "10:00"
 
 		submit(t, fake, customID, values)
 
@@ -660,11 +882,11 @@ func TestHandleEditModal_StartField(t *testing.T) {
 			time.Date(2026, time.December, 15, 21, 0, 0, 0, time.UTC))
 	})
 
-	t.Run("only the date changed keeps a time moved meanwhile", func(t *testing.T) {
+	t.Run("only the date changed keeps times moved meanwhile", func(t *testing.T) {
 		fake := editSessionWith(scheduledLinkedEvent())
 		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
 		fake.guildScheduledEventsResult = []*discordgo.GuildScheduledEvent{moved()}
-		values["start"] = "12/20 0:00"
+		values["date"] = "12/20"
 
 		submit(t, fake, customID, values)
 
@@ -672,23 +894,193 @@ func TestHandleEditModal_StartField(t *testing.T) {
 			time.Date(2026, time.December, 20, 19, 0, 0, 0, time.UTC),
 			time.Date(2026, time.December, 20, 21, 0, 0, 0, time.UTC))
 	})
+
+	t.Run("only the end time changed keeps a start moved meanwhile", func(t *testing.T) {
+		fake := editSessionWith(scheduledLinkedEvent())
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		fake.guildScheduledEventsResult = []*discordgo.GuildScheduledEvent{moved()}
+		values["end-time"] = "22:00"
+
+		submit(t, fake, customID, values)
+
+		assertEventEdited(t, fake,
+			time.Date(2026, time.December, 15, 19, 0, 0, 0, time.Local),
+			time.Date(2026, time.December, 15, 22, 0, 0, 0, time.Local))
+	})
+}
+
+func TestHandleEditModal_ScheduleMatchesPollEdit(t *testing.T) {
+	tests := []struct {
+		name             string
+		date, start, end string
+	}{
+		{name: "a full schedule", date: "12/20", start: "19:00", end: "21:00"},
+		{name: "a single-digit hour", start: "9:30"},
+		{name: "spaces around the values", date: " 12/20 ", start: " 19:00", end: "21:00 "},
+		{name: "a date before today", date: "11/30"},
+		{name: "today", date: "12/01", start: "19:00", end: "21:00"},
+		{name: "a leap day", date: "02/29"},
+		{name: "a date with dashes", date: "12-20"},
+		{name: "a single-digit month", date: "1/05"},
+		{name: "a date with a year", date: "2026/12/20"},
+		{name: "a date that does not exist", date: "11/31"},
+		{name: "a date and a time in the date field", date: "12/20 19:00"},
+		{name: "an hour out of range", start: "24:00"},
+		{name: "a 12-hour time", start: "7pm"},
+		{name: "a minute out of range", end: "21:60"},
+		{name: "a start after the end", date: "12/20", start: "21:00", end: "19:00"},
+		{name: "a start equal to the end", date: "12/20", start: "19:00", end: "19:00"},
+		{name: "a start after the kept end", end: "00:00"},
+		{name: "a start in the past", date: "12/01", start: "11:00", end: "13:00"},
+		{name: "a start right now", date: "12/01", start: "12:00", end: "13:00"},
+	}
+	outcome := func(fake *fakePollSession) string {
+		content := *fake.interactionResponseEditData.Content
+		if len(fake.guildScheduledEventEdits) != 1 {
+			return content
+		}
+		params := fake.guildScheduledEventEdits[0].params
+		return fmt.Sprintf("%v %v %s", params.ScheduledStartTime, params.ScheduledEndTime, content)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			slash := editSessionWith(scheduledLinkedEvent())
+			var options []*discordgo.ApplicationCommandInteractionDataOption
+			for _, option := range []struct{ name, value string }{{"date", tt.date}, {"start-time", tt.start}, {"end-time", tt.end}} {
+				if option.value != "" {
+					options = append(options, stringOption(option.name, option.value))
+				}
+			}
+			runSlashEdit(t, slash, slashEdit(options...))
+
+			modal := editSessionWith(scheduledLinkedEvent())
+			runModalEdit(t, modal, editModalSubmission(t, tt.date, tt.start, tt.end), editNow)
+
+			if got, want := outcome(modal), outcome(slash); got != want {
+				t.Errorf("Edit Event outcome = %q, want the /poll-edit outcome %q", got, want)
+			}
+		})
+	}
+}
+
+func TestHandleEditModal_DescriptionLengthIncludesThePollLink(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	limit := descriptionTextMaxLength(enFooter())
+	for _, tt := range []struct {
+		name   string
+		length int
+		edited bool
+	}{
+		{"at the limit", limit, true},
+		{"over the limit", limit + 1, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := editSessionWith(scheduledLinkedEvent())
+			customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+			values["description"] = strings.Repeat("あ", tt.length)
+
+			runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
+
+			if !tt.edited {
+				assertNotEdited(t, fake)
+				assertDeferredRejection(t, fake, fmt.Sprintf(i18n.PollEditDescriptionTooLong, limit))
+				return
+			}
+			if got := onlyEditParams(t, fake).Description; got != values["description"]+"\n\n"+enFooter() {
+				t.Errorf("Description = %q, want the text followed by the poll link", got)
+			}
+		})
+	}
+}
+
+func TestHandleEditModal_SendsEveryChangeInOneRequest(t *testing.T) {
+	i18n := GetI18n(discordgo.EnglishUS)
+	fill := func(values map[string]string) {
+		values["date"], values["start-time"], values["end-time"] = "12/20", "19:00", "21:00"
+		values["voice-channel"] = testOtherVoiceChannelID
+		values["description"] = "Bring snacks"
+	}
+
+	t.Run("succeeds", func(t *testing.T) {
+		fake := editSessionWith(voiceLinkedEvent(nil))
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		fill(values)
+
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
+
+		got := onlyEditParams(t, fake)
+		if want := time.Date(2026, time.December, 20, 19, 0, 0, 0, time.Local); got.ScheduledStartTime == nil || !got.ScheduledStartTime.Equal(want) {
+			t.Errorf("ScheduledStartTime = %v, want %v", got.ScheduledStartTime, want)
+		}
+		if want := time.Date(2026, time.December, 20, 21, 0, 0, 0, time.Local); got.ScheduledEndTime == nil || !got.ScheduledEndTime.Equal(want) {
+			t.Errorf("ScheduledEndTime = %v, want %v", got.ScheduledEndTime, want)
+		}
+		got.ScheduledStartTime, got.ScheduledEndTime = nil, nil
+		want := discordgo.GuildScheduledEventParams{
+			Description: "Bring snacks\n\n" + enFooter(),
+			EntityType:  discordgo.GuildScheduledEventEntityTypeVoice,
+			ChannelID:   testOtherVoiceChannelID,
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("params = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("fails as a whole", func(t *testing.T) {
+		fake := editSessionWith(voiceLinkedEvent(nil))
+		fake.guildScheduledEventEditErr = errors.New("discord unavailable")
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		fill(values)
+
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
+
+		edits := 0
+		for _, call := range fake.calls {
+			if call == "GuildScheduledEventEdit" {
+				edits++
+			}
+		}
+		if edits != 1 {
+			t.Errorf("calls = %v, want exactly one edit request", fake.calls)
+		}
+		if got := editedContent(t, fake); got != i18n.PollEditFailed {
+			t.Errorf("content = %q, want %q", got, i18n.PollEditFailed)
+		}
+	})
 }
 
 func TestHandleEditModal_LegacyForm(t *testing.T) {
 	reopenHint := map[discordgo.Locale]string{discordgo.EnglishUS: "Edit Event", discordgo.Japanese: "イベントを編集"}
 	tests := []struct {
-		name     string
-		customID string
+		name   string
+		submit func(t *testing.T, interaction *discordgo.Interaction) *discordgo.Interaction
 	}{
-		{"with the shown values", "poll-edit:" + testPollMessageID + ":" + legacyShownDigests},
-		{"without the shown values", "poll-edit:" + testPollMessageID},
+		{"action rows with the shown values", func(t *testing.T, interaction *discordgo.Interaction) *discordgo.Interaction {
+			return withLegacyEditModalValues(t, interaction, "poll-edit:"+testPollMessageID+":"+legacyShownDigests,
+				map[string]string{"date": "12/20", "start-time": "19:00", "end-time": "21:00"})
+		}},
+		{"action rows without the shown values", func(t *testing.T, interaction *discordgo.Interaction) *discordgo.Interaction {
+			return withLegacyEditModalValues(t, interaction, "poll-edit:"+testPollMessageID,
+				map[string]string{"date": "12/20", "start-time": "19:00", "end-time": "21:00"})
+		}},
+		{"labels with a text location and a combined start", func(t *testing.T, interaction *discordgo.Interaction) *discordgo.Interaction {
+			return withPreviousLabelFormValues(t, interaction, "poll-edit:"+testPollMessageID+":"+previousLabelFormShownDigests,
+				map[string]string{"description": "New text", "location": "Shibuya Station", "start": "12/20 19:00", "end-time": "21:00"})
+		}},
+		{"labels with only a voice channel chosen", func(t *testing.T, interaction *discordgo.Interaction) *discordgo.Interaction {
+			return withPreviousLabelFormValues(t, interaction, "poll-edit:"+testPollMessageID+":"+previousLabelFormShownDigests,
+				map[string]string{"voice-channel": testOtherVoiceChannelID})
+		}},
+		{"current field names under an old custom ID", func(t *testing.T, interaction *discordgo.Interaction) *discordgo.Interaction {
+			return withEditModalValues(t, interaction, "poll-edit:"+testPollMessageID+":"+previousLabelFormShownDigests,
+				map[string]string{"date": "12/20", "start-time": "19:00", "end-time": "21:00", "description": "New text"})
+		}},
 	}
 	for _, tt := range tests {
 		for locale, hint := range reopenHint {
 			t.Run(tt.name+"/"+string(locale), func(t *testing.T) {
-				fake := newEditSession()
-				interaction := withLegacyEditModalValues(t, inGuild(newCreatorInteraction()), tt.customID,
-					map[string]string{"date": "12/20", "start-time": "19:00", "end-time": "21:00"})
+				fake := editSessionWith(scheduledLinkedEvent())
+				interaction := tt.submit(t, inGuild(newCreatorInteraction()))
 				interaction.Locale = locale
 
 				runModalEdit(t, fake, interaction, editNow)
@@ -701,18 +1093,17 @@ func TestHandleEditModal_LegacyForm(t *testing.T) {
 				}
 			})
 		}
+
+		t.Run(tt.name+"/a bystander", func(t *testing.T) {
+			fake := editSessionWith(scheduledLinkedEvent())
+			interaction := tt.submit(t, inGuild(newBystanderInteraction()))
+
+			runModalEdit(t, fake, interaction, editNow)
+
+			if !reflect.DeepEqual(fake.calls, editPermissionRejectedCalls) {
+				t.Fatalf("calls = %v, want %v", fake.calls, editPermissionRejectedCalls)
+			}
+			assertDeferredRejection(t, fake, GetI18n(discordgo.EnglishUS).PollEditNoPermission)
+		})
 	}
-
-	t.Run("a bystander", func(t *testing.T) {
-		fake := newEditSession()
-		interaction := withLegacyEditModalValues(t, inGuild(newBystanderInteraction()), tests[0].customID,
-			map[string]string{"date": "12/20"})
-
-		runModalEdit(t, fake, interaction, editNow)
-
-		if !reflect.DeepEqual(fake.calls, editPermissionRejectedCalls) {
-			t.Fatalf("calls = %v, want %v", fake.calls, editPermissionRejectedCalls)
-		}
-		assertDeferredRejection(t, fake, GetI18n(discordgo.EnglishUS).PollEditNoPermission)
-	})
 }

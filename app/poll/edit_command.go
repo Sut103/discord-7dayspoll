@@ -9,55 +9,45 @@ import (
 	"log"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/bwmarrin/discordgo"
 )
 
 const (
-	editCustomIDPrefix    = "poll-edit:"
-	editDescriptionField  = "description"
-	editLocationField     = "location"
-	editVoiceChannelField = "voice-channel"
-	editDateField         = "date"
-	editStartTimeField    = "start-time"
-	editEndTimeField      = "end-time"
-	editStartField        = "start"
-	startFieldMaxLength   = 20
-	shownValueDigestSize  = 4
-	clockLayout           = "15:04"
+	editCustomIDPrefix          = "poll-edit:"
+	editDescriptionField        = "description"
+	editLocationField           = "location"
+	editVoiceChannelField       = "voice-channel"
+	editDateField               = "date"
+	editStartTimeField          = "start-time"
+	editEndTimeField            = "end-time"
+	scheduleInputMaxLength      = 10
+	shownValueDigestSize        = 4
+	clockLayout                 = "15:04"
+	labelDescriptionMaxLength   = 100
+	labelDescriptionEllipsis    = "…"
+	shownVoiceChannelTimeBudget = 2 * time.Second
 )
 
-// Bounds the lookup of the event's voice channel so that the modal still opens within Discord's
-// 3-second response window after the event itself has been fetched.
-const shownVoiceChannelTimeout = time.Second
+// Forms opened before this layout carry no version and are told apart by it, since their number of
+// shown values says nothing reliable about which fields they had.
+const editFormVersion = "v3:"
 
-// The order fixes where each shown value's digest sits in the modal's custom ID. The start field is
-// tracked as its date and time so that changing one leaves the other free to follow concurrent edits.
-var editModalShownValues = []string{editDescriptionField, editLocationField, editVoiceChannelField, editDateField, editStartTimeField, editEndTimeField}
+// The order fixes where each shown value's digest sits in the modal's custom ID.
+var editModalShownValues = []string{editDateField, editStartTimeField, editEndTimeField, editVoiceChannelField, editDescriptionField}
 
 type eventEditInput struct {
-	description       *string
-	location          *string
-	voiceChannel      *string
-	schedule          scheduleInput
-	malformedSchedule bool
-	outdatedForm      bool
-	fromForm          bool
-}
-
-func (in eventEditInput) invalidFormat(i18n I18n) string {
-	if in.fromForm {
-		return i18n.PollEditFormInvalidFormat
-	}
-	return i18n.PollEditInvalidFormat
+	description  *string
+	location     *string
+	voiceChannel *string
+	schedule     scheduleInput
+	outdatedForm bool
 }
 
 func (in eventEditInput) rejection(i18n I18n) string {
 	if in.outdatedForm {
 		return i18n.PollEditFormOutdated
-	}
-	if in.malformedSchedule {
-		return in.invalidFormat(i18n)
 	}
 	if in.description == nil && in.location == nil && in.voiceChannel == nil && !in.schedule.specified() {
 		return i18n.PollEditNothingToChange
@@ -141,6 +131,12 @@ func EditSlashCommand() *discordgo.ApplicationCommand {
 }
 
 func EditFromMessage(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
+	return editFromMessage(session, interaction, botUserID, time.Now().Add(shownVoiceChannelTimeBudget))
+}
+
+// The voice channel lookup must end by voiceCheckDeadline so that the modal still opens within
+// Discord's 3-second response window, whatever time fetching the event took.
+func editFromMessage(session pollSession, interaction *discordgo.Interaction, botUserID string, voiceCheckDeadline time.Time) error {
 	i18n := GetI18n(interaction.Locale)
 	message, failure := targetFromMessageCommand(interaction, i18n)
 	if message == nil {
@@ -156,13 +152,13 @@ func EditFromMessage(session pollSession, interaction *discordgo.Interaction, bo
 		return respondEphemeral(session, interaction, i18n.PollEditFailed)
 	}
 	description, _ := splitEventDescription(event.Description, buildMessageURL(interaction.GuildID, message.ChannelID, message.ID))
-	shown := shownModalValues(description, event, location, shownVoiceChannel(session, interaction, event, time.Now()))
+	shown := shownModalValues(description, event, location, shownVoiceChannel(session, interaction, event, voiceCheckDeadline))
 	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseModal,
 		Data: &discordgo.InteractionResponseData{
 			CustomID:   editModalCustomID(message.ID, shown),
 			Title:      i18n.PollEditModalTitle,
-			Components: editModalInputs(i18n, shown),
+			Components: editModalInputs(i18n, shown, voiceChannelDescription(i18n, event)),
 		},
 	})
 }
@@ -232,43 +228,23 @@ func modalEditInput(submitted, shownDigests map[string]string) eventEditInput {
 	changed := func(field, value string) bool {
 		return value != "" && shownValueDigest(value) != shownDigests[field]
 	}
-	input := eventEditInput{fromForm: true}
-	for _, field := range []string{editDescriptionField, editLocationField, editVoiceChannelField} {
-		if value := submitted[field]; changed(field, value) {
-			switch field {
-			case editDescriptionField:
-				input.description = &value
-			case editLocationField:
-				input.location = &value
-			case editVoiceChannelField:
-				input.voiceChannel = &value
-			}
-		}
+	var input eventEditInput
+	if value := submitted[editDescriptionField]; changed(editDescriptionField, value) {
+		input.description = &value
 	}
-	if start := strings.TrimSpace(submitted[editStartField]); start != "" {
-		date, clock, ok := splitStartField(start)
-		if !ok {
-			input.malformedSchedule = true
-		}
-		if changed(editDateField, date) {
-			input.schedule.date = date
-		}
-		if changed(editStartTimeField, normalizeClock(clock)) {
-			input.schedule.startTime = clock
-		}
+	if value := submitted[editVoiceChannelField]; changed(editVoiceChannelField, value) {
+		input.voiceChannel = &value
+	}
+	if date := strings.TrimSpace(submitted[editDateField]); changed(editDateField, date) {
+		input.schedule.date = date
+	}
+	if start := strings.TrimSpace(submitted[editStartTimeField]); changed(editStartTimeField, normalizeClock(start)) {
+		input.schedule.startTime = start
 	}
 	if end := strings.TrimSpace(submitted[editEndTimeField]); changed(editEndTimeField, normalizeClock(end)) {
 		input.schedule.endTime = end
 	}
 	return input
-}
-
-func splitStartField(value string) (date, clock string, ok bool) {
-	parts := strings.FieldsFunc(value, func(r rune) bool { return r == ' ' })
-	if len(parts) != 2 {
-		return "", "", false
-	}
-	return parts[0], parts[1], true
 }
 
 // A time is compared by what it means, so 9:00 entered over a shown 09:00 is not a change.
@@ -282,15 +258,18 @@ func normalizeClock(value string) string {
 
 // Only the invoker's access decides what is shown, so a channel they cannot view is never revealed and
 // a slow or failed lookup leaves it unselected rather than delaying the modal.
-func shownVoiceChannel(session pollSession, interaction *discordgo.Interaction, event *discordgo.GuildScheduledEvent, now time.Time) string {
+func shownVoiceChannel(session pollSession, interaction *discordgo.Interaction, event *discordgo.GuildScheduledEvent, deadline time.Time) string {
 	if event.EntityType != discordgo.GuildScheduledEventEntityTypeVoice || event.ChannelID == "" {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), shownVoiceChannelTimeout)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
+	if ctx.Err() != nil {
+		return ""
+	}
 	joinable := make(chan bool, 1)
 	go func() {
-		_, _, access := checkInvokerVoiceAccess(session, interaction.GuildID, event.ChannelID, interaction.Member, now, discordgo.WithContext(ctx))
+		_, _, access := checkInvokerVoiceAccess(session, interaction.GuildID, event.ChannelID, interaction.Member, time.Now(), discordgo.WithContext(ctx))
 		joinable <- access == voiceAccessGranted
 	}()
 	select {
@@ -302,6 +281,41 @@ func shownVoiceChannel(session pollSession, interaction *discordgo.Interaction, 
 	case <-ctx.Done():
 		return ""
 	}
+}
+
+// The form has no room for a text location, so the current one is shown only to point to /poll-edit.
+// A voice channel is never named here, since the invoker may not be allowed to view it.
+func voiceChannelDescription(i18n I18n, event *discordgo.GuildScheduledEvent) string {
+	location := strings.TrimSpace(event.EntityMetadata.Location)
+	if event.EntityType != discordgo.GuildScheduledEventEntityTypeExternal || location == "" {
+		return i18n.PollEditVoiceChannelHint
+	}
+	return fitLabelDescription(i18n.PollEditVoiceChannelCurrentText, location)
+}
+
+// Discord does not document whether it counts code points or UTF-16 units, so the larger UTF-16
+// count is kept within the limit.
+func fitLabelDescription(format, value string) string {
+	if text := fmt.Sprintf(format, value); utf16Length(text) <= labelDescriptionMaxLength {
+		return text
+	}
+	room := labelDescriptionMaxLength - utf16Length(fmt.Sprintf(format, labelDescriptionEllipsis))
+	var kept strings.Builder
+	for _, r := range value {
+		if room -= utf16.RuneLen(r); room < 0 {
+			break
+		}
+		kept.WriteRune(r)
+	}
+	return fmt.Sprintf(format, kept.String()+labelDescriptionEllipsis)
+}
+
+func utf16Length(s string) int {
+	length := 0
+	for _, r := range s {
+		length += utf16.RuneLen(r)
+	}
+	return length
 }
 
 func editableEvent(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n) (*discordgo.GuildScheduledEvent, string) {
@@ -404,7 +418,7 @@ func planEventEdit(event *discordgo.GuildScheduledEvent, pollURL string, input e
 	if input.schedule.specified() {
 		start, end, err := resolveSchedule(event, input.schedule, now)
 		if err != nil {
-			return plan, scheduleRejection(err, input.invalidFormat(i18n), i18n)
+			return plan, scheduleRejection(err, i18n.PollEditInvalidFormat, i18n)
 		}
 		plan.params.ScheduledStartTime = &start
 		plan.params.ScheduledEndTime = end
@@ -512,18 +526,14 @@ func collectModalInputs(values map[string]string, components []discordgo.Message
 func shownModalValues(description string, event *discordgo.GuildScheduledEvent, location *time.Location, voiceChannelID string) map[string]string {
 	start, end := currentSchedule(event, location)
 	shown := map[string]string{
-		editDescriptionField:  description,
-		editLocationField:     "",
-		editVoiceChannelField: voiceChannelID,
 		editDateField:         start.Format("01/02"),
 		editStartTimeField:    start.Format(clockLayout),
 		editEndTimeField:      "",
+		editVoiceChannelField: voiceChannelID,
+		editDescriptionField:  description,
 	}
 	if end != nil {
 		shown[editEndTimeField] = end.Format(clockLayout)
-	}
-	if event.EntityType == discordgo.GuildScheduledEventEntityTypeExternal {
-		shown[editLocationField] = event.EntityMetadata.Location
 	}
 	return shown
 }
@@ -539,22 +549,23 @@ func editModalCustomID(messageID string, shown map[string]string) string {
 	for _, field := range editModalShownValues {
 		digests.WriteString(shownValueDigest(shown[field]))
 	}
-	return editCustomIDPrefix + messageID + ":" + digests.String()
+	return editCustomIDPrefix + editFormVersion + messageID + ":" + digests.String()
 }
 
-// Modals opened before the start field existed carry fewer digests, or none, and come back as nil
-// shown digests so that their separate date and time fields are never read as something else.
+// Modals of an earlier layout come back as nil shown digests, so their fields are never read as
+// fields of this one.
 func parseEditModalCustomID(customID string) (messageID string, shownDigests map[string]string, ok bool) {
 	rest, found := strings.CutPrefix(customID, editCustomIDPrefix)
 	if !found {
 		return "", nil, false
 	}
+	rest, current := strings.CutPrefix(rest, editFormVersion)
 	messageID, digests, _ := strings.Cut(rest, ":")
 	if !messageIDPattern.MatchString(messageID) {
 		return "", nil, false
 	}
 	digestLength := hex.EncodedLen(shownValueDigestSize)
-	if len(digests) != digestLength*len(editModalShownValues) {
+	if !current || len(digests) != digestLength*len(editModalShownValues) {
 		return messageID, nil, true
 	}
 	shownDigests = map[string]string{}
@@ -564,29 +575,30 @@ func parseEditModalCustomID(customID string) (messageID string, shownDigests map
 	return messageID, shownDigests, true
 }
 
-func editModalInputs(i18n I18n, shown map[string]string) []discordgo.MessageComponent {
-	text := func(field, label string, style discordgo.TextInputStyle, maxLength int, value string) discordgo.MessageComponent {
+func editModalInputs(i18n I18n, shown map[string]string, voiceChannelDescription string) []discordgo.MessageComponent {
+	text := func(field, label, description string, style discordgo.TextInputStyle, maxLength int) discordgo.MessageComponent {
 		return discordgo.Label{
-			Label: label,
+			Label:       label,
+			Description: description,
 			Component: discordgo.TextInput{
 				CustomID:  field,
 				Style:     style,
-				Value:     value,
+				Value:     shown[field],
 				Required:  new(bool),
 				MaxLength: maxLength,
 			},
 		}
 	}
 	return []discordgo.MessageComponent{
-		text(editDescriptionField, i18n.PollEditDescriptionLabel, discordgo.TextInputParagraph, eventDescriptionMaxLength, shown[editDescriptionField]),
-		text(editLocationField, i18n.PollEditLocationLabel, discordgo.TextInputShort, eventLocationMaxLength, shown[editLocationField]),
+		text(editDateField, i18n.PollEditDateLabel, i18n.PollEditDateDescription, discordgo.TextInputShort, scheduleInputMaxLength),
+		text(editStartTimeField, i18n.PollEditStartTimeLabel, i18n.PollEditStartTimeDescription, discordgo.TextInputShort, scheduleInputMaxLength),
+		text(editEndTimeField, i18n.PollEditEndTimeLabel, i18n.PollEditEndTimeDescription, discordgo.TextInputShort, scheduleInputMaxLength),
 		discordgo.Label{
 			Label:       i18n.PollEditVoiceChannelLabel,
-			Description: i18n.PollEditVoiceChannelDescription,
+			Description: voiceChannelDescription,
 			Component:   voiceChannelSelect{customID: editVoiceChannelField, channelID: shown[editVoiceChannelField]},
 		},
-		text(editStartField, i18n.PollEditStartLabel, discordgo.TextInputShort, startFieldMaxLength, shown[editDateField]+" "+shown[editStartTimeField]),
-		text(editEndTimeField, i18n.PollEditEndTimeLabel, discordgo.TextInputShort, timeFieldMaxLength, shown[editEndTimeField]),
+		text(editDescriptionField, i18n.PollEditDescriptionLabel, "", discordgo.TextInputParagraph, eventDescriptionMaxLength),
 	}
 }
 
