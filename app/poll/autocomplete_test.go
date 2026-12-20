@@ -600,7 +600,7 @@ func TestEditAutocomplete_SharesCacheWithPollEndAndDelete(t *testing.T) {
 		t.Fatalf("deleteAutocomplete returned unexpected error: %v", err)
 	}
 	if got := len(autocompleteChoices(t, fake)); got != 2 {
-		t.Errorf("poll-delete choices = %d, want both polls from the shared cache", got)
+		t.Errorf("poll-cancel choices = %d, want both polls from the shared cache", got)
 	}
 	if err := cache.editAutocomplete(fake, newEditAutocompleteInteraction(focusedOption("message", "")), testBotUserID); err != nil {
 		t.Fatalf("editAutocomplete returned unexpected error: %v", err)

@@ -84,9 +84,9 @@ func TestSlashCommandDescriptions(t *testing.T) {
 			options: []descriptionCase{messageOption},
 		},
 		{
-			name:    "poll-delete",
+			name:    "poll-cancel",
 			cmd:     DeleteSlashCommand(),
-			command: descriptionCase{"poll-delete", "Delete your poll and its event, or just the event after the poll ends", "投票とイベントを削除する（投票終了後はイベントのみ削除）"},
+			command: descriptionCase{"poll-cancel", "Cancel your event: delete the poll and its event, or only the event after the poll ends", "イベントを中止する（投票終了前は投票とイベントを削除、終了後はイベントのみ削除）"},
 			options: []descriptionCase{messageOption},
 		},
 		{

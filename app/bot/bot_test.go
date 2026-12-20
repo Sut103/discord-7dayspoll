@@ -89,12 +89,12 @@ func TestResolveCommandKind_PollDelete(t *testing.T) {
 	}{
 		{
 			name:     "the message command maps to the message delete-poll kind",
-			input:    "Delete Poll or Event",
+			input:    "Cancel Event",
 			wantKind: commandKindDeletePollMessage,
 		},
 		{
-			name:     "poll-delete maps to the slash delete-poll kind",
-			input:    "poll-delete",
+			name:     "poll-cancel maps to the slash delete-poll kind",
+			input:    "poll-cancel",
 			wantKind: commandKindDeletePollSlash,
 		},
 	}
@@ -109,6 +109,17 @@ func TestResolveCommandKind_PollDelete(t *testing.T) {
 				t.Fatalf("resolveCommandKind(%q) kind = %q, want %q", tt.input, gotKind, tt.wantKind)
 			}
 		})
+	}
+}
+
+func TestResolveCommandKind_RetiredDeleteNamesAreUnknown(t *testing.T) {
+	for _, name := range []string{"Delete Poll or Event", "投票またはイベントを削除", "poll-delete"} {
+		if kind, ok := resolveCommandKind(name); ok {
+			t.Errorf("resolveCommandKind(%q) = %q, want unknown", name, kind)
+		}
+		if kind, ok := resolveAutocompleteKind(name); ok {
+			t.Errorf("resolveAutocompleteKind(%q) = %q, want unknown", name, kind)
+		}
 	}
 }
 
@@ -151,7 +162,7 @@ func TestResolveAutocompleteKind(t *testing.T) {
 		wantOk   bool
 	}{
 		{name: "poll-end has end autocomplete", input: "poll-end", wantKind: autocompleteKindEnd, wantOk: true},
-		{name: "poll-delete has delete autocomplete", input: "poll-delete", wantKind: autocompleteKindDelete, wantOk: true},
+		{name: "poll-cancel has delete autocomplete", input: "poll-cancel", wantKind: autocompleteKindDelete, wantOk: true},
 		{name: "poll-edit has edit autocomplete", input: "poll-edit", wantKind: autocompleteKindEdit, wantOk: true},
 		{name: "poll has no autocomplete", input: "poll", wantOk: false},
 		{name: "unknown command has no autocomplete", input: "unknown-command", wantOk: false},
