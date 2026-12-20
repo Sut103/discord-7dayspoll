@@ -493,27 +493,28 @@ func TestHandleEditModal_UnchangedPartsKeepCurrentValues(t *testing.T) {
 
 func TestHandleEditModal_InputRejections(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
+	const formInvalidFormat = "Enter the start as MM/DD HH:MM (date and time separated by a space) and the end time as HH:MM (24-hour)."
 
 	tests := []struct {
 		name       string
 		start, end string
 		want       string
 	}{
-		{"a date with dashes", "12-20 00:00", "", i18n.PollEditInvalidFormat},
-		{"a month out of range", "13/01 00:00", "", i18n.PollEditInvalidFormat},
-		{"a day out of range", "12/32 00:00", "", i18n.PollEditInvalidFormat},
-		{"a date that does not exist", "11/31 00:00", "", i18n.PollEditInvalidFormat},
-		{"a date with a year", "2026/12/20 00:00", "", i18n.PollEditInvalidFormat},
-		{"an hour out of range", "12/10 24:00", "", i18n.PollEditInvalidFormat},
-		{"a 12-hour time", "12/10 7pm", "", i18n.PollEditInvalidFormat},
-		{"a minute out of range", "", "21:60", i18n.PollEditInvalidFormat},
-		{"only a new date", "12/20", "", i18n.PollEditInvalidFormat},
-		{"only a new time", "19:00", "", i18n.PollEditInvalidFormat},
-		{"the shown date without its time", "12/10", "", i18n.PollEditInvalidFormat},
-		{"the date and time joined", "12/2019:00", "", i18n.PollEditInvalidFormat},
-		{"a full-width space between", "12/20\u300019:00", "", i18n.PollEditInvalidFormat},
-		{"a tab between", "12/20\t19:00", "", i18n.PollEditInvalidFormat},
-		{"an extra value", "12/20 19:00 21:00", "", i18n.PollEditInvalidFormat},
+		{"a date with dashes", "12-20 00:00", "", formInvalidFormat},
+		{"a month out of range", "13/01 00:00", "", formInvalidFormat},
+		{"a day out of range", "12/32 00:00", "", formInvalidFormat},
+		{"a date that does not exist", "11/31 00:00", "", formInvalidFormat},
+		{"a date with a year", "2026/12/20 00:00", "", formInvalidFormat},
+		{"an hour out of range", "12/10 24:00", "", formInvalidFormat},
+		{"a 12-hour time", "12/10 7pm", "", formInvalidFormat},
+		{"a minute out of range", "", "21:60", formInvalidFormat},
+		{"only a new date", "12/20", "", formInvalidFormat},
+		{"only a new time", "19:00", "", formInvalidFormat},
+		{"the shown date without its time", "12/10", "", formInvalidFormat},
+		{"the date and time joined", "12/2019:00", "", formInvalidFormat},
+		{"a full-width space between", "12/20\u300019:00", "", formInvalidFormat},
+		{"a tab between", "12/20\t19:00", "", formInvalidFormat},
+		{"an extra value", "12/20 19:00 21:00", "", formInvalidFormat},
 		{"a start after the end", "12/20 21:00", "19:00", i18n.PollEditInvalidRange},
 		{"a start equal to the end", "12/20 19:00", "19:00", i18n.PollEditInvalidRange},
 		{"a start after the kept end", "", "00:00", i18n.PollEditInvalidRange},
@@ -531,6 +532,31 @@ func TestHandleEditModal_InputRejections(t *testing.T) {
 
 			assertNotEdited(t, fake)
 			assertDeferredRejection(t, fake, tt.want)
+		})
+	}
+}
+
+func TestHandleEditModal_InvalidFormatInJapanese(t *testing.T) {
+	const want = "開始日時はMM/DD HH:MM（日付と時刻を半角スペースで区切る）、終了時刻はHH:MM（24時間制）の形式で入力してください。"
+	for _, tt := range []struct {
+		name       string
+		start, end string
+	}{
+		{"a start without its time", "12/20", ""},
+		{"a start that is not a date", "13/01 00:00", ""},
+		{"an end that is not a time", "", "21:60"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newEditSession()
+			interaction := editModalSubmission(t, tt.start, tt.end)
+			interaction.Locale = discordgo.Japanese
+
+			if err := handleEditModal(fake, interaction, testBotUserID, editNow); err != nil {
+				t.Fatalf("handleEditModal returned unexpected error: %v", err)
+			}
+
+			assertNotEdited(t, fake)
+			assertDeferredRejection(t, fake, want)
 		})
 	}
 }
