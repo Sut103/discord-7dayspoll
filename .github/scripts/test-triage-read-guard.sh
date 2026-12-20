@@ -160,14 +160,27 @@ if no_storage_exists; then
   expect_allow "no storage: Bash cat" "$(call Bash "$root" "$(bash_in 'cat /etc/hostname | head -n 1')")"
   expect_allow "no storage: Bash mentioning the rule name" "$(call Bash "$root" "$(bash_in 'grep -n triage-issue-labels .claude/skills/triage-issue-labels/SKILL.md')")"
   expect_allow "no storage: unparsable input" '{"tool_name": "Read",'
-  expect_deny "no storage: create and read in one command" "$(call Bash "$root" "$(bash_in 'tr="$(mktemp -d /tmp/triage-issue-labels.XXXXXXXXXX)" && mkdir -p "$tr/untrusted/issue-1" && gh api repos/o/r/issues/1 --jq .body > "$tr/untrusted/issue-1/body.txt" && cat "$tr/untrusted/issue-1/body.txt"')")"
-  expect_deny "no storage: literal storage path" "$(call Bash "$root" "$(bash_in 'cat /tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt')")"
-  expect_deny "no storage: Read of a literal storage path" "$(call Read "$root" "$(read_in /tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt)")"
+  expect_allow "no storage: unparsable input naming the rule" '{"tool_name": "Read", "tool_input": {"file_path": "/tmp/triage-issue-labels.AbCdEf1234/untrusted/'
+  expect_allow "no storage: create and read in one command" "$(call Bash "$root" "$(bash_in 'tr="$(mktemp -d /tmp/triage-issue-labels.XXXXXXXXXX)" && mkdir -p "$tr/untrusted/issue-1" && gh api repos/o/r/issues/1 --jq .body > "$tr/untrusted/issue-1/body.txt" && cat "$tr/untrusted/issue-1/body.txt"')")"
+  expect_allow "no storage: literal path matching the rule" "$(call Bash "$root" "$(bash_in 'cat /tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt')")"
+  expect_allow "no storage: Read of a literal path matching the rule" "$(call Read "$root" "$(read_in /tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt)")"
+  for c in 'for f in $(git ls-files .claude); do grep -l triage-issue-labels "$f"; done' \
+    'cd "$(git rev-parse --show-toplevel)" && grep -rn triage-issue-labels .claude' \
+    'grep -n triage-issue-labels "$SOME_UNSET_VAR_X"/CLAUDE.md' \
+    'rg -n triage-issue-labels .claude .github' 'cat .claude/skills/triage-issue-labels/SKILL.md | head -n 20' \
+    'x=$((1 << 2))
+grep -n triage-issue-labels CLAUDE.md'; do
+    expect_allow "no storage, maintaining the rule: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+  done
+  expect_allow "no storage: Read of the skill" "$(call Read "$root" "$(read_in "$root/.claude/skills/triage-issue-labels/SKILL.md")")"
+  expect_allow "no storage: Grep for the rule name" "$(call Grep "$root" "$(grep_in triage-issue-labels "$root/.claude")")"
+  expect_allow "no storage: Glob of the skill" "$(call Glob "$root" "$(glob_in '.claude/skills/triage-issue-labels/**')")"
 
   hook_path="$nojq_bin"
   expect_allow "no storage, no jq: Read" "$(call Read "$root" "$(read_in "$root/README.md")")"
   expect_allow "no storage, no jq: Bash" "$(call Bash "$root" "$(bash_in 'grep -rn foo /tmp')")"
-  expect_deny "no storage, no jq: command naming the rule" "$(call Bash "$root" "$(bash_in 'cat /tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt')")"
+  expect_allow "no storage, no jq: command naming the rule" "$(call Bash "$root" "$(bash_in 'grep -rn triage-issue-labels .claude')")"
+  expect_allow "no storage, no jq: Read of the skill" "$(call Read "$root" "$(read_in "$root/.claude/skills/triage-issue-labels/SKILL.md")")"
   hook_path="$minimal_bin"
   expect_allow "no storage, only a shell: Read" "$(call Read "$root" "$(read_in "$root/README.md")")"
   expect_allow "no storage, only a shell: Bash" "$(call Bash "$root" "$(bash_in 'go test ./...')")"
@@ -231,6 +244,17 @@ expect_deny "bash: relative path with cwd in run directory" "$(call Bash "$tr" "
 expect_deny "bash: recursive grep from cwd" "$(call Bash "$tr" "$(bash_in 'grep -rn SYNTHETIC .')")"
 expect_deny "bash: unterminated quote naming storage" "$(call Bash "$root" "$(bash_in "cat '$f")")"
 expect_deny "bash: unknown path from command substitution" "$(call Bash "$root" "$(bash_in 'cat "$(ls -d /tmp/triage-issue-labels.*)/untrusted/issue-1/title.txt"')")"
+for c in "x=\$((1 << 2))
+cat '$f'" "(( y = 1 << 2 ))
+cat '$f'" "let 'y = 1 << 2'
+cat '$f'" "cat <<EOF > /dev/null
+x
+cat '$f'" "cat <<EOF > /dev/null" "x=\$(( \$(cat '$f') << 1 ))" "((cat '$f') )" "for ((i = 0; i << 1; i++)); do cat '$f'; done"; do
+  expect_deny "bash, read after a shift or an unterminated heredoc: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
+for c in "cat {,}$f" "cat {/,}${f#/}" "head {,,}$s/issue-1/body.txt"; do
+  expect_deny "bash, brace expansion before the first slash: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
 expect_deny "Monitor-style command" "$(call Monitor "$root" "$(bash_in "tail -f '$f'")")"
 
 printf '%s\n' "$f" > "$tr/list.txt"
@@ -327,7 +351,10 @@ for c in 'cd app && go build ./... && go vet ./... && go test -race ./...' 'grep
   "awk -F/ '{print \$1}' README.md" 'p=$((1 + 1)); echo "$p"' "cat <<'EOF' > /dev/null
 it's a heredoc mentioning cat
 EOF
-echo done" 'tail -n 5 /tmp/other.log'; do
+echo done" 'tail -n 5 /tmp/other.log' 'x=$((1 << 2)); (( y = x << 1 ))
+echo "$x $y"' 'for ((i = 0; i < 2; i++)); do echo "$i"; done' "cat <<'EOF' > /dev/null
+a heredoc whose delimiter ends the input
+EOF" 'cat {a,b}.txt'; do
   expect_allow "bash: $c" "$(call Bash "$root" "$(bash_in "$c")")"
 done
 
@@ -350,9 +377,10 @@ expect_allow "bash: repeatedly doubled variable finishes in time" "$(call Bash "
 many_refs="a=$(printf 'x%.0s' $(seq 1 4000)); echo $(printf '$a%.0s' $(seq 1 2000))"
 expect_allow "bash: many references to a long variable finish in time" "$(call Bash "$root" "$(bash_in "$many_refs")")"
 
-hook_timeout=$(jq -r '[.hooks.PreToolUse[]?.hooks[]? | select(.type == "command" and (.command | contains("triage-read-guard")))] | first | .timeout // 15' "$settings" 2> /dev/null || echo 15)
+hook_timeout=$(jq -r '[.hooks.PreToolUse[]?.hooks[]? | select(.type == "command" and (.command | contains("triage-read-guard")))] | first | .timeout | numbers' "$settings" 2> /dev/null)
+check "settings: guard timeout is a whole number of seconds" test -n "$(printf '%s' "$hook_timeout" | grep -xE '[0-9]+')"
 elapsed=0
-denied_within_hook_timeout() { denied_with_fixed_message && [ "$elapsed" -lt "$hook_timeout" ]; }
+denied_within_hook_timeout() { denied_with_fixed_message && [[ $hook_timeout =~ ^[0-9]+$ ]] && [ "$elapsed" -lt "$hook_timeout" ]; }
 expect_deny_within_hook_timeout() {
   local name=$1 start=$SECONDS
   run "$2"
