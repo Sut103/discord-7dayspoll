@@ -65,7 +65,7 @@ func canJoinVoice(guild *discordgo.Guild, channel *discordgo.Channel, userID str
 	return channelPermissions(guild, channel, userID, member, now)&voiceChannelAccess == voiceChannelAccess
 }
 
-// Interaction payloads in discordgo v0.29.0 drop the invoker's resolved channel permissions, so they
+// Interaction payloads decoded by discordgo drop the invoker's resolved channel permissions, so they
 // are computed here from the guild's roles and the channel's overwrites.
 func channelPermissions(guild *discordgo.Guild, channel *discordgo.Channel, userID string, member *discordgo.Member, now time.Time) int64 {
 	if userID == guild.OwnerID {

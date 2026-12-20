@@ -477,7 +477,7 @@ func editModalInputs(i18n I18n, shown map[string]string) []discordgo.MessageComp
 					Label:     label,
 					Style:     style,
 					Value:     shown[field],
-					Required:  false,
+					Required:  new(bool),
 					MaxLength: maxLength,
 				},
 			},
