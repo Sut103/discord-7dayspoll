@@ -38,6 +38,7 @@ def variable_end: "\u0002";
 def unknown_mark: "\u0003";
 def lexer_marks: "[\u0001-\u0003]";
 def storage_roots: $ARGS.positional;
+def is_identifier: test("^[A-Za-z_][A-Za-z0-9_]*$");
 
 def path_parts: split("/") | map(select(. != ""));
 def is_run_dir_name: startswith($storage_run_prefix) and length > ($storage_run_prefix | length);
@@ -118,7 +119,7 @@ def toggle_backquote: if in_backquote then close_nested else open_nested("backqu
 def end_variable:
   append_to_word(variable_start + .variable_name + variable_end) | .mode = .mode_before_variable | .variable_name = "";
 def end_braced_variable:
-  (if (.variable_name | test("^[A-Za-z_][A-Za-z0-9_]*$")) then append_to_word(variable_start + .variable_name + variable_end)
+  (if (.variable_name | is_identifier) then append_to_word(variable_start + .variable_name + variable_end)
    else append_to_word(unknown_mark) end)
   | .mode = .mode_before_variable | .variable_name = "";
 def after_dollar($next):
@@ -243,26 +244,39 @@ def split_commands:
       end;
     .completed // empty);
 
+def max_expanded_length: 4096;
+def variable_value($name; $vars; $cwd):
+  if $name == "PWD" then ($cwd // unknown_mark)
+  elif ($vars | has($name)) then $vars[$name]
+  else ($ENV[$name] // unknown_mark) end;
+def expand_variables($vars; $cwd):
+  split(variable_start) as $pieces
+  | reduce $pieces[1:][] as $piece ($pieces[0] // "";
+      if length > max_expanded_length then .
+      else ($piece | split(variable_end)) as [$name, $rest]
+        | . + variable_value($name; $vars; $cwd) + $rest
+      end)
+  | if ($pieces | length) > 1 and length > max_expanded_length then unknown_mark else . end;
+
 def expand($vars; $cwd):
   .tilde as $tilde | .glob as $glob
-  | (.text | gsub(variable_start + "(?<name>[^" + variable_end + "]*)" + variable_end;
-      (.name as $name | if $name == "PWD" then ($cwd // unknown_mark)
-                        elif ($vars | has($name)) then $vars[$name]
-                        else ($ENV[$name] // "") end))) as $expanded
+  | (.text | expand_variables($vars; $cwd)) as $expanded
   | (if $tilde and ($expanded == "~" or ($expanded | startswith("~/"))) then
        (($ENV.HOME // unknown_mark) + ($expanded | ltrimstr("~")))
      else $expanded end) as $value
-  | {text: .text, value: ($value | gsub(unknown_mark; "")), unknown: ($value | contains(unknown_mark)), glob: $glob};
+  | {text: .text, value: ($value | split(unknown_mark) | join("")), unknown: ($value | contains(unknown_mark)), glob: $glob};
 
-def is_terminal: test("^/dev/(stdout|stderr|tty|console|fd/|pts/)|^/proc/[^/]+/fd/");
-def stdout_goes_to_file($redirects):
+def is_standard_stream: test("^/dev/(stdin|stdout|stderr|tty|console|fd/|pts/)|^/proc/(.*/)?fd/");
+def writes_to_standard_stream($cwd):
+  .unknown or (.value | normalize($cwd) | . == null or is_standard_stream);
+def stdout_goes_to_file($redirects; $cwd):
   reduce $redirects[] as $r ("terminal";
     if ($r.operator | IN(">", ">>", ">|")) and ($r.fd | IN("", "1")) or ($r.operator | IN("&>", "&>>")) then
-      (if $r.target.unknown or ($r.target.value | is_terminal) then "terminal" else "file" end)
+      (if $r.target | writes_to_standard_stream($cwd) then "terminal" else "file" end)
     elif $r.operator == ">&" and ($r.fd | IN("", "1")) then
       (if $r.target.value == "1" then .
        elif $r.target.value == "-" then "file"
-       elif $r.target.unknown or ($r.target.value | test("^[0-9]+$")) or ($r.target.value | is_terminal) then "terminal"
+       elif ($r.target.value | test("^[0-9]+$")) or ($r.target | writes_to_standard_stream($cwd)) then "terminal"
        else "file" end)
     else . end) == "file";
 
@@ -291,27 +305,86 @@ def assign($word; $vars; $cwd):
 
 def basename: split("/") | .[-1];
 
+def wrapper_value_options:
+  {sudo: ["-u", "-g", "-C", "-p", "-r", "-t", "-T", "-U", "--user", "--group", "--close-from", "--host",
+          "--prompt", "--role", "--type", "--command-timeout", "--other-user"],
+   doas: ["-u", "-C"],
+   stdbuf: ["-i", "-o", "-e", "--input", "--output", "--error"],
+   timeout: ["-k", "-s", "--kill-after", "--signal"],
+   env: ["-u", "--unset"],
+   nice: ["-n", "--adjustment"],
+   ionice: ["-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"],
+   time: ["-f", "-o", "--format", "--output"],
+   exec: ["-a"]};
+def wrapper_uninterpretable_options:
+  {env: ["-C", "-S", "--chdir", "--split-string"], sudo: ["-D", "--chdir"]};
+
+def wrapper_option_kind($wrapper):
+  (wrapper_value_options | .[$wrapper] // []) as $value_options
+  | (wrapper_uninterpretable_options | .[$wrapper] // []) as $uninterpretable_options
+  | if startswith("--") then
+      sub("=.*$"; "") as $option
+      | if $option | IN($uninterpretable_options[]) then "uninterpretable"
+        elif ($option | IN($value_options[])) and (contains("=") | not) then "takes_next_word"
+        else "self_contained" end
+    else
+      (.[1:] | split("")) as $letters
+      | first(range(0; $letters | length) as $i
+              | ("-" + $letters[$i]) as $option
+              | select($option | IN($value_options[], $uninterpretable_options[]))
+              | if $option | IN($uninterpretable_options[]) then "uninterpretable"
+                elif $i == ($letters | length) - 1 then "takes_next_word"
+                else "self_contained" end)
+        // "self_contained"
+    end;
+
+def strip_wrapper_options($wrapper):
+  if length == 0 then {words: [], uninterpretable: false}
+  elif (.[0].value | startswith("-")) then
+    (if .[0].unknown then "uninterpretable" else .[0].value | wrapper_option_kind($wrapper) end) as $kind
+    | if $kind == "uninterpretable" then {words: [], uninterpretable: true}
+      elif $kind == "takes_next_word" then .[2:] | strip_wrapper_options($wrapper)
+      else .[1:] | strip_wrapper_options($wrapper) end
+  elif $wrapper == "env" and (.[0].text | is_assignment) then .[1:] | strip_wrapper_options($wrapper)
+  elif ($wrapper | IN("nice", "ionice")) and (.[0].value | test("^[0-9]+$")) then .[1:] | strip_wrapper_options($wrapper)
+  else {words: ., uninterpretable: false} end;
+
 def strip_wrappers:
-  if length == 0 or .[0].unknown then .
+  if length == 0 or .[0].unknown then {words: ., uninterpretable: false}
   else (.[0].value | basename) as $wrapper
     | if ($wrapper | IN(wrappers[])) then
-        .[1:]
-        | until(length == 0
-                or ((.[0].value | startswith("-"))
-                    or (($wrapper == "env") and (.[0].text | is_assignment))
-                    or (($wrapper | IN("nice", "ionice")) and (.[0].value | test("^[0-9]+$")))) | not;
-                .[1:])
-        | (if $wrapper == "timeout" and length > 0 then .[1:] else . end)
-        | strip_wrappers
-      else . end
+        (.[1:] | strip_wrapper_options($wrapper)) as $stripped
+        | if $stripped.uninterpretable then $stripped
+          else $stripped.words | (if $wrapper == "timeout" and length > 0 then .[1:] else . end) | strip_wrappers end
+      else {words: ., uninterpretable: false} end
   end;
+
+def strip_keywords:
+  until(length == 0 or (((.[0].text | IN(keywords[])) or .[0].text == "function") | not);
+        if .[0].text == "function" then .[2:] else .[1:] end);
+def loop_headers: ["for", "select"];
+def input_readers: {read: "REPLY", mapfile: "MAPFILE", readarray: "MAPFILE"};
+def mark_unknown($names): reduce $names[] as $name (.; .vars += {($name): unknown_mark});
+
+def positional_args:
+  reduce .[] as $arg ({after_end_of_options: false, args: []};
+    if .after_end_of_options then .args += [$arg]
+    elif ($arg.unknown | not) and $arg.value == "--" then .after_end_of_options = true
+    elif $arg.unknown or ($arg.value | startswith("-") | not) then .args += [$arg]
+    else . end)
+  | .args;
+def pattern_given_by_option:
+  any(.[]; (.unknown | not) and (.value | test("^-[A-Za-z]*[ef]|^--(regexp|file)(=|$)")));
 
 def reads_storage($command; $args; $inputs; $state):
   ($command | IN(recursive_by_default[]))
   or (($command | IN(grep_family[])) and any($args[];
         .value | test("^-[A-Za-z]*[rR]") or IN("--recursive", "--dereference-recursive", "--directories=recurse") or . == "recurse"))
   as $recursive
-  | ([$args[] | select(.unknown or (.value | startswith("-") | not))]
+  | ($args | positional_args) as $positional
+  | (if ($command | IN(grep_family[], recursive_by_default[])) and ($args | pattern_given_by_option | not) then $positional[1:]
+     else $positional end) as $operands
+  | ($operands
      + [$args[] | select(.unknown | not) | select(.value | contains("=")) | .value |= sub("^[^=]*="; "")]
      + $inputs
      + (if $recursive then [current_directory_word] else [] end)) as $candidates
@@ -339,13 +412,15 @@ def analyze($command_line; $state; $depth):
             | [$command.words[] | expand($before.vars; $before.cwd)] as $words
             | [$command.redirects[] | . + {target: (if .target == null then unknown_word else (.target | expand($before.vars; $before.cwd)) end)}] as $redirects
             | [$redirects[] | select(.operator | IN("<", "<>")) | .target] as $inputs
-            | stdout_goes_to_file($redirects) as $to_file
-            | ($words | until(length == 0 or ((.[0].text | IN(keywords[])) | not); .[1:])) as $words
+            | stdout_goes_to_file($redirects; $before.cwd) as $to_file
+            | ($words | strip_keywords) as $words
             | ($words | until(length == 0 or ((.[0].text | is_assignment) | not); .[1:])) as $after_assignments
             | reduce $words[:($words | length) - ($after_assignments | length)][] as $a (.; .vars = assign($a; .vars; $before.cwd))
-            | ($after_assignments | strip_wrappers) as $words
+            | ($after_assignments | strip_wrappers) as $stripped
+            | $stripped.words as $words
             | if ($inputs | length) > 0 and ($to_file | not)
                  and any($inputs[]; .unknown or ([.value | normalize($before.cwds[])] | any(. == null or in_storage))) then .deny = true
+              elif $stripped.uninterpretable then (if $to_file then . else .deny = true end)
               elif ($words | length) == 0 then .
               else
                 (if $words[0].unknown then null else ($words[0].value | basename) end) as $name
@@ -357,6 +432,10 @@ def analyze($command_line; $state; $depth):
                        else ($target.value | normalize($before.cwd)) end) as $new_cwd
                     | .cwd = $new_cwd | .cwds += [$new_cwd]
                   elif $name == "popd" then .cwd = null | .cwds += [null]
+                  elif $name != null and ($name | IN(loop_headers[])) then
+                    mark_unknown([$args[:1][] | .text | select(is_identifier)])
+                  elif $name != null and (input_readers | has($name)) then
+                    mark_unknown([$args[] | .text | select(is_identifier)] + [input_readers | .[$name]])
                   elif $name != null and ($name | IN(declarers[])) then
                     reduce ($args[] | select(.text | is_assignment)) as $a (.; .vars = assign($a; .vars; $before.cwd))
                   elif $name != null and ($name | IN(shells[])) then
