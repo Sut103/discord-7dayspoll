@@ -229,12 +229,7 @@ func executeDeletion(session pollSession, interaction *discordgo.Interaction, mo
 		return err
 	}
 
-	var notice string
-	if mode == deleteModeEvent {
-		notice = deletePollEvent(session, interaction.GuildID, message, botUserID).notice(i18n)
-	} else {
-		notice = deletePollWithEvent(session, interaction.GuildID, message, botUserID).notice(i18n)
-	}
+	notice := cancelAndAnnounce(session, interaction, mode, message, botUserID, i18n)
 	components := deleteButtons(i18n, mode, messageID, true)
 	_, err = session.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{
 		Content:    &notice,

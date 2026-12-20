@@ -32,6 +32,13 @@ type I18n struct {
 	PollDeleteEventFetchFailed      string
 	PollDeleteEventFailed           string
 	PollDeleteLinkFailed            string
+	PollCancelNoticeEventCanceled   string
+	PollCancelNoticeSomeCanceled    string
+	PollCancelNoticeEventItem       string
+	PollCancelNoticePollWithdrawn   string
+	PollCancelNoticeAlsoWithdrawn   string
+	PollCancelNoticePollKept        string
+	PollCancelNoticeFailed          string
 	PollEditNoPermission            string
 	PollEditEventNotFound           string
 	PollEditEventNotScheduled       string
@@ -81,8 +88,8 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollInvalidMessage:              "That doesn't look like a message in this channel. Use a message link or ID from this channel.",
 		PollTargetNotFound:              "That poll message could not be found in this channel.",
 		PollDeleteNoPermission:          "Only the poll's creator can cancel its event.",
-		PollDeleteConfirm:               "Cancel the event for the poll \"%s\"? The poll message, its linked event, and the event link message will be deleted.",
-		PollEventDeleteConfirm:          "Cancel the event for the poll \"%s\"? The linked event and the event link message will be deleted. The poll message and results will be kept.",
+		PollDeleteConfirm:               "Cancel the event for the poll \"%s\"? The poll message, its linked event, and the event link message will be deleted, and a cancellation notice will be posted in this channel.",
+		PollEventDeleteConfirm:          "Cancel the event for the poll \"%s\"? The linked event and the event link message will be deleted, and a cancellation notice will be posted in this channel. The poll message and results will be kept.",
 		PollDeleteConfirmLabel:          "Delete",
 		PollDeleteCancelLabel:           "Go back",
 		PollDeleteCanceled:              "Nothing was deleted.",
@@ -93,6 +100,13 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollDeleteEventFetchFailed:      "Failed to retrieve linked event information. Nothing was deleted. Please try again.",
 		PollDeleteEventFailed:           "The linked event could not be deleted. Please delete it manually.",
 		PollDeleteLinkFailed:            "The event link message could not be deleted. Please delete it manually.",
+		PollCancelNoticeEventCanceled:   "%s canceled the event for the poll \"%s\" (posted %s).",
+		PollCancelNoticeSomeCanceled:    "%s canceled the following events for the poll \"%s\" (posted %s):",
+		PollCancelNoticeEventItem:       "- %s (%s)",
+		PollCancelNoticePollWithdrawn:   "%s withdrew the poll \"%s\" (posted %s).",
+		PollCancelNoticeAlsoWithdrawn:   "The poll has been withdrawn as well.",
+		PollCancelNoticePollKept:        "The poll message and its results remain: %s",
+		PollCancelNoticeFailed:          "The announcement could not be posted in this channel.",
 		PollEditNoPermission:            "Only the poll's creator can edit its event.",
 		PollEditEventNotFound:           "This poll has no linked event.",
 		PollEditEventNotScheduled:       "The linked event has already started or ended and can no longer be edited.",
@@ -140,8 +154,8 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollInvalidMessage:              "このチャンネル内のメッセージとして認識できませんでした。このチャンネルのメッセージリンクかIDを指定してください。",
 		PollTargetNotFound:              "このチャンネルでその投票メッセージを見つけられませんでした。",
 		PollDeleteNoPermission:          "イベントを中止できるのは投票の投稿者のみです。",
-		PollDeleteConfirm:               "投票「%s」のイベントを中止しますか？投票メッセージ、紐付くイベント、イベントリンクのメッセージを削除します。",
-		PollEventDeleteConfirm:          "投票「%s」のイベントを中止しますか？紐付くイベントとイベントリンクのメッセージを削除します。投票メッセージと投票結果は残ります。",
+		PollDeleteConfirm:               "投票「%s」のイベントを中止しますか？投票メッセージ、紐付くイベント、イベントリンクのメッセージを削除し、このチャンネルに中止を告知します。",
+		PollEventDeleteConfirm:          "投票「%s」のイベントを中止しますか？紐付くイベントとイベントリンクのメッセージを削除し、このチャンネルに中止を告知します。投票メッセージと投票結果は残ります。",
 		PollDeleteConfirmLabel:          "削除する",
 		PollDeleteCancelLabel:           "取りやめる",
 		PollDeleteCanceled:              "何も削除せずに取りやめました。",
@@ -152,6 +166,13 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollDeleteEventFetchFailed:      "紐付くイベントの情報を取得できませんでした。何も削除されていません。もう一度お試しください。",
 		PollDeleteEventFailed:           "紐付くイベントを削除できませんでした。手動で削除してください。",
 		PollDeleteLinkFailed:            "イベントリンクのメッセージを削除できませんでした。手動で削除してください。",
+		PollCancelNoticeEventCanceled:   "%s さんが投票「%s」（%s 投稿）のイベントを中止しました。",
+		PollCancelNoticeSomeCanceled:    "%s さんが投票「%s」（%s 投稿）に紐付くイベントのうち、次のイベントを中止しました。",
+		PollCancelNoticeEventItem:       "- %s（%s）",
+		PollCancelNoticePollWithdrawn:   "%s さんが投票「%s」（%s 投稿）を取り下げました。",
+		PollCancelNoticeAlsoWithdrawn:   "投票も取り下げられました。",
+		PollCancelNoticePollKept:        "投票メッセージと投票結果は残ります: %s",
+		PollCancelNoticeFailed:          "このチャンネルに告知を投稿できませんでした。",
 		PollEditNoPermission:            "イベントを編集できるのは投票の投稿者のみです。",
 		PollEditEventNotFound:           "この投票に紐付くイベントがありません。",
 		PollEditEventNotScheduled:       "紐付くイベントはすでに開始または終了しているため、編集できません。",
