@@ -20,7 +20,7 @@ The bot can create polls with 2-7 potential dates starting from a specified date
 - Customizable poll duration (1-32 days)
 - Automatically creates a guild scheduled event linked to the poll
 - End a poll early, before its duration is up
-- Delete a poll and its event, or delete only the linked event after the poll ends
+- Cancel an event: delete the poll and its event, or delete only the linked event after the poll ends
 - Edit the linked event's description, location (a voice channel or text), and date and time
 
 ## How to use 7DaysPoll on your Discord server
@@ -53,17 +53,17 @@ A poll normally closes when its duration runs out. To close it sooner, either:
 
 Only the member who created the poll, or a member with the "Manage Messages" permission, can end it. `/poll-end` only accepts a message in the channel you run it from.
 
-### Deleting a poll or its event
-To remove a poll together with its linked event, or to remove only the linked event after the poll has ended, either:
+### Canceling an event
+To cancel an event by deleting its poll together with the linked event, or by deleting only the linked event after the poll has ended, either:
 
-- Right-click (long-press on mobile) the poll message and choose **Apps → Delete Poll or Event**
-- Run `/poll-delete message:[link or ID]` — start typing and the polls you created in the current channel, including ended ones, are offered as suggestions
+- Right-click (long-press on mobile) the poll message and choose **Apps → Cancel Event**
+- Run `/poll-cancel message:[link or ID]` — start typing and the polls you created in the current channel, including ended ones, are offered as suggestions
 
 While the poll is still open, pressing the confirmation button deletes the poll message, the linked scheduled event, and the message that links to the event. If the poll ends while the confirmation is open, pressing the confirmation button deletes nothing.
 
 After the poll has ended, pressing the confirmation button deletes only the linked scheduled event and the message that links to the event; the poll message and its results remain. If the ended poll has no linked event, nothing is deleted.
 
-Only the member who created the poll can delete it or its event. Unlike ending a poll, the "Manage Messages" permission does not allow deleting someone else's poll or event. `/poll-delete` only accepts a message in the channel you run it from.
+Only the member who created the poll can cancel its event. Unlike ending a poll, the "Manage Messages" permission does not allow canceling someone else's event. `/poll-cancel` only accepts a message in the channel you run it from.
 
 ### Editing an event
 To change the description, location, or date and time of the event linked to a poll, either:
@@ -73,7 +73,7 @@ To change the description, location, or date and time of the event linked to a p
 
 The location can be either a voice channel (`voice-channel`) or any text (`location` or the form's location field, up to 100 characters), but not both at once. You can switch between the two, or change to another voice channel or text, at any time. A text location needs an end time, so for an event without one, specify an end time as well. The description keeps the link to the poll message as its last line, and together with that link it must fit within Discord's 1,000-character limit. Blank or space-only values are rejected, and the description, location, and end time cannot be cleared.
 
-A voice channel you specify must be one in this server that you can view and connect to. The bot also needs the **View Channel** and **Connect** permissions in that voice channel, and keeps needing them while the event is held there: to correct the event after the poll ends, to edit it again, and to delete it. The invitation link above does not include **Connect**, so grant it to the bot in the voice channel (or the server) if needed. If you can no longer view or connect to the event's voice channel, change the location to edit the event.
+A voice channel you specify must be one in this server that you can view and connect to. The bot also needs the **View Channel** and **Connect** permissions in that voice channel, and keeps needing them while the event is held there: to correct the event after the poll ends, to edit it again, and to cancel it. The invitation link above does not include **Connect**, so grant it to the bot in the voice channel (or the server) if needed. If you can no longer view or connect to the event's voice channel, change the location to edit the event.
 
 Only the member who created the poll can edit its event, and only while the event has not started yet (scheduled), whether or not the poll has ended. The items that were changed are listed in a message only you can see. Invalid input is rejected with a message only you can see, and the event is left unchanged. Times are interpreted on the event date, so a range that crosses midnight is not accepted. The start must be before the end and in the future. Dates and times are interpreted in the time zone matching your Discord language setting (for example, Asia/Tokyo for Japanese). If you do not specify a date, the event stays on its current day. The event's title is not changed. `/poll-edit` only accepts a message in the channel you run it from.
 
