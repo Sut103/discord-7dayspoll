@@ -323,6 +323,33 @@ func TestDeletionResultNotice(t *testing.T) {
 	}
 }
 
+func TestDeletionResultNoticeDoesNotClaimCancellationWhenEventRemains(t *testing.T) {
+	cancelWords := map[discordgo.Locale][]string{
+		discordgo.EnglishUS: {"cancel"},
+		discordgo.Japanese:  {"中止"},
+	}
+	results := map[string]deletionResult{
+		"event left behind":  {pollDeleted: true, eventFailed: true},
+		"both left behind":   {pollDeleted: true, eventFailed: true, linkFailed: true},
+		"link left behind":   {pollDeleted: true, linkFailed: true},
+		"everything deleted": {pollDeleted: true},
+	}
+
+	for locale, words := range cancelWords {
+		i18n := GetI18n(locale)
+		for name, result := range results {
+			t.Run(string(locale)+"/"+name, func(t *testing.T) {
+				notice := strings.ToLower(result.notice(i18n))
+				for _, word := range words {
+					if strings.Contains(notice, word) {
+						t.Errorf("notice = %q, must not claim the event was canceled (%q)", notice, word)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestPollSessionExposesPollDeleteMethods(t *testing.T) {
 	wantEvents := []*discordgo.GuildScheduledEvent{{ID: testEventID}}
 	fake := &fakePollSession{guildScheduledEventsResult: wantEvents}
