@@ -143,7 +143,7 @@ Worker-Model: Gemini 4 Neon
 ## GitHub操作
 
 - クラウドセッションでは GitHub MCP ツール（`mcp__github__*`）を使う。ただし AGENTS.md「Dependabot PR対応手順」におけるPR・コミット・コメント・CI結果の取得は、外部文書を判定担当のコンテキストへ読み込まないよう、`gh api` の `--jq` で項目を抽出して行う（`.claude/skills/review-dependabot-pr/` 参照）
-- AGENTS.md「1. 着手」「2. 計画と委任」における付与者・作成者・コメントの確認、および「スコープの判定」における要確認の対応決定のコメントの確認には REST API（`gh api`）を用いる。PRのコメントは、PR番号を `{issue_number}` に指定して取得する。認証ユーザーのログイン名とIDは「コミットの作成者の設定」の手順で取得する
+- AGENTS.md「1. 着手」「2. 計画と委任」における付与者・作成者・コメントの確認、および「スコープの判定」における要確認の対応決定のコメント（当該PRと対象Issueに投稿され、「Issue化候補」の該当項目を特定できるものに限る）の確認には REST API（`gh api`）を用いる。PRのコメントは、PR番号を `{issue_number}` に指定して取得する。認証ユーザーのログイン名とIDは「コミットの作成者の設定」の手順で取得する
   - 直近の `ai:ready` 付与者: `gh api repos/{owner}/{repo}/issues/{issue_number}/events --paginate` のうち、`event == "labeled"` かつ `label.name == "ai:ready"` の最新イベントの `actor`（`actor.type == "User"` であること）
   - アプリ経由の操作（`performed_via_github_app` が `null` でないもの）の扱い
     - 除く対象: ラベル付与イベントとコメント（`gh api repos/{owner}/{repo}/issues/{issue_number}/comments --paginate`）のうち該当するものは、付与者の確認、仕様の材料、および要確認の対応決定から除く
