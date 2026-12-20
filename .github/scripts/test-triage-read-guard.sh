@@ -104,6 +104,11 @@ mkdir -p "$nojq_bin"
 for c in sh bash cat timeout; do
   p=$(command -v "$c") && ln -s "$p" "$nojq_bin/$c"
 done
+minimal_bin="$work/minimal-bin"
+mkdir -p "$minimal_bin"
+for c in sh bash timeout; do
+  p=$(command -v "$c") && ln -s "$p" "$minimal_bin/$c"
+done
 
 # settings
 
@@ -157,6 +162,9 @@ if no_storage_exists; then
   expect_allow "no storage, no jq: Read" "$(call Read "$root" "$(read_in "$root/README.md")")"
   expect_allow "no storage, no jq: Bash" "$(call Bash "$root" "$(bash_in 'grep -rn foo /tmp')")"
   expect_deny "no storage, no jq: command naming the rule" "$(call Bash "$root" "$(bash_in 'cat /tmp/triage-issue-labels.AbCdEf1234/untrusted/issue-1/title.txt')")"
+  hook_path="$minimal_bin"
+  expect_allow "no storage, only a shell: Read" "$(call Read "$root" "$(read_in "$root/README.md")")"
+  expect_allow "no storage, only a shell: Bash" "$(call Bash "$root" "$(bash_in 'go test ./...')")"
   hook_path="$PATH"
 fi
 
