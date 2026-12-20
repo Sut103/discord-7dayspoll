@@ -48,11 +48,11 @@ func (in eventEditInput) rejection(i18n I18n) string {
 	if in.outdatedForm {
 		return i18n.PollEditFormOutdated
 	}
-	if in.description == nil && in.location == nil && in.voiceChannel == nil && !in.schedule.specified() && !in.malformedSchedule {
-		return i18n.PollEditNothingToChange
-	}
 	if in.malformedSchedule {
 		return i18n.PollEditInvalidFormat
+	}
+	if in.description == nil && in.location == nil && in.voiceChannel == nil && !in.schedule.specified() {
+		return i18n.PollEditNothingToChange
 	}
 	if in.location != nil && in.voiceChannel != nil {
 		return i18n.PollEditLocationConflict
@@ -582,7 +582,7 @@ func editModalInputs(i18n I18n, shown map[string]string) []discordgo.MessageComp
 	}
 }
 
-// discordgo.SelectMenu always writes disabled and placeholder, and Discord rejects disabled in a modal.
+// discordgo.SelectMenu always writes disabled and an empty placeholder, which a modal's channel select must not carry.
 type voiceChannelSelect struct {
 	customID  string
 	channelID string
