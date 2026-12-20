@@ -213,7 +213,7 @@ check "notice busy: tells how to resume" out_jq '.body | contains("中断して�
 
 notice state_unavailable
 check "notice state_unavailable: reason" body_has "Issueの状態を取得できなかった"
-check "notice state_unavailable: tells how to retry" body_has "`ai:ready` を外してから付け直す"
+check "notice state_unavailable: tells how to retry" body_has '`ai:ready` を外してから付け直す'
 
 notice launch_not_configured
 check "notice launch_not_configured: reason" body_has "シークレットが未登録、または形式が不正である"
@@ -294,15 +294,16 @@ fire() {
 }
 
 curl_calls() { [ "$(grep -c . "$fix/calls" 2> /dev/null || echo 0)" -eq "$1" ]; }
-token_not_leaked() { ! grep -qF -- "$fire_token" "$out" "$err" "$fix/args"; }
+token_not_leaked() { ! grep -qsF -- "$fire_token" "$out" "$err" "$fix/args"; }
 header_file_removed() { [ -s "$fix/header-path" ] && [ ! -e "$(cat "$fix/header-path")" ]; }
+request_is() { jq -e --arg t "$1" '. == {text: $t}' "$fix/request" > /dev/null; }
 
 fire ok
 check "fire ok: exits 0" exit_is 0
 check "fire ok: launched" stdout_is launched
 check "fire ok: one request" curl_calls 1
 check "fire ok: posts to the configured URL" test "$(cat "$fix/url")" = "$fire_url"
-check "fire ok: sends only the issue number" jq -e --arg t "issue=$issue" '. == {text: $t}' "$fix/request"
+check "fire ok: sends only the issue number" request_is "issue=$issue"
 check "fire ok: authorizes with the token" grep -qxF "Authorization: Bearer $fire_token" "$fix/headers"
 check "fire ok: beta header" grep -qxF "anthropic-beta: experimental-cc-routine-2026-04-01" "$fix/headers"
 check "fire ok: token not in arguments or output" token_not_leaked
