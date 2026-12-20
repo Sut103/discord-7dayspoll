@@ -10,7 +10,7 @@ shopt -s nullglob
 storage=(/tmp/triage-issue-labels.*/untrusted)
 shopt -u nullglob
 
-input=$(cat) || deny
+IFS= read -r -d '' input || :
 
 # Without any storage directory nothing can leak, unless the same command creates one and reads it.
 if [ "${#storage[@]}" -eq 0 ] && [[ $input != *triage-issue-labels* ]]; then
