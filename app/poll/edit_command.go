@@ -42,6 +42,14 @@ type eventEditInput struct {
 	schedule          scheduleInput
 	malformedSchedule bool
 	outdatedForm      bool
+	fromForm          bool
+}
+
+func (in eventEditInput) invalidFormat(i18n I18n) string {
+	if in.fromForm {
+		return i18n.PollEditFormInvalidFormat
+	}
+	return i18n.PollEditInvalidFormat
 }
 
 func (in eventEditInput) rejection(i18n I18n) string {
@@ -49,7 +57,7 @@ func (in eventEditInput) rejection(i18n I18n) string {
 		return i18n.PollEditFormOutdated
 	}
 	if in.malformedSchedule {
-		return i18n.PollEditInvalidFormat
+		return in.invalidFormat(i18n)
 	}
 	if in.description == nil && in.location == nil && in.voiceChannel == nil && !in.schedule.specified() {
 		return i18n.PollEditNothingToChange
@@ -224,7 +232,7 @@ func modalEditInput(submitted, shownDigests map[string]string) eventEditInput {
 	changed := func(field, value string) bool {
 		return value != "" && shownValueDigest(value) != shownDigests[field]
 	}
-	var input eventEditInput
+	input := eventEditInput{fromForm: true}
 	for _, field := range []string{editDescriptionField, editLocationField, editVoiceChannelField} {
 		if value := submitted[field]; changed(field, value) {
 			switch field {
@@ -396,7 +404,7 @@ func planEventEdit(event *discordgo.GuildScheduledEvent, pollURL string, input e
 	if input.schedule.specified() {
 		start, end, err := resolveSchedule(event, input.schedule, now)
 		if err != nil {
-			return plan, scheduleRejection(err, i18n)
+			return plan, scheduleRejection(err, input.invalidFormat(i18n), i18n)
 		}
 		plan.params.ScheduledStartTime = &start
 		plan.params.ScheduledEndTime = end
