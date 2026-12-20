@@ -387,8 +387,9 @@ func TestEditEvent_WithoutScheduleIgnoresMissingEndTime(t *testing.T) {
 
 	t.Run("modal", func(t *testing.T) {
 		fake := editSessionWith(voiceLinkedEvent(nil))
-		interaction := withEditModalValues(inGuild(newCreatorInteraction()), "poll-edit:"+testPollMessageID,
-			map[string]string{"description": "Bring snacks"})
+		customID, values := openEditModal(t, fake, discordgo.EnglishUS)
+		values["description"] = "Bring snacks"
+		interaction := withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values)
 
 		runModalEdit(t, fake, interaction, editNow)
 
@@ -440,9 +441,9 @@ func TestEditEvent_DateStaysWhateverTheInvokerLanguage(t *testing.T) {
 			t.Fatalf("EditFromMessage returned unexpected error: %v", err)
 		}
 		customID, values := shownModal(t, fake)
-		values["start-time"] = "10:00"
+		values["start"] = "12/10 10:00"
 		fake.calls = nil
-		submit := withEditModalValues(inGuild(newCreatorInteraction()), customID, values)
+		submit := withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values)
 		submit.Locale = discordgo.Japanese
 
 		runModalEdit(t, fake, submit, now)
@@ -455,19 +456,6 @@ func TestEditEvent_DateStaysWhateverTheInvokerLanguage(t *testing.T) {
 			t.Errorf("ScheduledEndTime = %v, want the unchanged %v", got.ScheduledEndTime, end)
 		}
 	})
-}
-
-func shownModal(t *testing.T, fake *fakePollSession) (string, map[string]string) {
-	t.Helper()
-	response := fake.interactionRespondArg
-	if response == nil || response.Type != discordgo.InteractionResponseModal || response.Data == nil {
-		t.Fatalf("response = %+v, want a modal", response)
-	}
-	values := map[string]string{}
-	for _, input := range textInputsOf(t, response.Data.Components) {
-		values[input.CustomID] = input.Value
-	}
-	return response.Data.CustomID, values
 }
 
 func TestEditFromSlash_NewVoiceChannelAccess(t *testing.T) {
@@ -756,7 +744,7 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 	t.Run("nothing changed", func(t *testing.T) {
 		fake, customID, values := showModal(t, describedEvent())
 
-		runModalEdit(t, fake, withEditModalValues(inGuild(newCreatorInteraction()), customID, values), editNow)
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
 		if !reflect.DeepEqual(fake.calls, editPermissionRejectedCalls) {
 			t.Fatalf("calls = %v, want %v", fake.calls, editPermissionRejectedCalls)
@@ -767,7 +755,7 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 	t.Run("everything blank", func(t *testing.T) {
 		fake, customID, _ := showModal(t, describedEvent())
 
-		runModalEdit(t, fake, withEditModalValues(inGuild(newCreatorInteraction()), customID, map[string]string{}), editNow)
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, map[string]string{}), editNow)
 
 		assertNotEdited(t, fake)
 		assertDeferredRejection(t, fake, i18n.PollEditNothingToChange)
@@ -775,9 +763,9 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 
 	t.Run("only the start time changed", func(t *testing.T) {
 		fake, customID, values := showModal(t, describedEvent())
-		values["start-time"] = "19:00"
+		values["start"] = "12/10 19:00"
 
-		runModalEdit(t, fake, withEditModalValues(inGuild(newCreatorInteraction()), customID, values), editNow)
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
 		assertEventEdited(t, fake, time.Date(2026, time.December, 10, 19, 0, 0, 0, time.Local), editCurrentEnd)
 		if got, want := editedContent(t, fake), scheduleSuccess(i18n, "12/10 19:00–23:59"); got != want {
@@ -789,7 +777,7 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 		fake, customID, values := showModal(t, describedEvent())
 		values["description"] = "New text"
 
-		runModalEdit(t, fake, withEditModalValues(inGuild(newCreatorInteraction()), customID, values), editNow)
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
 		want := discordgo.GuildScheduledEventParams{Description: "New text\n\n" + enFooter()}
 		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, want) {
@@ -800,9 +788,9 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 	t.Run("a blank description keeps the current one", func(t *testing.T) {
 		fake, customID, values := showModal(t, describedEvent())
 		values["description"] = ""
-		values["date"] = "12/20"
+		values["start"] = "12/20 00:00"
 
-		runModalEdit(t, fake, withEditModalValues(inGuild(newCreatorInteraction()), customID, values), editNow)
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
 		if got := onlyEditParams(t, fake).Description; got != "" {
 			t.Errorf("Description = %q, want it left unchanged", got)
@@ -813,7 +801,7 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 		fake, customID, values := showModal(t, describedEvent())
 		values["description"] = "   "
 
-		runModalEdit(t, fake, withEditModalValues(inGuild(newCreatorInteraction()), customID, values), editNow)
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
 		assertNotEdited(t, fake)
 		assertDeferredRejection(t, fake, i18n.PollEditBlankText)
@@ -826,7 +814,7 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 		}
 		values["end-time"] = "21:00"
 
-		runModalEdit(t, fake, withEditModalValues(inGuild(newCreatorInteraction()), customID, values), editNow)
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
 		assertEventEdited(t, fake, editCurrentStart, time.Date(2026, time.December, 10, 21, 0, 0, 0, time.Local))
 	})
@@ -839,7 +827,7 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 		fake.guildScheduledEventsResult = []*discordgo.GuildScheduledEvent{moved}
 		values["description"] = "New text"
 
-		runModalEdit(t, fake, withEditModalValues(inGuild(newCreatorInteraction()), customID, values), editNow)
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
 		want := discordgo.GuildScheduledEventParams{Description: "New text\n\n" + enFooter()}
 		if got := onlyEditParams(t, fake); !reflect.DeepEqual(got, want) {
@@ -870,7 +858,7 @@ func TestHandleEditModal_Location(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 	submit := func(t *testing.T, fake *fakePollSession, customID string, values map[string]string) {
 		t.Helper()
-		runModalEdit(t, fake, withEditModalValues(inGuild(newCreatorInteraction()), customID, values), editNow)
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 	}
 	textLocation := func(location string) *discordgo.GuildScheduledEventEntityMetadata {
 		return &discordgo.GuildScheduledEventEntityMetadata{Location: location}
@@ -894,9 +882,10 @@ func TestHandleEditModal_Location(t *testing.T) {
 		label := func(locale discordgo.Locale) string {
 			fake := editSessionWith(textLocatedEvent("Shibuya Station"))
 			openEditModal(t, fake, locale)
-			for _, input := range textInputsOf(t, fake.interactionRespondArg.Data.Components) {
-				if input.CustomID == "location" {
-					return input.Label
+			_, fields := shownModalFields(t, fake)
+			for _, field := range fields {
+				if field.input(t).CustomID == "location" {
+					return field.Label
 				}
 			}
 			t.Fatalf("no location input for locale %q", locale)
@@ -999,7 +988,7 @@ func TestHandleEditModal_Location(t *testing.T) {
 			fake := editSessionWith(textLocatedEvent("Shibuya Station"))
 			customID, values := openEditModal(t, fake, discordgo.EnglishUS)
 			values["location"] = location
-			values["date"] = "12/20"
+			values["start"] = "12/20 00:00"
 
 			submit(t, fake, customID, values)
 
@@ -1050,7 +1039,7 @@ func TestHandleEditModal_Location(t *testing.T) {
 
 	t.Run("a bystander submitting a crafted location", func(t *testing.T) {
 		fake := editSessionWith(voiceLinkedEvent(nil))
-		interaction := withEditModalValues(inGuild(newBystanderInteraction()), "poll-edit:"+testPollMessageID,
+		interaction := withEditModalValues(t, inGuild(newBystanderInteraction()), "poll-edit:"+testPollMessageID,
 			map[string]string{"location": "Shibuya Station"})
 
 		runModalEdit(t, fake, interaction, editNow)

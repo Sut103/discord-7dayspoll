@@ -75,6 +75,7 @@ type fakePollSession struct {
 
 	channelResults   map[string]*discordgo.Channel
 	channelErrs      map[string]error
+	channelFn        func(channelID string) (*discordgo.Channel, error)
 	guildResult      *discordgo.Guild
 	guildErr         error
 	guildMembers     map[string]*discordgo.Member
@@ -254,6 +255,10 @@ func (f *fakePollSession) GuildScheduledEventEdit(guildID, eventID string, event
 }
 
 func (f *fakePollSession) Channel(channelID string, options ...discordgo.RequestOption) (*discordgo.Channel, error) {
+	// Answered before recording the call, so a lookup left blocked never touches the fake again.
+	if f.channelFn != nil {
+		return f.channelFn(channelID)
+	}
 	f.calls = append(f.calls, "Channel")
 	if err := f.channelErrs[channelID]; err != nil {
 		return nil, err
