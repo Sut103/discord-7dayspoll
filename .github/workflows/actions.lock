@@ -17,6 +17,8 @@ workflows:
         - 'google-github-actions/auth@v3.0.0'
     '.github/workflows/discord-updates.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/issue-implement-launch.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/pr-title.yml': []
     '.github/workflows/readme-sync.yml':
         - 'actions/checkout@v7.0.1'

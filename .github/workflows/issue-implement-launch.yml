@@ -1,0 +1,109 @@
+name: Issue implementation launch
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  launch:
+    if: github.event.label.name == 'ai:ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      # Lets the state query resolve a pull request number, so that it is skipped instead of reported as unavailable.
+      pull-requests: read
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          LABEL_NAME: ${{ github.event.label.name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]{0,9}$ ]] || ! [[ "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::Invalid issue number or repository in the event."
+            exit 1
+          fi
+
+          state="$RUNNER_TEMP/issue-state.json"
+          if ! gh api graphql \
+              -f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -F number="$ISSUE_NUMBER" \
+              -f query='
+                query($owner: String!, $name: String!, $number: Int!) {
+                  repository(owner: $owner, name: $name) {
+                    issueOrPullRequest(number: $number) {
+                      __typename
+                      ... on Issue { number state labels(first: 100) { totalCount nodes { name } } }
+                      ... on PullRequest { number state }
+                    }
+                  }
+                }' > "$state" 2> /dev/null; then
+            : > "$state"
+          fi
+
+          decision=$(.github/scripts/issue-implement-launch.sh decide "$state")
+          action=$(jq -r '.action' <<< "$decision")
+          reason=$(jq -r '.reason' <<< "$decision")
+          echo "Decision: $action ($reason)"
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
+          if [ "$action" = fail ]; then
+            echo "::error::Failed to fetch the issue state needed to decide the launch."
+          fi
+      - name: Launch implementation Routine
+        id: launch
+        if: steps.decide.outputs.action == 'launch'
+        env:
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          FIRE_URL: ${{ secrets.ISSUE_IMPLEMENT_ROUTINE_URL }}
+          FIRE_TOKEN: ${{ secrets.ISSUE_IMPLEMENT_ROUTINE_TOKEN }}
+        run: |
+          set -euo pipefail
+          result=$(.github/scripts/issue-implement-launch.sh fire)
+          case $result in
+            launched)
+              echo "Launched the implementation Routine."
+              ;;
+            launch_not_configured)
+              echo "::warning::ISSUE_IMPLEMENT_ROUTINE_URL or ISSUE_IMPLEMENT_ROUTINE_TOKEN is missing or invalid."
+              echo "notice=$result" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::Failed to launch the implementation Routine."
+              echo "notice=launch_failed" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+      - name: Post notice
+        if: >-
+          !cancelled()
+          && (steps.decide.outputs.action == 'notify'
+              || steps.decide.outputs.action == 'fail'
+              || steps.launch.outputs.notice != ''
+              || steps.launch.outcome == 'failure')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          DECIDE_REASON: ${{ steps.decide.outputs.reason }}
+          LAUNCH_NOTICE: ${{ steps.launch.outputs.notice || (steps.launch.outcome == 'failure' && 'launch_failed' || '') }}
+        run: |
+          set -euo pipefail
+          .github/scripts/issue-implement-launch.sh notice "${LAUNCH_NOTICE:-$DECIDE_REASON}" \
+            | gh api --method POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" --input - > /dev/null
+          echo "Posted the notice to issue #$ISSUE_NUMBER."
+      - name: Report failure
+        if: >-
+          !cancelled()
+          && (steps.decide.outputs.action == 'fail' || steps.launch.outputs.notice == 'launch_failed')
+        run: exit 1
