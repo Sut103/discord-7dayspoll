@@ -134,14 +134,14 @@ func onDayAt(day, clock time.Time) time.Time {
 	return time.Date(day.Year(), day.Month(), day.Day(), clock.Hour(), clock.Minute(), clock.Second(), 0, day.Location())
 }
 
-func scheduleRejection(err error, i18n I18n) string {
+func scheduleRejection(err error, invalidFormat string, i18n I18n) string {
 	switch {
 	case errors.Is(err, errScheduleEndsBeforeStart):
 		return i18n.PollEditInvalidRange
 	case errors.Is(err, errScheduleStartsInPast):
 		return i18n.PollEditStartInPast
 	default:
-		return i18n.PollEditInvalidFormat
+		return invalidFormat
 	}
 }
 

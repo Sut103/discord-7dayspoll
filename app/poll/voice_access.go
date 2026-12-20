@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"time"
 
@@ -15,6 +16,9 @@ const voiceChannelAccess = discordgo.PermissionViewChannel | discordgo.Permissio
 // Discord leaves a timed-out member only able to view channels and read their history.
 const timedOutPermissions = discordgo.PermissionViewChannel | discordgo.PermissionReadMessageHistory
 
+// A modal submission carries whatever the client sends, so only a snowflake is used in a request path.
+var channelIDPattern = regexp.MustCompile(`^\d{17,20}$`)
+
 type voiceAccess int
 
 const (
@@ -25,30 +29,10 @@ const (
 	voiceAccessFailed
 )
 
-// The invoker is checked before the channel type so that a channel they cannot view is reported the
-// same way as one that does not exist.
 func checkVoiceAccess(session pollSession, guildID, channelID string, invoker *discordgo.Member, botUserID string, now time.Time) voiceAccess {
-	channel, err := session.Channel(channelID)
-	if err != nil {
-		if isDiscordAccessError(err) {
-			return voiceAccessChannelUnavailable
-		}
-		log.Println("Failed to fetch the voice channel:", err)
-		return voiceAccessFailed
-	}
-	if channel == nil || channel.GuildID != guildID {
-		return voiceAccessChannelUnavailable
-	}
-	guild, err := session.Guild(guildID)
-	if err != nil || guild == nil {
-		log.Println("Failed to fetch the guild for voice channel permissions:", err)
-		return voiceAccessFailed
-	}
-	if invoker == nil || invoker.User == nil || !canJoinVoice(guild, channel, invoker.User.ID, invoker, now) {
-		return voiceAccessInvokerDenied
-	}
-	if channel.Type != discordgo.ChannelTypeGuildVoice {
-		return voiceAccessChannelUnavailable
+	channel, guild, access := checkInvokerVoiceAccess(session, guildID, channelID, invoker, now)
+	if access != voiceAccessGranted {
+		return access
 	}
 	bot, err := session.GuildMember(guildID, botUserID)
 	if err != nil || bot == nil {
@@ -61,11 +45,42 @@ func checkVoiceAccess(session pollSession, guildID, channelID string, invoker *d
 	return voiceAccessGranted
 }
 
+// The invoker is checked before the channel type so that a channel they cannot view is reported the
+// same way as one that does not exist.
+func checkInvokerVoiceAccess(session pollSession, guildID, channelID string, invoker *discordgo.Member, now time.Time, options ...discordgo.RequestOption) (*discordgo.Channel, *discordgo.Guild, voiceAccess) {
+	if !channelIDPattern.MatchString(channelID) {
+		return nil, nil, voiceAccessChannelUnavailable
+	}
+	channel, err := session.Channel(channelID, options...)
+	if err != nil {
+		if isDiscordAccessError(err) {
+			return nil, nil, voiceAccessChannelUnavailable
+		}
+		log.Println("Failed to fetch the voice channel:", err)
+		return nil, nil, voiceAccessFailed
+	}
+	if channel == nil || channel.GuildID != guildID {
+		return nil, nil, voiceAccessChannelUnavailable
+	}
+	guild, err := session.Guild(guildID, options...)
+	if err != nil || guild == nil {
+		log.Println("Failed to fetch the guild for voice channel permissions:", err)
+		return nil, nil, voiceAccessFailed
+	}
+	if invoker == nil || invoker.User == nil || !canJoinVoice(guild, channel, invoker.User.ID, invoker, now) {
+		return nil, nil, voiceAccessInvokerDenied
+	}
+	if channel.Type != discordgo.ChannelTypeGuildVoice {
+		return nil, nil, voiceAccessChannelUnavailable
+	}
+	return channel, guild, voiceAccessGranted
+}
+
 func canJoinVoice(guild *discordgo.Guild, channel *discordgo.Channel, userID string, member *discordgo.Member, now time.Time) bool {
 	return channelPermissions(guild, channel, userID, member, now)&voiceChannelAccess == voiceChannelAccess
 }
 
-// Interaction payloads in discordgo v0.29.0 drop the invoker's resolved channel permissions, so they
+// Interaction payloads decoded by discordgo drop the invoker's resolved channel permissions, so they
 // are computed here from the guild's roles and the channel's overwrites.
 func channelPermissions(guild *discordgo.Guild, channel *discordgo.Channel, userID string, member *discordgo.Member, now time.Time) int64 {
 	if userID == guild.OwnerID {
