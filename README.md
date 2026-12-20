@@ -59,7 +59,7 @@ To cancel an event, which deletes the poll together with its linked event (or, a
 - Right-click (long-press on mobile) the poll message and choose **Apps → Cancel Event**
 - Run `/poll-cancel message:[link or ID]` — start typing and the polls you created in the current channel, including ended ones, are offered as suggestions
 
-Canceling an event deletes the scheduled event; it does not only mark it as canceled in Discord. While the poll is still open, pressing the confirmation button (**Delete and cancel event**) deletes the poll message, the linked scheduled event, and the message that links to the event. If the poll ends while the confirmation is open, pressing the confirmation button deletes nothing.
+Canceling an event deletes the scheduled event instead of marking it as canceled in Discord. While the poll is still open, pressing the confirmation button (**Delete and cancel event**) deletes the poll message, the linked scheduled event, and the message that links to the event. If the poll ends while the confirmation is open, pressing the confirmation button deletes nothing.
 
 After the poll has ended, pressing the confirmation button deletes only the linked scheduled event and the message that links to the event; the poll message and its results remain. If the ended poll has no linked event, nothing is deleted.
 
