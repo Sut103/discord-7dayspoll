@@ -176,6 +176,29 @@ edit_state '.data.repository.issueOrPullRequest.labels.nodes[0].name = null'
 unavailable "label name missing"
 
 set_state Issue OPEN '["ai:ready"]'
+edit_state '.data.repository.issueOrPullRequest.labels = "x"'
+unavailable "labels not an object"
+
+set_state Issue OPEN '["ai:ready"]'
+edit_state '.data.repository.issueOrPullRequest.labels.nodes = [1]'
+unavailable "label node not an object"
+
+set_state Issue OPEN '["ai:ready"]'
+edit_state '.data.repository.issueOrPullRequest.labels.nodes = "x"'
+unavailable "label nodes not an array"
+
+set_state Issue OPEN '["ai:ready"]'
+edit_state '.data.repository.issueOrPullRequest = "x"'
+unavailable "issue not an object"
+
+set_state Issue OPEN '["ai:ready"]'
+edit_state '.data = [1]'
+unavailable "data not an object"
+
+printf '[1]' > "$state"
+unavailable "top level not an object"
+
+set_state Issue OPEN '["ai:ready"]'
 edit_state '.data.repository.issueOrPullRequest.state = "UNKNOWN"'
 unavailable "unknown state"
 
@@ -234,6 +257,7 @@ check "notice: two reasons exit 2" exit_is 2
 
 bin="$work/bin"
 fix="$work/fire"
+tmpdir="$work/tmpdir"
 mkdir -p "$bin"
 cat > "$bin/curl" << 'STUB'
 #!/usr/bin/env bash
@@ -248,8 +272,8 @@ while [ "$#" -gt 0 ]; do
     --output|-o) output=$2; shift 2 ;;
     --header|-H)
       if [[ $2 == @* ]]; then
-        echo "${2#@}" > "$fix/header-path"
-        cat "${2#@}" >> "$fix/headers"
+        echo "${2#@}" >> "$fix/header-paths"
+        if [ "$2" = "@-" ]; then cat >> "$fix/headers"; else cat "${2#@}" >> "$fix/headers"; fi
       else
         printf '%s\n' "$2" >> "$fix/headers"
       fi
@@ -262,6 +286,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 cp "$data" "$fix/request"
+grep -rlF -f "$fix/token" "$TMPDIR" > "$fix/token-files" 2> /dev/null
 mode=$(cat "$fix/mode")
 case $mode in
   ok) printf '{"type": "routine_fire", "claude_code_session_id": "s", "claude_code_session_url": "https://claude.ai/code/s"}' > "$output" ;;
@@ -288,14 +313,18 @@ fire() {
   rm -rf "$fix"
   mkdir -p "$fix"
   echo "$mode" > "$fix/mode"
-  (cd "$work" && PATH="$bin:$PATH" FIXTURE="$fix" ISSUE_NUMBER="$number" FIRE_URL="$url" FIRE_TOKEN="$token" \
+  printf '%s\n' "$token" > "$fix/token"
+  rm -rf "$tmpdir"
+  mkdir -p "$tmpdir"
+  (cd "$work" && TMPDIR="$tmpdir" PATH="$bin:$PATH" FIXTURE="$fix" ISSUE_NUMBER="$number" FIRE_URL="$url" FIRE_TOKEN="$token" \
     "$launcher" fire > "$out" 2> "$err")
   status=$?
 }
 
 curl_calls() { [ "$(grep -c . "$fix/calls" 2> /dev/null || echo 0)" -eq "$1" ]; }
 token_not_leaked() { ! grep -qsF -- "$fire_token" "$out" "$err" "$fix/args"; }
-header_file_removed() { [ -s "$fix/header-path" ] && [ ! -e "$(cat "$fix/header-path")" ]; }
+token_not_in_files() { [ -e "$fix/token-files" ] && [ ! -s "$fix/token-files" ] && ! grep -rqsF -- "$fire_token" "$tmpdir"; }
+headers_from_stdin_only() { [ "$(cat "$fix/header-paths")" = "-" ]; }
 request_is() { jq -e --arg t "$1" '. == {text: $t}' "$fix/request" > /dev/null; }
 
 fire ok
@@ -307,7 +336,8 @@ check "fire ok: sends only the issue number" request_is "issue=$issue"
 check "fire ok: authorizes with the token" grep -qxF "Authorization: Bearer $fire_token" "$fix/headers"
 check "fire ok: beta header" grep -qxF "anthropic-beta: experimental-cc-routine-2026-04-01" "$fix/headers"
 check "fire ok: token not in arguments or output" token_not_leaked
-check "fire ok: header file removed" header_file_removed
+check "fire ok: token not written to a file" token_not_in_files
+check "fire ok: authorization header read from stdin" headers_from_stdin_only
 check "fire ok: curl ignores its config file" test "$(head -n 1 "$fix/args")" = "--disable"
 check "fire ok: no retry option" bash -c '! grep -q -- "--retry" "$1"' _ "$fix/args"
 check "fire ok: bounded time" grep -qxF -- "--max-time" "$fix/args"
@@ -320,7 +350,7 @@ for mode in http_error other_type not_json empty timeout; do
   check "fire $mode: not retried" curl_calls 1
   check "fire $mode: token not leaked" token_not_leaked
   check "fire $mode: response body not printed" output_lacks "RAW-ERROR-BODY"
-  check "fire $mode: header file removed" header_file_removed
+  check "fire $mode: token not written to a file" token_not_in_files
 done
 
 not_configured() {
