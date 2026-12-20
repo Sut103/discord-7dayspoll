@@ -58,12 +58,12 @@ func TestGetI18n(t *testing.T) {
 		PollEndSuccess:                  "The poll has been ended.",
 		PollInvalidMessage:              "That doesn't look like a message in this channel. Use a message link or ID from this channel.",
 		PollTargetNotFound:              "That poll message could not be found in this channel.",
-		PollDeleteNoPermission:          "Only the poll's creator can delete the poll or its event.",
-		PollDeleteConfirm:               "Delete the poll \"%s\"? Its linked event and event link message will also be deleted.",
-		PollEventDeleteConfirm:          "Delete the linked event for the poll \"%s\"? Its event link message will also be deleted. The poll message and results will remain.",
+		PollDeleteNoPermission:          "Only the poll's creator can cancel its event.",
+		PollDeleteConfirm:               "Cancel the event for the poll \"%s\"? The poll message, its linked event, and the event link message will be deleted.",
+		PollEventDeleteConfirm:          "Cancel the event for the poll \"%s\"? The linked event and the event link message will be deleted. The poll message and results will be kept.",
 		PollDeleteConfirmLabel:          "Delete",
-		PollDeleteCancelLabel:           "Cancel",
-		PollDeleteCanceled:              "Deletion canceled.",
+		PollDeleteCancelLabel:           "Go back",
+		PollDeleteCanceled:              "Nothing was deleted.",
 		PollDeleteSuccess:               "The poll has been deleted.",
 		PollEventDeleteSuccess:          "The linked event has been deleted.",
 		PollDeleteFailed:                "Failed to delete the poll. Please try again.",
@@ -117,12 +117,12 @@ func TestGetI18n(t *testing.T) {
 		PollEndSuccess:                  "投票を終了しました。",
 		PollInvalidMessage:              "このチャンネル内のメッセージとして認識できませんでした。このチャンネルのメッセージリンクかIDを指定してください。",
 		PollTargetNotFound:              "このチャンネルでその投票メッセージを見つけられませんでした。",
-		PollDeleteNoPermission:          "投票またはイベントを削除できるのは投票の投稿者のみです。",
-		PollDeleteConfirm:               "投票「%s」を削除しますか？紐付くイベントとイベントリンクのメッセージも削除されます。",
-		PollEventDeleteConfirm:          "投票「%s」に紐付くイベントを削除しますか？イベントリンクのメッセージも削除されます。投票メッセージと投票結果は残ります。",
+		PollDeleteNoPermission:          "イベントを中止できるのは投票の投稿者のみです。",
+		PollDeleteConfirm:               "投票「%s」のイベントを中止しますか？投票メッセージ、紐付くイベント、イベントリンクのメッセージを削除します。",
+		PollEventDeleteConfirm:          "投票「%s」のイベントを中止しますか？紐付くイベントとイベントリンクのメッセージを削除します。投票メッセージと投票結果は残ります。",
 		PollDeleteConfirmLabel:          "削除する",
-		PollDeleteCancelLabel:           "キャンセル",
-		PollDeleteCanceled:              "削除をキャンセルしました。",
+		PollDeleteCancelLabel:           "取りやめる",
+		PollDeleteCanceled:              "何も削除せずに取りやめました。",
 		PollDeleteSuccess:               "投票を削除しました。",
 		PollEventDeleteSuccess:          "紐付くイベントを削除しました。",
 		PollDeleteFailed:                "投票の削除に失敗しました。もう一度お試しください。",
@@ -358,6 +358,51 @@ func TestGetI18nPollDeleteMessages(t *testing.T) {
 	for field, message := range fallback {
 		if message != english[field] {
 			t.Errorf("%s falls back to %q, want the english %q", field, message, english[field])
+		}
+	}
+}
+
+func TestGetI18nPollDeleteMessages_DoNotNameLegacyCommands(t *testing.T) {
+	legacy := []string{"Delete Poll or Event", "poll-delete", "投票またはイベントを削除"}
+	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese} {
+		i18n := GetI18n(locale)
+		messages := map[string]string{
+			"PollDeleteNoPermission":     i18n.PollDeleteNoPermission,
+			"PollDeleteConfirm":          i18n.PollDeleteConfirm,
+			"PollEventDeleteConfirm":     i18n.PollEventDeleteConfirm,
+			"PollDeleteConfirmLabel":     i18n.PollDeleteConfirmLabel,
+			"PollDeleteCancelLabel":      i18n.PollDeleteCancelLabel,
+			"PollDeleteCanceled":         i18n.PollDeleteCanceled,
+			"PollDeleteSuccess":          i18n.PollDeleteSuccess,
+			"PollEventDeleteSuccess":     i18n.PollEventDeleteSuccess,
+			"PollDeleteFailed":           i18n.PollDeleteFailed,
+			"PollDeleteEventNotFound":    i18n.PollDeleteEventNotFound,
+			"PollDeleteEventFetchFailed": i18n.PollDeleteEventFetchFailed,
+			"PollDeleteEventFailed":      i18n.PollDeleteEventFailed,
+			"PollDeleteLinkFailed":       i18n.PollDeleteLinkFailed,
+		}
+		for field, message := range messages {
+			for _, name := range legacy {
+				if strings.Contains(message, name) {
+					t.Errorf("%s (%s) = %q, want no mention of the legacy name %q", field, locale, message, name)
+				}
+			}
+		}
+	}
+}
+
+func TestGetI18nPollDeleteCancelLabel_AvoidsTheCommandNameWord(t *testing.T) {
+	tests := []struct {
+		locale discordgo.Locale
+		word   string
+	}{
+		{discordgo.EnglishUS, "Cancel"},
+		{discordgo.Japanese, "中止"},
+	}
+	for _, tt := range tests {
+		label := GetI18n(tt.locale).PollDeleteCancelLabel
+		if strings.Contains(label, tt.word) {
+			t.Errorf("PollDeleteCancelLabel (%s) = %q, want it to avoid %q", tt.locale, label, tt.word)
 		}
 	}
 }
