@@ -28,6 +28,8 @@
 | Dependabot PR対応（判定担当の手順） | `.claude/skills/review-dependabot-pr/` |
 | Dependabot PR対応の読み取り担当 | `.claude/agents/dependabot-doc-reader.md` |
 | Dependabot PR対応の自動修正（修正用Routineの手順） | `.claude/skills/autofix-dependabot-pr/` |
+| Issueの種別・対象ラベルの補完（トリアージ用Routineの手順） | `.claude/skills/triage-issue-labels/` |
+| Issueの種別・対象ラベルの補完の分類担当 | `.claude/agents/issue-label-classifier.md` |
 
 ## Geminiワーカーの起動
 
@@ -45,12 +47,14 @@
 | 3観点セルフレビュー | Claude（Gemini作成分） | Gemini（`review`、Claude作成分） |
 | 文章レビュー | Gemini（`writing`） | Claude（`japanese-writing-reviewer`） |
 | 外部文書の読み取り（Dependabot PR対応） | Claude（`dependabot-doc-reader`） | なし |
+| Issueの分類（種別・対象ラベルの補完） | Claude（`issue-label-classifier`） | なし |
 | 自動修正（Dependabot PR対応） | Claude（`implementer`） | なし |
 
 - Geminiのモデル名は [GEMINI.md](GEMINI.md)「モデル階層の対応」を参照する
 - 調査を組み込みの `Explore` サブエージェントで代替する場合は、Agentツールで標準階層のモデルを指定し、プロンプトでファイル変更・Gitの書き込み・ネットワークアクセスを禁止する。終了後にリーダーが `git status --porcelain` の出力が空であることを確認する
 - 調査は成果物を作成しないため、相互レビューの対象外とする
 - 外部文書の読み取りは、作業ツリーの外に保存した文書を、GitHubへの書き込み・コマンドの実行・ネットワークアクセスを持たない担当が読む必要がある（AGENTS.md「Dependabot PR対応手順」）。このため、作業ツリーの外を読まない Geminiワーカーは用いず、ツールを `Read`・`Grep`・`Glob` に限定した `dependabot-doc-reader` を用いる。起動できない場合は、外部文書を未取得として扱う。成果物を作成しないため、相互レビューの対象外とする
+- Issueの種別・対象ラベルの補完におけるIssueの分類も、同じ理由により、作業ツリーの外に保存したIssueのタイトル・本文を、GitHubへの書き込み・コマンドの実行・ネットワークアクセスを持たない担当が読む必要がある。このため、Geminiワーカーは用いず、ツールを `Read`・`Grep`・`Glob` に限定した `issue-label-classifier` を用いる。起動できない場合は、新規の軸を付与しない（`.claude/skills/triage-issue-labels/` 参照）。応答は判定担当が機械的に検証し、根拠コメントは文章レビュアーが添削するため、相互レビューの対象外とする
 - Dependabot PRの自動修正は、対象head SHAを基点とする作業ツリーで行う。同作業ツリー上の規約文書は `main` の最新版と異なる場合があり、Geminiワーカーは作業ツリー上の規約文書を読むため、`main` の最新版の適用を確保できない（AGENTS.md「Dependabot PR対応手順」の「1. 規約の取得」）。このため、セッションの作業ツリーから定義を読み込む `implementer` へ委任する。起動できない場合は自動修正を行わない。修正差分の3観点セルフレビューは、Claude作成分として Gemini（`review`）が行う
 - 3観点セルフレビューの対象差分に両系統の作成分が混在する場合は、各作成側と異なる系統のレビュアーをそれぞれ起動する。Geminiを使用できない場合はClaudeで代替し、PR本文の「補足」に記載する
 
@@ -111,7 +115,7 @@ d="$(mktemp -d)" && git -c core.hooksPath=/dev/null -c core.fsmonitor= fetch ori
 - 整合性違反以外の理由で `implement` の途中にClaudeへ切り替える際は、並列実行中の全ワーカーが完了した後に当該 `worktree` の未コミットの変更を破棄し、途中のコミットを確認する
   - 検収条件を満たさないコミットがある場合は、委任前の基点SHAへ `reset --hard` で戻す
   - 検収条件を満たす `test:` コミットのみが残る場合は、その `worktree` と枝ブランチを引き継いで実装以降を `implementer` へ委任してよい
-- 所定の系統を別の系統で代替した場合は、その旨と理由をPR本文の「補足」に記載する。Dependabot PR対応手順では、PR本文を編集せず、完了時の出力に含める
+- 所定の系統を別の系統で代替した場合は、その旨と理由をPR本文の「補足」に記載する。Dependabot PR対応手順、およびIssueの種別・対象ラベルの補完（`triage-issue-labels`）等のPRを作成しない手順では、PR本文を編集せず、完了時の出力に含める
 - Geminiワーカーを使用した場合は、ラッパーが出力したトークン使用量をPR本文には記載せず、リーダーの完了時の出力に含める
 
 ## コミットの作成者の設定
@@ -143,6 +147,7 @@ Worker-Model: Gemini 4 Neon
 ## GitHub操作
 
 - クラウドセッションでは GitHub MCP ツール（`mcp__github__*`）を使う。ただし AGENTS.md「Dependabot PR対応手順」におけるPR・コミット・コメント・CI結果の取得は、外部文書を判定担当のコンテキストへ読み込まないよう、`gh api` の `--jq` で項目を抽出して行う（`.claude/skills/review-dependabot-pr/` 参照）
+- Issueの種別・対象ラベルの補完では、全件のページングと、既存ラベルを保持したままの追加のため、取得とラベルの付与に `gh api`（REST）を用いる（`.claude/skills/triage-issue-labels/` 参照）
 - AGENTS.md「1. 着手」「2. 計画と委任」における付与者・作成者・コメントの確認、および「スコープの判定」における要確認の対応決定のコメント（当該PRと対象Issueに投稿され、「Issue化候補」の該当項目を特定できるものに限る）の確認には REST API（`gh api`）を用いる。PRのコメントは、PR番号を `{issue_number}` に指定して取得する。認証ユーザーのログイン名とIDは「コミットの作成者の設定」の手順で取得する
   - 直近の `ai:ready` 付与者: `gh api repos/{owner}/{repo}/issues/{issue_number}/events --paginate` のうち、`event == "labeled"` かつ `label.name == "ai:ready"` の最新イベントの `actor`（`actor.type == "User"` であること）
   - アプリ経由の操作（`performed_via_github_app` が `null` でないもの）の扱い
