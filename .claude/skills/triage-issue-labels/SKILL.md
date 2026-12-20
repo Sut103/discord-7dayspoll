@@ -128,12 +128,13 @@ awk -F'\t' '$1 ~ /^[1-9][0-9]*$/ && ($2 == 0 || $3 == 0) && $4 != "" { m = ""; i
 ### 4.1 最新の状態
 
 ```bash
-gh api repos/{owner}/{repo}/issues/<N> | jq -c --rawfile s "$tr/ai-states.txt" '($s | split("\n") | map(select(length > 0))) as $st | {state, pr: has("pull_request"), labels: [.labels[].name], ai_states: [.labels[].name | select(startswith("ai:") or IN($st[]))]}'
+gh api repos/{owner}/{repo}/issues/<N> > "$tr/state.json" && jq -c --rawfile s "$tr/ai-states.txt" '($s | split("\n") | map(select(length > 0))) as $st | {state, pr: has("pull_request"), labels: [.labels[].name], ai_states: [.labels[].name | select(startswith("ai:") or IN($st[]))]}' "$tr/state.json"
 ```
 
 - `state` が `open` でない、または `pr` が `true` の場合は対象外とし、何もしない
 - `type:` で始まるラベルが1つも無い場合は種別の軸、`area:` で始まるラベルが1つも無い場合は対象の軸を「欠けた軸」とする。欠けた軸が無い場合は対象外とし、何もしない
 - `ai_states` が空でない場合は、自律実装の状態にあるIssueとして対象外とし、ラベルの付与もコメントの投稿も行わない。欠けた軸がある場合は、番号、`ai_states` のラベル、欠けた軸を「完了時の出力」で報告する（Issueのタイトル・本文は転記しない）。既存の根拠コメントの有無は問わない
+- コマンドが非0で終了した場合、または出力が空の場合は、最新の状態を取得できないものとして、当該Issueへの投稿・付与を行わない
 
 ### 4.2 解除履歴
 
