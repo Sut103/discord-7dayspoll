@@ -7,8 +7,19 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// requireHostZoneDiffersFromUTC fails the test when TestMain's host-zone override is missing, which
+// would make the UTC default assertions pass on a UTC host even if the default were the host zone.
+func requireHostZoneDiffersFromUTC(t *testing.T, now time.Time) {
+	t.Helper()
+	local := now.In(time.Local)
+	if _, offset := local.Zone(); offset == 0 || local.Format(time.DateOnly) == now.UTC().Format(time.DateOnly) {
+		t.Fatalf("host zone %v at %v must differ from UTC in offset and date; check TestMain", time.Local, now)
+	}
+}
+
 func TestNativePoll_DefaultLocaleUsesUTCWhateverTheHostZone(t *testing.T) {
 	now := time.Date(2025, time.June, 15, 23, 30, 0, 0, time.UTC)
+	requireHostZoneDiffersFromUTC(t, now)
 	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Locale("xx-XX"), discordgo.Locale("")} {
 		t.Run(string(locale), func(t *testing.T) {
 			fake := newGuildPollSession()
@@ -39,6 +50,7 @@ func TestNativePoll_DefaultLocaleUsesUTCWhateverTheHostZone(t *testing.T) {
 func TestNativePoll_JapaneseStaysInTokyoWhateverTheHostZone(t *testing.T) {
 	tokyo := mustLoadLocation(t, "Asia/Tokyo")
 	now := time.Date(2025, time.June, 15, 23, 30, 0, 0, time.UTC)
+	requireHostZoneDiffersFromUTC(t, now)
 	fake := newGuildPollSession()
 	interaction := newGuildInteraction(discordgo.Japanese, intOption("days", 2),
 		stringOption("start-time", "19:00"), stringOption("end-time", "21:00"))
