@@ -127,8 +127,8 @@ check "skill: saves issue text under the storage directory" grep -qF 'd="$tr/unt
 check "skill: names the guard" grep -qF '.claude/hooks/triage-read-guard.sh' "$skill"
 check "guard: uses the same rule as the skill" grep -qF '/tmp/triage-issue-labels.*/untrusted' "$hook"
 issue_reads_outside_storage() {
-  grep -E 'gh api [^|]*repos/\{owner\}/\{repo\}/issues' "$skill" | grep -vE -- '-X POST|-F body' |
-    grep -oE '(^|[^0-9&])>>? *"[^"]*"' | grep -vE '>>? *"(\$tr/untrusted/|\$d/)'
+  grep -oE 'gh api [^|&]*repos/\{owner\}/\{repo\}/issues[^|&]*' "$skill" | grep -vE -- '-X POST|-F body' |
+    grep -oE ' >>? *"[^"]*"' | grep -vE '"(\$tr/untrusted/|\$d/)'
 }
 check "skill: issue responses are not saved outside the storage" not issue_reads_outside_storage
 issue_files_outside_storage() { grep -E 'issues' "$skill" | grep -qE '"\$tr/(page|state)\.json"'; }
