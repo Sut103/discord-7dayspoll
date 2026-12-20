@@ -213,7 +213,7 @@ func TestParsePollOptions_StartDateDefault(t *testing.T) {
 	}
 
 	if want := utcDate(2025, time.June, 15); !got.Start.Equal(want) {
-		t.Errorf("Start = %v, want %v (today at local midnight)", got.Start, want)
+		t.Errorf("Start = %v, want %v (today at UTC midnight)", got.Start, want)
 	}
 }
 
