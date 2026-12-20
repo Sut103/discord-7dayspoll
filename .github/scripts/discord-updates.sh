@@ -156,10 +156,10 @@ ensure_labels() {
     fi
     if [ "$name" = "$processed_label" ]; then
       color="5865F2"
-      description="Discordへの更新通知を処理済み（投稿を試行、またはWebhook未設定で省略）"
+      description="Discordへの更新通知を処理済み（手動の再送を含む投稿の試行、またはWebhook未設定で省略）"
     else
       color="D93F0B"
-      description="Discordへの更新通知の投稿に失敗。Discord updates を手動実行して再送する"
+      description="Discordへの投稿に失敗、または成否不明。Discord updates を pr_numbers にPR番号を指定して手動実行し再送する"
     fi
     jq -n --arg name "$name" --arg color "$color" --arg description "$description" \
       '{name: $name, color: $color, description: $description}' \
