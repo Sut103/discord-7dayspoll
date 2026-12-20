@@ -40,7 +40,7 @@ func inGuild(interaction *discordgo.Interaction) *discordgo.Interaction {
 func withDeleteMessageCommandData(interaction *discordgo.Interaction, message *discordgo.Message) *discordgo.Interaction {
 	interaction = withMessageCommandData(interaction, message)
 	data := interaction.Data.(discordgo.ApplicationCommandInteractionData)
-	data.Name = "Delete Poll or Event"
+	data.Name = "Cancel Event"
 	interaction.Data = data
 	return interaction
 }
@@ -48,7 +48,7 @@ func withDeleteMessageCommandData(interaction *discordgo.Interaction, message *d
 func withDeleteSlashCommandData(interaction *discordgo.Interaction, messageOption string) *discordgo.Interaction {
 	interaction = withSlashCommandData(interaction, messageOption)
 	data := interaction.Data.(discordgo.ApplicationCommandInteractionData)
-	data.Name = "poll-delete"
+	data.Name = "poll-cancel"
 	interaction.Data = data
 	return interaction
 }
@@ -189,8 +189,8 @@ func TestDeleteMessageCommand(t *testing.T) {
 	if command.Type != discordgo.MessageApplicationCommand {
 		t.Errorf("Type = %v, want %v", command.Type, discordgo.MessageApplicationCommand)
 	}
-	if command.Name != "Delete Poll or Event" {
-		t.Errorf("Name = %q, want %q", command.Name, "Delete Poll or Event")
+	if command.Name != "Cancel Event" {
+		t.Errorf("Name = %q, want %q", command.Name, "Cancel Event")
 	}
 	if len([]rune(command.Name)) > 32 {
 		t.Errorf("Name %q exceeds Discord's 32-character limit", command.Name)
@@ -199,8 +199,8 @@ func TestDeleteMessageCommand(t *testing.T) {
 		t.Fatalf("NameLocalizations is nil, want a Japanese name")
 	}
 	ja := (*command.NameLocalizations)[discordgo.Japanese]
-	if ja != "投票またはイベントを削除" {
-		t.Errorf("Japanese name = %q, want %q", ja, "投票またはイベントを削除")
+	if ja != "イベントを中止" {
+		t.Errorf("Japanese name = %q, want %q", ja, "イベントを中止")
 	}
 	if len([]rune(ja)) > 32 {
 		t.Errorf("Japanese name %q exceeds Discord's 32-character limit", ja)
@@ -213,8 +213,8 @@ func TestDeleteSlashCommand(t *testing.T) {
 	if command.Type != discordgo.ChatApplicationCommand {
 		t.Errorf("Type = %v, want %v", command.Type, discordgo.ChatApplicationCommand)
 	}
-	if command.Name != "poll-delete" {
-		t.Errorf("Name = %q, want %q", command.Name, "poll-delete")
+	if command.Name != "poll-cancel" {
+		t.Errorf("Name = %q, want %q", command.Name, "poll-cancel")
 	}
 	if command.Description == "" {
 		t.Error("Description is empty")
@@ -341,7 +341,7 @@ func TestDeleteFromSlash_MissingOption(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 	interaction := newCreatorInteraction()
 	interaction.Data = discordgo.ApplicationCommandInteractionData{
-		Name:        "poll-delete",
+		Name:        "poll-cancel",
 		CommandType: discordgo.ChatApplicationCommand,
 	}
 

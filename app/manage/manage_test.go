@@ -46,7 +46,7 @@ func TestRegister_RegistersExactlyPollEndDeleteAndEditCommands(t *testing.T) {
 		got = append(got, cmd.Name)
 	}
 	sort.Strings(got)
-	want := []string{"Delete Poll or Event", "Edit Event", "End Poll", "poll", "poll-delete", "poll-edit", "poll-end"}
+	want := []string{"Cancel Event", "Edit Event", "End Poll", "poll", "poll-cancel", "poll-edit", "poll-end"}
 	if !slices.Equal(got, want) {
 		t.Errorf("registered command names = %v, want %v", got, want)
 	}
