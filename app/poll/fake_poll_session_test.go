@@ -6,6 +6,11 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+type sentChannelMessage struct {
+	channelID string
+	data      *discordgo.MessageSend
+}
+
 type scheduledEventEdit struct {
 	guildID string
 	eventID string
@@ -53,6 +58,9 @@ type fakePollSession struct {
 
 	channelMessageDeleteErrs    map[string]error
 	channelMessageDeleteDeleted []string
+
+	channelMessageSendComplexErr  error
+	channelMessageSendComplexArgs []sentChannelMessage
 
 	guildScheduledEventResults    map[string]*discordgo.GuildScheduledEvent
 	guildScheduledEventErrs       map[string]error
@@ -180,6 +188,15 @@ func (f *fakePollSession) ChannelMessageDelete(channelID, messageID string, opti
 	}
 	f.channelMessageDeleteDeleted = append(f.channelMessageDeleteDeleted, channelID+"/"+messageID)
 	return nil
+}
+
+func (f *fakePollSession) ChannelMessageSendComplex(channelID string, data *discordgo.MessageSend, options ...discordgo.RequestOption) (*discordgo.Message, error) {
+	f.calls = append(f.calls, "ChannelMessageSendComplex")
+	f.channelMessageSendComplexArgs = append(f.channelMessageSendComplexArgs, sentChannelMessage{channelID: channelID, data: data})
+	if f.channelMessageSendComplexErr != nil {
+		return nil, f.channelMessageSendComplexErr
+	}
+	return &discordgo.Message{ChannelID: channelID, Content: data.Content}, nil
 }
 
 func (f *fakePollSession) eventsForGuild(guildID string) []*discordgo.GuildScheduledEvent {

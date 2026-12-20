@@ -490,6 +490,7 @@ func TestHandleDeleteButton_ConfirmDeletesEverything(t *testing.T) {
 		"ChannelMessage", "InteractionRespond",
 		"ChannelMessageDelete", "GuildScheduledEvents", "GuildScheduledEventDelete",
 		"ChannelMessages", "ChannelMessageDelete",
+		"ChannelMessageSendComplex",
 		"InteractionResponseEdit",
 	}
 	if !reflect.DeepEqual(fake.calls, wantCalls) {
@@ -968,6 +969,7 @@ func TestHandleDeleteButton_EventConfirmDeletesEventAndLinkInEveryStatus(t *test
 				"ChannelMessage", "InteractionRespond",
 				"GuildScheduledEvents", "GuildScheduledEventDelete",
 				"ChannelMessages", "ChannelMessageDelete",
+				"ChannelMessageSendComplex",
 				"InteractionResponseEdit",
 			}
 			if !reflect.DeepEqual(fake.calls, wantCalls) {
