@@ -264,7 +264,7 @@ func TestEditFromSlash_TextLocationForEventWithoutEndTime(t *testing.T) {
 		runSlashEdit(t, fake, slashEdit(stringOption("location", "Shibuya Station"), stringOption("end-time", "21:00")))
 
 		got := onlyEditParams(t, fake)
-		wantEnd := time.Date(2026, time.December, 10, 21, 0, 0, 0, time.Local)
+		wantEnd := time.Date(2026, time.December, 10, 21, 0, 0, 0, time.UTC)
 		if got.ScheduledStartTime == nil || !got.ScheduledStartTime.Equal(editCurrentStart) {
 			t.Errorf("ScheduledStartTime = %v, want %v", got.ScheduledStartTime, editCurrentStart)
 		}
@@ -666,8 +666,8 @@ func TestEditEvent_SendsEveryChangeInOneRequest(t *testing.T) {
 		runSlashEdit(t, fake, slashEdit(options...))
 
 		got := onlyEditParams(t, fake)
-		wantStart := time.Date(2026, time.December, 20, 19, 0, 0, 0, time.Local)
-		wantEnd := time.Date(2026, time.December, 20, 23, 59, 59, 0, time.Local)
+		wantStart := time.Date(2026, time.December, 20, 19, 0, 0, 0, time.UTC)
+		wantEnd := time.Date(2026, time.December, 20, 23, 59, 59, 0, time.UTC)
 		if got.Description != "Bring snacks\n\n"+enFooter() || got.ChannelID != testVoiceChannelID ||
 			got.ScheduledStartTime == nil || !got.ScheduledStartTime.Equal(wantStart) ||
 			got.ScheduledEndTime == nil || !got.ScheduledEndTime.Equal(wantEnd) {
@@ -767,7 +767,7 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 
 		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
-		assertEventEdited(t, fake, time.Date(2026, time.December, 10, 19, 0, 0, 0, time.Local), editCurrentEnd)
+		assertEventEdited(t, fake, time.Date(2026, time.December, 10, 19, 0, 0, 0, time.UTC), editCurrentEnd)
 		if got, want := editedContent(t, fake), scheduleSuccess(i18n, "12/10 19:00–23:59"); got != want {
 			t.Errorf("content = %q, want %q", got, want)
 		}
@@ -816,14 +816,14 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 
 		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
-		assertEventEdited(t, fake, editCurrentStart, time.Date(2026, time.December, 10, 21, 0, 0, 0, time.Local))
+		assertEventEdited(t, fake, editCurrentStart, time.Date(2026, time.December, 10, 21, 0, 0, 0, time.UTC))
 	})
 
 	t.Run("values changed by someone else while the modal was open are kept", func(t *testing.T) {
 		fake, customID, values := showModal(t, describedEvent())
 		moved := describedEvent()
-		moved.ScheduledStartTime = time.Date(2026, time.December, 15, 19, 0, 0, 0, time.Local)
-		moved.ScheduledEndTime = timePtr(time.Date(2026, time.December, 15, 21, 0, 0, 0, time.Local))
+		moved.ScheduledStartTime = time.Date(2026, time.December, 15, 19, 0, 0, 0, time.UTC)
+		moved.ScheduledEndTime = timePtr(time.Date(2026, time.December, 15, 21, 0, 0, 0, time.UTC))
 		fake.guildScheduledEventsResult = []*discordgo.GuildScheduledEvent{moved}
 		values["description"] = "New text"
 
@@ -961,7 +961,7 @@ func TestHandleEditModal_Location(t *testing.T) {
 		submit(t, fake, customID, values)
 
 		got := onlyEditParams(t, fake)
-		wantEnd := time.Date(2026, time.December, 10, 21, 0, 0, 0, time.Local)
+		wantEnd := time.Date(2026, time.December, 10, 21, 0, 0, 0, time.UTC)
 		if got.ScheduledEndTime == nil || !got.ScheduledEndTime.Equal(wantEnd) {
 			t.Errorf("ScheduledEndTime = %v, want %v", got.ScheduledEndTime, wantEnd)
 		}
@@ -1054,8 +1054,8 @@ func TestHandleEditModal_Location(t *testing.T) {
 func TestEditEvent_BuildsOnTheLatestEventState(t *testing.T) {
 	stale := scheduledLinkedEvent()
 	latest := scheduledLinkedEvent()
-	latest.ScheduledStartTime = time.Date(2026, time.December, 15, 19, 0, 0, 0, time.Local)
-	latest.ScheduledEndTime = timePtr(time.Date(2026, time.December, 15, 21, 0, 0, 0, time.Local))
+	latest.ScheduledStartTime = time.Date(2026, time.December, 15, 19, 0, 0, 0, time.UTC)
+	latest.ScheduledEndTime = timePtr(time.Date(2026, time.December, 15, 21, 0, 0, 0, time.UTC))
 	fake := editSessionWith(stale)
 	fake.scheduledEventFn = func(guildID, eventID string) (*discordgo.GuildScheduledEvent, error) {
 		return latest, nil
@@ -1067,7 +1067,7 @@ func TestEditEvent_BuildsOnTheLatestEventState(t *testing.T) {
 	if !got.ScheduledStartTime.Equal(latest.ScheduledStartTime) {
 		t.Errorf("ScheduledStartTime = %v, want the latest %v", got.ScheduledStartTime, latest.ScheduledStartTime)
 	}
-	if want := time.Date(2026, time.December, 15, 22, 0, 0, 0, time.Local); !got.ScheduledEndTime.Equal(want) {
+	if want := time.Date(2026, time.December, 15, 22, 0, 0, 0, time.UTC); !got.ScheduledEndTime.Equal(want) {
 		t.Errorf("ScheduledEndTime = %v, want %v", got.ScheduledEndTime, want)
 	}
 }

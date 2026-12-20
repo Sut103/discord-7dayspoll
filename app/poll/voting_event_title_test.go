@@ -17,7 +17,7 @@ func TestParseVotingEventTitle(t *testing.T) {
 		wantI18n  I18n
 		wantTZ    *time.Location
 	}{
-		{"english prefix", "(🗳️Voting)Team dinner", true, "Team dinner", GetI18n(discordgo.EnglishUS), time.Local},
+		{"english prefix", "(🗳️Voting)Team dinner", true, "Team dinner", GetI18n(discordgo.EnglishUS), time.UTC},
 		{"japanese prefix", "(🗳️投票期間中)懇親会", true, "懇親会", GetI18n(discordgo.Japanese), tokyo},
 		{"prefix only leaves empty title", "(🗳️投票期間中)", true, "", GetI18n(discordgo.Japanese), tokyo},
 		{"no prefix", "Team dinner", false, "", I18n{}, nil},

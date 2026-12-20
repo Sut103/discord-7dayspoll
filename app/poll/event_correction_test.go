@@ -33,8 +33,8 @@ func newEnglishVotingEvent(t *testing.T, id, location string) *discordgo.GuildSc
 	t.Helper()
 	event := newVotingEvent(t, id, location)
 	event.Name = "(🗳️Voting)Team dinner"
-	event.ScheduledStartTime = time.Date(2025, time.September, 7, 0, 0, 0, 0, time.Local)
-	end := time.Date(2025, time.September, 7, 23, 59, 59, 0, time.Local)
+	event.ScheduledStartTime = time.Date(2025, time.September, 7, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2025, time.September, 7, 23, 59, 59, 0, time.UTC)
 	event.ScheduledEndTime = &end
 	return event
 }
@@ -158,12 +158,12 @@ func TestCorrectLinkedEvents_StripsEnglishPrefix(t *testing.T) {
 	fake := &fakePollSession{}
 	event := newVotingEvent(t, testEventID, pollMessageURL())
 	event.Name = "(🗳️Voting)Team dinner"
-	event.ScheduledStartTime = time.Date(2025, 9, 7, 0, 0, 0, 0, time.Local)
-	englishEnd := time.Date(2025, 9, 7, 23, 59, 59, 0, time.Local)
+	event.ScheduledStartTime = time.Date(2025, 9, 7, 0, 0, 0, 0, time.UTC)
+	englishEnd := time.Date(2025, 9, 7, 23, 59, 59, 0, time.UTC)
 	event.ScheduledEndTime = &englishEnd
 	pollMessage := newFinalizedPollMessage(testPollMessageID)
 	pollMessage.Poll = newPollWithVotes([]answerVotes{{"09/02 (Tue)", 2}, {"Absence", 4}})
-	now := time.Date(2025, 9, 1, 12, 0, 0, 0, time.Local)
+	now := time.Date(2025, 9, 1, 12, 0, 0, 0, time.UTC)
 
 	if err := correctLinkedEventsOnce(withListedEvents(fake, []*discordgo.GuildScheduledEvent{event}), testGuildID, []*discordgo.GuildScheduledEvent{event}, pollMessage, testBotUserID, now, map[string]bool{}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -173,7 +173,7 @@ func TestCorrectLinkedEvents_StripsEnglishPrefix(t *testing.T) {
 		t.Fatalf("edits = %+v, want exactly one", fake.guildScheduledEventEdits)
 	}
 	assertEdit(t, fake.guildScheduledEventEdits[0], testGuildID, testEventID, "Team dinner",
-		time.Date(2025, 9, 2, 0, 0, 0, 0, time.Local), time.Date(2025, 9, 2, 23, 59, 59, 0, time.Local))
+		time.Date(2025, 9, 2, 0, 0, 0, 0, time.UTC), time.Date(2025, 9, 2, 23, 59, 59, 0, time.UTC))
 }
 
 func TestCorrectLinkedEvents_PastMidnightStartsOneMinuteFromNow(t *testing.T) {
@@ -309,10 +309,10 @@ func TestCorrectLinkedEvents_EmptyTitleFallsBackToDefault(t *testing.T) {
 				return e
 			},
 			poll:      newEnglishResultPoll(0, 2, 1, 4),
-			now:       time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local),
+			now:       time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC),
 			wantName:  GetI18n(discordgo.EnglishUS).DefaultTitle,
-			wantStart: time.Date(2025, time.September, 2, 0, 0, 0, 0, time.Local),
-			wantEnd:   time.Date(2025, time.September, 2, 23, 59, 59, 0, time.Local),
+			wantStart: time.Date(2025, time.September, 2, 0, 0, 0, 0, time.UTC),
+			wantEnd:   time.Date(2025, time.September, 2, 23, 59, 59, 0, time.UTC),
 		},
 		{
 			name: "english whitespace after prefix without votes",
@@ -322,7 +322,7 @@ func TestCorrectLinkedEvents_EmptyTitleFallsBackToDefault(t *testing.T) {
 				return e
 			},
 			poll:     newEnglishResultPoll(),
-			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local),
+			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC),
 			wantName: GetI18n(discordgo.EnglishUS).DefaultTitle,
 			nameOnly: true,
 		},
@@ -353,7 +353,7 @@ func TestCorrectLinkedEvents_EmptyTitleFallsBackToDefault(t *testing.T) {
 
 func TestCorrectLinkedEvents_StripsPrefixWithoutChangingTimes(t *testing.T) {
 	pastExpiry := tokyoDate(t, time.September, 1, 11, 0, 0)
-	englishPastExpiry := time.Date(2025, time.September, 1, 11, 0, 0, 0, time.Local)
+	englishPastExpiry := time.Date(2025, time.September, 1, 11, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name     string
@@ -435,7 +435,7 @@ func TestCorrectLinkedEvents_StripsPrefixWithoutChangingTimes(t *testing.T) {
 				return newEnglishVotingEvent(t, testEventID, pollMessageURL())
 			},
 			poll:     newEnglishResultPoll(),
-			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local),
+			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC),
 			wantName: "Team dinner",
 		},
 		{
@@ -449,7 +449,7 @@ func TestCorrectLinkedEvents_StripsPrefixWithoutChangingTimes(t *testing.T) {
 				p.Expiry = &englishPastExpiry
 				return p
 			}(),
-			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local),
+			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC),
 			wantName: "Team dinner",
 		},
 		{
@@ -458,7 +458,7 @@ func TestCorrectLinkedEvents_StripsPrefixWithoutChangingTimes(t *testing.T) {
 				return newEnglishVotingEvent(t, testEventID, pollMessageURL())
 			},
 			poll:     newEnglishResultPoll(0, 0, 0, 4),
-			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local),
+			now:      time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC),
 			wantName: "Team dinner",
 		},
 		{
@@ -467,19 +467,19 @@ func TestCorrectLinkedEvents_StripsPrefixWithoutChangingTimes(t *testing.T) {
 				return newEnglishVotingEvent(t, testEventID, pollMessageURL())
 			},
 			poll:     newEnglishResultPoll(0, 3, 1, 0),
-			now:      time.Date(2025, time.September, 3, 0, 0, 0, 0, time.Local),
+			now:      time.Date(2025, time.September, 3, 0, 0, 0, 0, time.UTC),
 			wantName: "Team dinner",
 		},
 		{
 			name: "english bumped start reaches end on the confirmed day",
 			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
 				event := newEnglishVotingEvent(t, testEventID, pollMessageURL())
-				event.ScheduledStartTime = time.Date(2025, time.September, 7, 19, 0, 0, 0, time.Local)
-				event.ScheduledEndTime = ptrTime(time.Date(2025, time.September, 7, 21, 30, 0, 0, time.Local))
+				event.ScheduledStartTime = time.Date(2025, time.September, 7, 19, 0, 0, 0, time.UTC)
+				event.ScheduledEndTime = ptrTime(time.Date(2025, time.September, 7, 21, 30, 0, 0, time.UTC))
 				return event
 			},
 			poll:     newEnglishResultPoll(0, 3, 1, 0),
-			now:      time.Date(2025, time.September, 2, 21, 29, 0, 0, time.Local),
+			now:      time.Date(2025, time.September, 2, 21, 29, 0, 0, time.UTC),
 			wantName: "Team dinner",
 		},
 	}
@@ -619,7 +619,7 @@ func TestCorrectEventsFromResultMessage_EditsLinkedEvent(t *testing.T) {
 func TestCorrectEventsFromResultMessage_StripsPrefixWithoutChangingTimes(t *testing.T) {
 	now := tokyoDate(t, time.September, 1, 12, 0, 0)
 	pastExpiry := now.Add(-time.Hour)
-	englishNow := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local)
+	englishNow := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC)
 	englishPastExpiry := englishNow.Add(-time.Hour)
 
 	tests := []struct {

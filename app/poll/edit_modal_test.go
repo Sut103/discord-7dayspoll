@@ -642,8 +642,8 @@ func TestHandleEditModal_StartField(t *testing.T) {
 
 	moved := func() *discordgo.GuildScheduledEvent {
 		event := scheduledLinkedEvent()
-		event.ScheduledStartTime = time.Date(2026, time.December, 15, 19, 0, 0, 0, time.Local)
-		event.ScheduledEndTime = timePtr(time.Date(2026, time.December, 15, 21, 0, 0, 0, time.Local))
+		event.ScheduledStartTime = time.Date(2026, time.December, 15, 19, 0, 0, 0, time.UTC)
+		event.ScheduledEndTime = timePtr(time.Date(2026, time.December, 15, 21, 0, 0, 0, time.UTC))
 		return event
 	}
 
@@ -656,8 +656,8 @@ func TestHandleEditModal_StartField(t *testing.T) {
 		submit(t, fake, customID, values)
 
 		assertEventEdited(t, fake,
-			time.Date(2026, time.December, 15, 10, 0, 0, 0, time.Local),
-			time.Date(2026, time.December, 15, 21, 0, 0, 0, time.Local))
+			time.Date(2026, time.December, 15, 10, 0, 0, 0, time.UTC),
+			time.Date(2026, time.December, 15, 21, 0, 0, 0, time.UTC))
 	})
 
 	t.Run("only the date changed keeps a time moved meanwhile", func(t *testing.T) {
@@ -669,8 +669,8 @@ func TestHandleEditModal_StartField(t *testing.T) {
 		submit(t, fake, customID, values)
 
 		assertEventEdited(t, fake,
-			time.Date(2026, time.December, 20, 19, 0, 0, 0, time.Local),
-			time.Date(2026, time.December, 20, 21, 0, 0, 0, time.Local))
+			time.Date(2026, time.December, 20, 19, 0, 0, 0, time.UTC),
+			time.Date(2026, time.December, 20, 21, 0, 0, 0, time.UTC))
 	})
 }
 

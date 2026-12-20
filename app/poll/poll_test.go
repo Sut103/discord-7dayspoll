@@ -138,7 +138,7 @@ func newInteraction(locale discordgo.Locale, opts ...*discordgo.ApplicationComma
 	}
 }
 
-var fixedNow = time.Date(2025, time.June, 15, 10, 30, 0, 0, time.Local)
+var fixedNow = time.Date(2025, time.June, 15, 10, 30, 0, 0, time.UTC)
 
 func TestParsePollOptions_TitleDefaultsAndOverride(t *testing.T) {
 	i18n := I18n{DefaultTitle: "Default Poll Title"}
@@ -200,7 +200,7 @@ func TestParsePollOptions_NumDaysDefaultAndClamping(t *testing.T) {
 }
 
 func localDate(year int, month time.Month, day int) time.Time {
-	return time.Date(year, month, day, 0, 0, 0, 0, time.Local)
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 }
 
 func TestParsePollOptions_StartDateDefault(t *testing.T) {
@@ -229,8 +229,8 @@ func TestParsePollOptions_StartDate(t *testing.T) {
 		{"later date this year is not rolled over", fixedNow, "06/16", localDate(2025, time.June, 16)},
 		{"same day as now does not roll", fixedNow, "06/15", localDate(2025, time.June, 15)},
 		{"earlier date rolls to next year", fixedNow, "06/14", localDate(2026, time.June, 14)},
-		{"January 1st on December 31st rolls to next year", time.Date(2025, time.December, 31, 23, 59, 0, 0, time.Local), "01/01", localDate(2026, time.January, 1)},
-		{"December 31st on January 1st stays in the same year", time.Date(2025, time.January, 1, 0, 0, 0, 0, time.Local), "12/31", localDate(2025, time.December, 31)},
+		{"January 1st on December 31st rolls to next year", time.Date(2025, time.December, 31, 23, 59, 0, 0, time.UTC), "01/01", localDate(2026, time.January, 1)},
+		{"December 31st on January 1st stays in the same year", time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC), "12/31", localDate(2025, time.December, 31)},
 		{"unparseable date falls back to today", fixedNow, "not-a-date", localDate(2025, time.June, 15)},
 	}
 

@@ -17,9 +17,9 @@ func TestGetTimeZone(t *testing.T) {
 		want *time.Location
 	}{
 		{"japanese maps to Asia/Tokyo", discordgo.Japanese, mustLoadLocation(t, "Asia/Tokyo")},
-		{"english (US) falls back to local", discordgo.EnglishUS, time.Local},
-		{"unrecognized locale falls back to local", discordgo.Locale("xx-XX"), time.Local},
-		{"empty locale falls back to local", discordgo.Locale(""), time.Local},
+		{"english (US) is UTC", discordgo.EnglishUS, time.UTC},
+		{"unrecognized locale is UTC", discordgo.Locale("xx-XX"), time.UTC},
+		{"empty locale is UTC", discordgo.Locale(""), time.UTC},
 	}
 
 	for _, tt := range tests {
