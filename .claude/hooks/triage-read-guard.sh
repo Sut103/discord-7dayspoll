@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
 set -u
 
+storage_rule='/tmp/triage-issue-labels.*/untrusted'
+storage_parent=${storage_rule%/*/*}
+storage_leaf=${storage_rule##*/}
+storage_run_prefix=${storage_rule#"$storage_parent"/}
+storage_run_prefix=${storage_run_prefix%%\**}
+storage_name=${storage_run_prefix%.}
+
 deny() {
-  printf '%s\n' 'triage-read-guard: blocked. This session may not read the issue text that triage-issue-labels saves under /tmp/triage-issue-labels.*/untrusted/. Only the issue-label-classifier subagent may read it.' >&2
+  printf '%s\n' "triage-read-guard: blocked. This session may not read the issue text that $storage_name saves under $storage_rule/. Only the issue-label-classifier subagent may read it." >&2
   exit 2
 }
 
 shopt -s nullglob
-storage=(/tmp/triage-issue-labels.*/untrusted)
+storage=($storage_rule)
 shopt -u nullglob
 
 IFS= read -r -d '' input || :
 
 # Without any storage directory nothing can leak, unless the same command creates one and reads it.
-if [ "${#storage[@]}" -eq 0 ] && [[ $input != *triage-issue-labels* ]]; then
+if [ "${#storage[@]}" -eq 0 ] && [[ $input != *"$storage_name"* ]]; then
   exit 0
 fi
 
@@ -26,199 +33,236 @@ for d in "${storage[@]}"; do
 done
 
 program='
-def rule: "^/tmp/triage-issue-labels\\.[^/]+/untrusted(/|$)";
-def rule_ancestor: "^/(tmp(/triage-issue-labels\\.[^/]+)?)?$";
-def roots: $ARGS.positional;
+def variable_start: "\u0001";
+def variable_end: "\u0002";
+def unknown_mark: "\u0003";
+def lexer_marks: "[\u0001-\u0003]";
+def storage_roots: $ARGS.positional;
 
-def norm($base):
+def path_parts: split("/") | map(select(. != ""));
+def is_run_dir_name: startswith($storage_run_prefix) and length > ($storage_run_prefix | length);
+def matches_storage_rule:
+  path_parts as $p | ($storage_parent | path_parts) as $parent | ($parent | length) as $n
+  | ($p | length) > $n + 1 and $p[:$n] == $parent and ($p[$n] | is_run_dir_name) and $p[$n + 1] == $storage_leaf;
+def matches_storage_rule_ancestor:
+  path_parts as $p | ($storage_parent | path_parts) as $parent | ($parent | length) as $n
+  | (($p | length) <= $n and $p == $parent[:($p | length)])
+    or (($p | length) == $n + 1 and $p[:$n] == $parent and ($p[$n] | is_run_dir_name));
+
+def normalize($base):
   (if startswith("/") then . elif $base == null then null else $base + "/" + . end)
   | if . == null then null else
       split("/")
-      | reduce .[] as $c ([]; if $c == "" or $c == "." then . elif $c == ".." then .[:-1] else . + [$c] end)
+      | reduce .[] as $part ([];
+          if $part == "" or $part == "." then . elif $part == ".." then .[:-1] else . + [$part] end)
       | "/" + join("/")
     end;
 
-def within($a; $b): $b == "/" or $a == $b or ($a | startswith($b + "/"));
-def inside: . as $p | test(rule) or any(roots[]; within($p; .));
-def ancestor: . as $p | test(rule_ancestor) or any(roots[]; within(.; $p));
+def is_within($path; $dir): $dir == "/" or $path == $dir or ($path | startswith($dir + "/"));
+def in_storage: . as $path | matches_storage_rule or any(storage_roots[]; is_within($path; .));
+def is_storage_ancestor: . as $path | matches_storage_rule_ancestor or any(storage_roots[]; is_within(.; $path));
 
-def globchars: "[*?\\[{]";
-def gprefix:
-  . as $s | split("/") as $c
-  | ([range(0; $c | length) | select($c[.] | test(globchars))] | .[0]) as $i
-  | if $i == null then {p: $s, dd: false}
-    else {p: ($c[:$i] | join("/") | if . == "" and ($s | startswith("/")) then "/" else . end),
-          dd: any($c[$i:][]; . == "..")}
+def glob_chars: "[*?\\[{]";
+def glob_static_prefix:
+  . as $pattern | split("/") as $parts
+  | ([range(0; $parts | length) | select($parts[.] | test(glob_chars))] | .[0]) as $first_glob
+  | if $first_glob == null then {prefix: $pattern, parent_after_glob: false}
+    else {prefix: ($parts[:$first_glob] | join("/") | if . == "" and ($pattern | startswith("/")) then "/" else . end),
+          parent_after_glob: any($parts[$first_glob:][]; . == "..")}
     end;
 
-def path_touches($base):
-  (if test(globchars) then gprefix else {p: ., dd: false} end) as $g
-  | if $g.dd then true
-    else ($g.p | norm($base)) as $p | $p == null or ($p | inside or ancestor)
+def glob_touches_storage($base):
+  (if test(glob_chars) then glob_static_prefix else {prefix: ., parent_after_glob: false} end) as $glob
+  | if $glob.parent_after_glob then true
+    else ($glob.prefix | normalize($base)) as $path | $path == null or ($path | in_storage or is_storage_ancestor)
     end;
 
-def init: {m: "n", pm: "n", cur: null, g: false, td: false, out: [], st: [], dep: 0,
-           ctx: 0, nid: 1, skip: 0, vn: "", hdn: null, hds: [], line: ""};
-def addc($c): .cur = ((.cur // "") + $c);
-def emit($t): .out += [$t + {c: .ctx}];
-def endw:
-  if .cur == null then .
+def lexer_start:
+  {mode: "plain", mode_before_variable: "plain", word: null, word_has_glob: false, word_has_tilde: false,
+   tokens: [], nesting: [], paren_depth: 0, context: 0, next_context: 1, chars_to_skip: 0,
+   variable_name: "", pending_heredoc_operator: null, pending_heredocs: [], heredoc_line: ""};
+def append_to_word($text): .word = ((.word // "") + $text);
+def start_word: .word = (.word // "");
+def emit_token($token): .tokens += [$token + {context: .context}];
+def end_word:
+  if .word == null then .
   else
-    (if .hdn != null then .hds += [{d: .cur, t: (.hdn == "<<-")}] | .hdn = null else . end)
-    | emit({k: "w", s: .cur, g: .g, td: .td})
-    | .cur = null | .g = false | .td = false
+    (if .pending_heredoc_operator != null then
+       .pending_heredocs += [{delimiter: .word, strip_tabs: (.pending_heredoc_operator == "<<-")}]
+       | .pending_heredoc_operator = null
+     else . end)
+    | emit_token({kind: "word", text: .word, glob: .word_has_glob, tilde: .word_has_tilde})
+    | .word = null | .word_has_glob = false | .word_has_tilde = false
   end;
-def op($o): endw | emit({k: "o", o: $o});
-def redir($o; $fd): emit({k: "r", o: $o, fd: $fd}) | if $o == "<<" or $o == "<<-" then .hdn = $o else . end;
-def fdredir($o):
-  if (.cur // "" | test("^[0-9]+$")) and .g == false then .cur as $fd | .cur = null | redir($o; $fd)
-  else endw | redir($o; "") end;
-def push($kind):
-  .st += [{m: .m, cur: .cur, g: .g, td: .td, dep: .dep, ctx: .ctx, kind: $kind}]
-  | .m = "n" | .cur = null | .g = false | .td = false | .dep = 0 | .ctx = .nid | .nid += 1;
-def pop:
-  endw | .st[-1] as $f
-  | .m = $f.m | .cur = (($f.cur // "") + "\u0003") | .g = $f.g | .td = $f.td | .dep = $f.dep | .ctx = $f.ctx
-  | .st = .st[:-1];
-def finishvar: addc("\u0001" + .vn + "\u0002") | .m = .pm | .vn = "";
-def finishbrace:
-  (if (.vn | test("^[A-Za-z_][A-Za-z0-9_]*$")) then addc("\u0001" + .vn + "\u0002") else addc("\u0003") end)
-  | .m = .pm | .vn = "";
-def dollar($nx; $nx2):
-  if $nx == "(" then push("paren") | .skip = 1
-  elif $nx == "{" then .cur = (.cur // "") | .pm = .m | .m = "b" | .vn = "" | .skip = 1
-  elif $nx == "\u0027" and .m == "n" then .cur = (.cur // "") | .m = "a" | .skip = 1
-  elif $nx == "\"" and .m == "n" then .cur = (.cur // "") | .m = "d" | .skip = 1
-  elif $nx != null and ($nx | test("^[A-Za-z_]$")) then .cur = (.cur // "") | .pm = .m | .m = "v" | .vn = ""
-  elif $nx != null and ($nx | test("^[?$#@*!0-9-]$")) then addc("\u0003") | .skip = 1
-  else addc("$") end;
-def in_bt: (.st | length) > 0 and .st[-1].kind == "bt";
+def emit_operator($operator): end_word | emit_token({kind: "operator", operator: $operator});
+def emit_redirect($operator; $fd):
+  emit_token({kind: "redirect", operator: $operator, fd: $fd})
+  | if $operator == "<<" or $operator == "<<-" then .pending_heredoc_operator = $operator else . end;
+def redirect_after_word($operator):
+  if (.word // "" | test("^[0-9]+$")) and .word_has_glob == false then
+    .word as $fd | .word = null | emit_redirect($operator; $fd)
+  else end_word | emit_redirect($operator; "") end;
+def open_nested($kind):
+  .nesting += [{mode: .mode, word: .word, word_has_glob: .word_has_glob, word_has_tilde: .word_has_tilde,
+                paren_depth: .paren_depth, context: .context, kind: $kind}]
+  | .mode = "plain" | .word = null | .word_has_glob = false | .word_has_tilde = false | .paren_depth = 0
+  | .context = .next_context | .next_context += 1;
+def close_nested:
+  end_word | .nesting[-1] as $outer
+  | .mode = $outer.mode | .word = (($outer.word // "") + unknown_mark)
+  | .word_has_glob = $outer.word_has_glob | .word_has_tilde = $outer.word_has_tilde
+  | .paren_depth = $outer.paren_depth | .context = $outer.context
+  | .nesting = .nesting[:-1];
+def in_backquote: (.nesting | length) > 0 and .nesting[-1].kind == "backquote";
+def toggle_backquote: if in_backquote then close_nested else open_nested("backquote") end;
+def end_variable:
+  append_to_word(variable_start + .variable_name + variable_end) | .mode = .mode_before_variable | .variable_name = "";
+def end_braced_variable:
+  (if (.variable_name | test("^[A-Za-z_][A-Za-z0-9_]*$")) then append_to_word(variable_start + .variable_name + variable_end)
+   else append_to_word(unknown_mark) end)
+  | .mode = .mode_before_variable | .variable_name = "";
+def after_dollar($next):
+  if $next == "(" then open_nested("paren") | .chars_to_skip = 1
+  elif $next == "{" then start_word | .mode_before_variable = .mode | .mode = "braced_variable" | .variable_name = "" | .chars_to_skip = 1
+  elif $next == "\u0027" and .mode == "plain" then start_word | .mode = "ansi_c_quote" | .chars_to_skip = 1
+  elif $next == "\"" and .mode == "plain" then start_word | .mode = "double_quote" | .chars_to_skip = 1
+  elif $next != null and ($next | test("^[A-Za-z_]$")) then start_word | .mode_before_variable = .mode | .mode = "variable" | .variable_name = ""
+  elif $next != null and ($next | test("^[?$#@*!0-9-]$")) then append_to_word(unknown_mark) | .chars_to_skip = 1
+  else append_to_word("$") end;
 
-def ch($c; $nx; $nx2):
-  if .m == "v" then
-    if ($c | test("^[A-Za-z0-9_]$")) then .vn += $c else finishvar | ch($c; $nx; $nx2) end
-  elif .m == "b" then
-    if $c == "}" then finishbrace else .vn += $c end
-  elif .m == "c" then
-    if $c == "\n" then .m = "n" | ch($c; $nx; $nx2) else . end
-  elif .m == "h" then
+def lex_char($c; $next; $after_next):
+  if .mode == "variable" then
+    if ($c | test("^[A-Za-z0-9_]$")) then .variable_name += $c else end_variable | lex_char($c; $next; $after_next) end
+  elif .mode == "braced_variable" then
+    if $c == "}" then end_braced_variable else .variable_name += $c end
+  elif .mode == "comment" then
+    if $c == "\n" then .mode = "plain" | lex_char($c; $next; $after_next) else . end
+  elif .mode == "heredoc_body" then
     if $c == "\n" then
-      .hds[0] as $h
-      | (if $h.t then (.line | sub("^\t+"; "")) else .line end) as $l
-      | (if $l == $h.d then .hds = .hds[1:] else . end)
-      | .line = ""
-      | if (.hds | length) == 0 then .m = "n" else . end
-    else .line += $c end
-  elif .m == "s" then
-    if $c == "\u0027" then .m = "n" else addc($c) end
-  elif .m == "a" then
-    if $c == "\\" then addc($nx // "") | .skip = 1
-    elif $c == "\u0027" then .m = "n"
-    else addc($c) end
-  elif .m == "d" then
+      .pending_heredocs[0] as $heredoc
+      | (if $heredoc.strip_tabs then (.heredoc_line | sub("^\t+"; "")) else .heredoc_line end) as $line
+      | (if $line == $heredoc.delimiter then .pending_heredocs = .pending_heredocs[1:] else . end)
+      | .heredoc_line = ""
+      | if (.pending_heredocs | length) == 0 then .mode = "plain" else . end
+    else .heredoc_line += $c end
+  elif .mode == "single_quote" then
+    if $c == "\u0027" then .mode = "plain" else append_to_word($c) end
+  elif .mode == "ansi_c_quote" then
+    if $c == "\\" then append_to_word($next // "") | .chars_to_skip = 1
+    elif $c == "\u0027" then .mode = "plain"
+    else append_to_word($c) end
+  elif .mode == "double_quote" then
     if $c == "\\" then
-      if $nx == "\n" then .skip = 1
-      elif $nx == "$" or $nx == "`" or $nx == "\"" or $nx == "\\" then addc($nx) | .skip = 1
-      else addc("\\") end
-    elif $c == "\"" then .m = "n"
-    elif $c == "$" then dollar($nx; $nx2)
-    elif $c == "`" then (if in_bt then pop else push("bt") end)
-    else addc($c) end
+      if $next == "\n" then .chars_to_skip = 1
+      elif $next == "$" or $next == "`" or $next == "\"" or $next == "\\" then append_to_word($next) | .chars_to_skip = 1
+      else append_to_word("\\") end
+    elif $c == "\"" then .mode = "plain"
+    elif $c == "$" then after_dollar($next)
+    elif $c == "`" then toggle_backquote
+    else append_to_word($c) end
   else
     if $c == "\\" then
-      if $nx == "\n" then .skip = 1
-      elif $nx == null then addc("\\")
-      else addc($nx) | .skip = 1 end
-    elif $c == "\u0027" then .cur = (.cur // "") | .m = "s"
-    elif $c == "\"" then .cur = (.cur // "") | .m = "d"
-    elif $c == "$" then dollar($nx; $nx2)
-    elif $c == "`" then (if in_bt then pop else push("bt") end)
-    elif $c == " " or $c == "\t" then endw
-    elif $c == "\n" then op("nl") | (if (.hds | length) > 0 then .m = "h" | .line = "" else . end)
-    elif $c == "#" and .cur == null then .m = "c"
-    elif $c == ";" then (if $nx == ";" then op(";;") | .skip = 1 else op(";") end)
+      if $next == "\n" then .chars_to_skip = 1
+      elif $next == null then append_to_word("\\")
+      else append_to_word($next) | .chars_to_skip = 1 end
+    elif $c == "\u0027" then start_word | .mode = "single_quote"
+    elif $c == "\"" then start_word | .mode = "double_quote"
+    elif $c == "$" then after_dollar($next)
+    elif $c == "`" then toggle_backquote
+    elif $c == " " or $c == "\t" then end_word
+    elif $c == "\n" then
+      emit_operator("newline")
+      | if (.pending_heredocs | length) > 0 then .mode = "heredoc_body" | .heredoc_line = "" else . end
+    elif $c == "#" and .word == null then .mode = "comment"
+    elif $c == ";" then (if $next == ";" then emit_operator(";;") | .chars_to_skip = 1 else emit_operator(";") end)
     elif $c == "&" then
-      if $nx == "&" then op("&&") | .skip = 1
-      elif $nx == ">" then endw | (if $nx2 == ">" then redir("&>>"; "") | .skip = 2 else redir("&>"; "") | .skip = 1 end)
-      else op("&") end
+      if $next == "&" then emit_operator("&&") | .chars_to_skip = 1
+      elif $next == ">" then
+        end_word
+        | if $after_next == ">" then emit_redirect("&>>"; "") | .chars_to_skip = 2 else emit_redirect("&>"; "") | .chars_to_skip = 1 end
+      else emit_operator("&") end
     elif $c == "|" then
-      if $nx == "|" then op("||") | .skip = 1
-      elif $nx == "&" then op("|&") | .skip = 1
-      else op("|") end
-    elif $c == "(" then op("(") | .dep += 1
+      if $next == "|" then emit_operator("||") | .chars_to_skip = 1
+      elif $next == "&" then emit_operator("|&") | .chars_to_skip = 1
+      else emit_operator("|") end
+    elif $c == "(" then emit_operator("(") | .paren_depth += 1
     elif $c == ")" then
-      if .dep > 0 then op(")") | .dep -= 1
-      elif (.st | length) > 0 and .st[-1].kind == "paren" then pop
-      else op(")") end
+      if .paren_depth > 0 then emit_operator(")") | .paren_depth -= 1
+      elif (.nesting | length) > 0 and .nesting[-1].kind == "paren" then close_nested
+      else emit_operator(")") end
     elif $c == ">" then
-      if $nx == "(" then push("paren") | .skip = 1
-      elif $nx == ">" then fdredir(">>") | .skip = 1
-      elif $nx == "|" then fdredir(">|") | .skip = 1
-      elif $nx == "&" then fdredir(">&") | .skip = 1
-      else fdredir(">") end
+      if $next == "(" then open_nested("paren") | .chars_to_skip = 1
+      elif $next == ">" then redirect_after_word(">>") | .chars_to_skip = 1
+      elif $next == "|" then redirect_after_word(">|") | .chars_to_skip = 1
+      elif $next == "&" then redirect_after_word(">&") | .chars_to_skip = 1
+      else redirect_after_word(">") end
     elif $c == "<" then
-      if $nx == "(" then push("paren") | .skip = 1
-      elif $nx == "<" then
-        if $nx2 == "<" then fdredir("<<<") | .skip = 2
-        elif $nx2 == "-" then fdredir("<<-") | .skip = 2
-        else fdredir("<<") | .skip = 1 end
-      elif $nx == "&" then fdredir("<&") | .skip = 1
-      elif $nx == ">" then fdredir("<>") | .skip = 1
-      else fdredir("<") end
-    elif $c == "*" or $c == "?" or $c == "[" or $c == "{" then .g = true | addc($c)
-    elif $c == "~" and .cur == null then .td = true | addc($c)
-    else addc($c) end
+      if $next == "(" then open_nested("paren") | .chars_to_skip = 1
+      elif $next == "<" then
+        if $after_next == "<" then redirect_after_word("<<<") | .chars_to_skip = 2
+        elif $after_next == "-" then redirect_after_word("<<-") | .chars_to_skip = 2
+        else redirect_after_word("<<") | .chars_to_skip = 1 end
+      elif $next == "&" then redirect_after_word("<&") | .chars_to_skip = 1
+      elif $next == ">" then redirect_after_word("<>") | .chars_to_skip = 1
+      else redirect_after_word("<") end
+    elif $c == "*" or $c == "?" or $c == "[" or $c == "{" then .word_has_glob = true | append_to_word($c)
+    elif $c == "~" and .word == null then .word_has_tilde = true | append_to_word($c)
+    else append_to_word($c) end
   end;
 
 def tokenize:
-  [explode[] | [.] | implode] as $cs
-  | ($cs | length) as $n
-  | [foreach range(0; $n + 1) as $i (init;
-      .out = []
+  [explode[] | [.] | implode] as $chars
+  | ($chars | length) as $n
+  | [foreach range(0; $n + 1) as $i (lexer_start;
+      .tokens = []
       | if $i == $n then
-          (if .m == "v" then finishvar else . end)
-          | ((.m | IN("s", "d", "a", "b")) or (.st | length) > 0) as $bad
-          | endw
-          | .out += [{c: -1, k: "end", bad: $bad}]
-        elif .skip > 0 then .skip -= 1
-        else ch($cs[$i]; $cs[$i + 1]; $cs[$i + 2]) end;
-      .out[])]
-  | {bad: any(.[]; .k == "end" and .bad),
-     main: [.[] | select(.c == 0)],
-     nest: ([.[] | select(.c > 0)] | group_by(.c))};
+          (if .mode == "variable" then end_variable else . end)
+          | ((.mode | IN("single_quote", "double_quote", "ansi_c_quote", "braced_variable")) or (.nesting | length) > 0) as $unterminated
+          | end_word
+          | .tokens += [{context: -1, kind: "end", malformed: $unterminated}]
+        elif .chars_to_skip > 0 then .chars_to_skip -= 1
+        else lex_char($chars[$i]; $chars[$i + 1]; $chars[$i + 2]) end;
+      .tokens[])]
+  | {malformed: any(.[]; .kind == "end" and .malformed),
+     top_level: [.[] | select(.context == 0)],
+     nested: ([.[] | select(.context > 0)] | group_by(.context))};
 
-def commands:
-  foreach (.[], {k: "o", o: "end"}) as $t ({cur: {w: [], r: []}, pend: null, done: null};
-    .done = null
-    | if $t.k == "w" then
-        if .pend != null then .cur.r += [.pend + {t: $t}] | .pend = null else .cur.w += [$t] end
-      elif $t.k == "r" then
-        (if .pend != null then .cur.r += [.pend + {t: null}] else . end) | .pend = {o: $t.o, fd: $t.fd}
+def split_commands:
+  foreach (.[], {kind: "operator", operator: "end"}) as $token ({current: {words: [], redirects: []}, pending_redirect: null, completed: null};
+    .completed = null
+    | if $token.kind == "word" then
+        if .pending_redirect != null then .current.redirects += [.pending_redirect + {target: $token}] | .pending_redirect = null
+        else .current.words += [$token] end
+      elif $token.kind == "redirect" then
+        (if .pending_redirect != null then .current.redirects += [.pending_redirect + {target: null}] else . end)
+        | .pending_redirect = {operator: $token.operator, fd: $token.fd}
       else
-        (if .pend != null then .cur.r += [.pend + {t: null}] | .pend = null else . end)
-        | .done = (.cur + {pipe: ($t.o == "|" or $t.o == "|&")})
-        | .cur = {w: [], r: []}
+        (if .pending_redirect != null then .current.redirects += [.pending_redirect + {target: null}] | .pending_redirect = null else . end)
+        | .completed = .current
+        | .current = {words: [], redirects: []}
       end;
-    .done // empty);
+    .completed // empty);
 
 def expand($vars; $cwd):
-  .td as $td | .g as $g
-  | (.s | gsub("\u0001(?<n>[^\u0002]*)\u0002";
-      (.n as $n | if $n == "PWD" then ($cwd // "\u0003")
-                  elif ($vars | has($n)) then $vars[$n]
-                  else ($ENV[$n] // "") end))) as $e
-  | (if $td and ($e == "~" or ($e | startswith("~/"))) then (($ENV.HOME // "\u0003") + ($e | ltrimstr("~"))) else $e end) as $e2
-  | {s: .s, v: ($e2 | gsub("\u0003"; "")), unk: ($e2 | contains("\u0003")), g: $g};
+  .tilde as $tilde | .glob as $glob
+  | (.text | gsub(variable_start + "(?<name>[^" + variable_end + "]*)" + variable_end;
+      (.name as $name | if $name == "PWD" then ($cwd // unknown_mark)
+                        elif ($vars | has($name)) then $vars[$name]
+                        else ($ENV[$name] // "") end))) as $expanded
+  | (if $tilde and ($expanded == "~" or ($expanded | startswith("~/"))) then
+       (($ENV.HOME // unknown_mark) + ($expanded | ltrimstr("~")))
+     else $expanded end) as $value
+  | {text: .text, value: ($value | gsub(unknown_mark; "")), unknown: ($value | contains(unknown_mark)), glob: $glob};
 
-def terminal: test("^/dev/(stdout|stderr|tty|console|fd/|pts/)|^/proc/[^/]+/fd/");
-def stdout_to_file($rs):
-  reduce $rs[] as $r ("tty";
-    if ($r.o | IN(">", ">>", ">|")) and ($r.fd | IN("", "1")) or ($r.o | IN("&>", "&>>")) then
-      (if $r.t.unk or ($r.t.v | terminal) then "tty" else "file" end)
-    elif $r.o == ">&" and ($r.fd | IN("", "1")) then
-      (if $r.t.v == "1" then .
-       elif $r.t.v == "-" then "file"
-       elif $r.t.unk or ($r.t.v | test("^[0-9]+$")) or ($r.t.v | terminal) then "tty"
+def is_terminal: test("^/dev/(stdout|stderr|tty|console|fd/|pts/)|^/proc/[^/]+/fd/");
+def stdout_goes_to_file($redirects):
+  reduce $redirects[] as $r ("terminal";
+    if ($r.operator | IN(">", ">>", ">|")) and ($r.fd | IN("", "1")) or ($r.operator | IN("&>", "&>>")) then
+      (if $r.target.unknown or ($r.target.value | is_terminal) then "terminal" else "file" end)
+    elif $r.operator == ">&" and ($r.fd | IN("", "1")) then
+      (if $r.target.value == "1" then .
+       elif $r.target.value == "-" then "file"
+       elif $r.target.unknown or ($r.target.value | test("^[0-9]+$")) or ($r.target.value | is_terminal) then "terminal"
        else "file" end)
     else . end) == "file";
 
@@ -234,90 +278,97 @@ def wrappers: ["sudo", "doas", "nohup", "command", "builtin", "exec", "time", "s
 def keywords: ["!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time", "esac"];
 def shells: ["bash", "sh", "dash", "zsh", "ksh", "mksh"];
 def declarers: ["export", "local", "declare", "typeset", "readonly"];
-def assignment: test("^[A-Za-z_][A-Za-z0-9_]*\\+?=");
-def unknown_word: {s: "", v: "", unk: true, g: false};
+def is_assignment: test("^[A-Za-z_][A-Za-z0-9_]*\\+?=");
+def unknown_word: {text: "", value: "", unknown: true, glob: false};
+def current_directory_word: {text: ".", value: ".", unknown: false, glob: false};
 
-def setvar($w; $vars; $cwd):
-  ($w.s | index("=")) as $i
-  | ($w.s[:$i]) as $lhs
-  | ($lhs | rtrimstr("+")) as $n
-  | ({s: $w.s[$i + 1:], td: false, g: false} | expand($vars; $cwd)) as $e
-  | $vars + {($n): (if $lhs != $n or $e.unk then "\u0003" else $e.v end)};
+def assign($word; $vars; $cwd):
+  ($word.text | index("=")) as $i
+  | ($word.text[:$i]) as $lhs
+  | ($lhs | rtrimstr("+")) as $name
+  | ({text: $word.text[$i + 1:], tilde: false, glob: false} | expand($vars; $cwd)) as $e
+  | $vars + {($name): (if $lhs != $name or $e.unknown then unknown_mark else $e.value end)};
 
-def base: split("/") | .[-1];
+def basename: split("/") | .[-1];
 
-def unwrap:
-  if length == 0 or .[0].unk then .
-  else (.[0].v | base) as $n
-    | if ($n | IN(wrappers[])) then
+def strip_wrappers:
+  if length == 0 or .[0].unknown then .
+  else (.[0].value | basename) as $wrapper
+    | if ($wrapper | IN(wrappers[])) then
         .[1:]
-        | until(length == 0 or ((.[0].v | startswith("-")) or (($n == "env") and (.[0].s | assignment)) or (($n | IN("nice", "ionice")) and (.[0].v | test("^[0-9]+$")))) | not; .[1:])
-        | (if $n == "timeout" and length > 0 then .[1:] else . end)
-        | unwrap
+        | until(length == 0
+                or ((.[0].value | startswith("-"))
+                    or (($wrapper == "env") and (.[0].text | is_assignment))
+                    or (($wrapper | IN("nice", "ionice")) and (.[0].value | test("^[0-9]+$")))) | not;
+                .[1:])
+        | (if $wrapper == "timeout" and length > 0 then .[1:] else . end)
+        | strip_wrappers
       else . end
   end;
 
-def touching($cmd; $args; $ins; $S):
-  ($cmd | IN(recursive_by_default[])) or (($cmd | IN(grep_family[])) and any($args[];
-    .v | test("^-[A-Za-z]*[rR]") or IN("--recursive", "--dereference-recursive", "--directories=recurse") or . == "recurse")) as $rec
-  | ([$args[] | select(.unk or (.v | startswith("-") | not))]
-     + [$args[] | select(.unk | not) | select(.v | contains("=")) | .v |= sub("^[^=]*="; "")]
-     + $ins
-     + (if $rec then [{s: ".", v: ".", unk: false, g: false}] else [] end)) as $cands
-  | any($S.cwds[]; . == null or inside)
-    or any($cands[]; . as $w |
-         if $w.unk then true
-         else any($S.cwds[]; . as $cwd |
-           ($w.v | if test(globchars) and $w.g then gprefix else {p: ., dd: false} end) as $gp
-           | if $gp.dd then true
-             else ($gp.p | norm($cwd)) as $p
-               | $p == null or ($p | inside) or (($rec or $w.g) and ($p | ancestor))
+def reads_storage($command; $args; $inputs; $state):
+  ($command | IN(recursive_by_default[]))
+  or (($command | IN(grep_family[])) and any($args[];
+        .value | test("^-[A-Za-z]*[rR]") or IN("--recursive", "--dereference-recursive", "--directories=recurse") or . == "recurse"))
+  as $recursive
+  | ([$args[] | select(.unknown or (.value | startswith("-") | not))]
+     + [$args[] | select(.unknown | not) | select(.value | contains("=")) | .value |= sub("^[^=]*="; "")]
+     + $inputs
+     + (if $recursive then [current_directory_word] else [] end)) as $candidates
+  | any($state.cwds[]; . == null or in_storage)
+    or any($candidates[]; . as $word |
+         if $word.unknown then true
+         else any($state.cwds[]; . as $cwd |
+           ($word.value | if test(glob_chars) and $word.glob then glob_static_prefix else {prefix: ., parent_after_glob: false} end) as $glob
+           | if $glob.parent_after_glob then true
+             else ($glob.prefix | normalize($cwd)) as $path
+               | $path == null or ($path | in_storage) or (($recursive or $word.glob) and ($path | is_storage_ancestor))
              end)
          end);
 
-def analyze($cmd; $S; $depth):
-  if $depth > 4 or ($cmd | test("[\u0001-\u0003]")) then $S + {deny: true}
+def analyze($command_line; $state; $depth):
+  if $depth > 4 or ($command_line | test(lexer_marks)) then $state + {deny: true}
   else
-    ($cmd | tokenize) as $t
-    | if $t.bad then $S + {deny: true}
+    ($command_line | tokenize) as $lexed
+    | if $lexed.malformed then $state + {deny: true}
       else
-        reduce (($t.main | commands), ($t.nest[] | commands)) as $c ($S;
+        reduce (($lexed.top_level | split_commands), ($lexed.nested[] | split_commands)) as $command ($state;
           if .deny then .
           else
-            . as $s
-            | [$c.w[] | expand($s.vars; $s.cwd)] as $ws
-            | [$c.r[] | . + {t: (if .t == null then unknown_word else (.t | expand($s.vars; $s.cwd)) end)}] as $rs
-            | [$rs[] | select(.o | IN("<", "<>")) | .t] as $ins
-            | stdout_to_file($rs) as $tofile
-            | ($ws | until(length == 0 or ((.[0].s | IN(keywords[])) | not); .[1:])) as $ws
-            | ($ws | until(length == 0 or ((.[0].s | assignment) | not); .[1:])) as $rest
-            | reduce $ws[:($ws | length) - ($rest | length)][] as $a (.; .vars = setvar($a; .vars; $s.cwd))
-            | ($rest | unwrap) as $w
-            | if ($ins | length) > 0 and ($tofile | not)
-                 and any($ins[]; .unk or ([.v | norm($s.cwds[])] | any(. == null or inside))) then .deny = true
-              elif ($w | length) == 0 then .
+            . as $before
+            | [$command.words[] | expand($before.vars; $before.cwd)] as $words
+            | [$command.redirects[] | . + {target: (if .target == null then unknown_word else (.target | expand($before.vars; $before.cwd)) end)}] as $redirects
+            | [$redirects[] | select(.operator | IN("<", "<>")) | .target] as $inputs
+            | stdout_goes_to_file($redirects) as $to_file
+            | ($words | until(length == 0 or ((.[0].text | IN(keywords[])) | not); .[1:])) as $words
+            | ($words | until(length == 0 or ((.[0].text | is_assignment) | not); .[1:])) as $after_assignments
+            | reduce $words[:($words | length) - ($after_assignments | length)][] as $a (.; .vars = assign($a; .vars; $before.cwd))
+            | ($after_assignments | strip_wrappers) as $words
+            | if ($inputs | length) > 0 and ($to_file | not)
+                 and any($inputs[]; .unknown or ([.value | normalize($before.cwds[])] | any(. == null or in_storage))) then .deny = true
+              elif ($words | length) == 0 then .
               else
-                (if $w[0].unk then null else ($w[0].v | base) end) as $name
-                | $w[1:] as $args
+                (if $words[0].unknown then null else ($words[0].value | basename) end) as $name
+                | $words[1:] as $args
                 | if $name == "cd" or $name == "pushd" then
-                    ([$args[] | select(.v | startswith("-") | not)] | .[0]) as $t
-                    | (if $t == null then ($ENV.HOME // null)
-                       elif $t.unk or $t.v == "-" then null
-                       else ($t.v | norm($s.cwd)) end) as $new
-                    | .cwd = $new | .cwds += [$new]
+                    ([$args[] | select(.value | startswith("-") | not)] | .[0]) as $target
+                    | (if $target == null then ($ENV.HOME // null)
+                       elif $target.unknown or $target.value == "-" then null
+                       else ($target.value | normalize($before.cwd)) end) as $new_cwd
+                    | .cwd = $new_cwd | .cwds += [$new_cwd]
                   elif $name == "popd" then .cwd = null | .cwds += [null]
                   elif $name != null and ($name | IN(declarers[])) then
-                    reduce ($args[] | select(.s | assignment)) as $a (.; .vars = setvar($a; .vars; $s.cwd))
+                    reduce ($args[] | select(.text | is_assignment)) as $a (.; .vars = assign($a; .vars; $before.cwd))
                   elif $name != null and ($name | IN(shells[])) then
-                    ([range(0; $args | length) | select($args[.].v | test("^-[A-Za-z]*c[A-Za-z]*$"))] | .[0]) as $i
+                    ([range(0; $args | length) | select($args[.].value | test("^-[A-Za-z]*c[A-Za-z]*$"))] | .[0]) as $i
                     | if $i == null then .
-                      elif ($args[$i + 1] == null) or $args[$i + 1].unk then .deny = true
-                      else analyze($args[$i + 1].v; .; $depth + 1) end
+                      elif ($args[$i + 1] == null) or $args[$i + 1].unknown then .deny = true
+                      else analyze($args[$i + 1].value; .; $depth + 1) end
                   elif $name == "eval" then
-                    if any($args[]; .unk) then .deny = true
-                    else analyze([$args[].v] | join(" "); .; $depth + 1) end
+                    if any($args[]; .unknown) then .deny = true
+                    else analyze([$args[].value] | join(" "); .; $depth + 1) end
                   elif $name == null or ($name | IN(readers[])) then
-                    if ($tofile | not) and touching($name // ""; $args; $ins; $s) then .deny = true else . end
+                    if ($to_file | not) and reads_storage($name // ""; $args; $inputs; $before) then .deny = true else . end
                   else . end
               end
           end)
@@ -331,23 +382,25 @@ def analyze($cmd; $S; $depth):
   elif (.tool_input | type) != "object" then "deny"
   elif .tool_name == "Read" then
     if (.tool_input.file_path | type) != "string" then "deny"
-    elif (.tool_input.file_path | norm($in.cwd) | inside) then "deny"
+    elif (.tool_input.file_path | normalize($in.cwd) | in_storage) then "deny"
     else "allow" end
   elif .tool_name == "Grep" then
-    (.tool_input.path // $in.cwd) as $p
-    | if ($p | type) != "string" then "deny"
-      elif ($p | norm($in.cwd) | inside or ancestor) then "deny"
+    (.tool_input.path // $in.cwd) as $path
+    | if ($path | type) != "string" then "deny"
+      elif ($path | normalize($in.cwd) | in_storage or is_storage_ancestor) then "deny"
       else "allow" end
   elif .tool_name == "Glob" then
-    (.tool_input.path // $in.cwd) as $p
-    | if (.tool_input.pattern | type) != "string" or ($p | type) != "string" then "deny"
-      elif (.tool_input.pattern | if startswith("/") then . else ($p | norm($in.cwd)) + "/" + . end | path_touches("/")) then "deny"
+    (.tool_input.path // $in.cwd) as $path
+    | if (.tool_input.pattern | type) != "string" or ($path | type) != "string" then "deny"
+      elif (.tool_input.pattern | if startswith("/") then . else ($path | normalize($in.cwd)) + "/" + . end | glob_touches_storage("/")) then "deny"
       else "allow" end
   elif (.tool_input.command | type) == "string" then
     if analyze(.tool_input.command; {cwd: $in.cwd, cwds: [$in.cwd], vars: {}, deny: false}; 0).deny then "deny" else "allow" end
   else "deny" end
 '
 
-verdict=$(printf '%s' "$input" | jq -r "$program" --args ${roots[@]+"${roots[@]}"} 2> /dev/null) || deny
+verdict=$(printf '%s' "$input" | jq -r \
+  --arg storage_parent "$storage_parent" --arg storage_run_prefix "$storage_run_prefix" --arg storage_leaf "$storage_leaf" \
+  "$program" --args ${roots[@]+"${roots[@]}"} 2> /dev/null) || deny
 [ "$verdict" = allow ] || deny
 exit 0
