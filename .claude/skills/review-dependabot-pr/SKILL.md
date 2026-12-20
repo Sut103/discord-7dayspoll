@@ -52,15 +52,41 @@ ext="$(mktemp -d)" && mkdir -p "$ext/src" "$ext/ci" "$ext/repo" "$ext/image" && 
 git -c core.hooksPath=/dev/null -c core.fsmonitor= fetch origin "refs/pull/<N>/head"
 git -c core.hooksPath=/dev/null -c core.fsmonitor= rev-parse FETCH_HEAD   # <SHA> と一致することを確認する
 git -c core.hooksPath=/dev/null -c core.fsmonitor= diff --no-ext-diff --no-textconv --name-only origin/main...<SHA>
+git -c core.hooksPath=/dev/null -c core.fsmonitor= diff --no-ext-diff --no-textconv --name-status -M origin/main...<SHA>
 git -c core.hooksPath=/dev/null -c core.fsmonitor= diff --no-ext-diff --no-textconv origin/main...<SHA> -- <依存定義ファイル>
 ```
 
 - 処理の終了時（途中での終了を含む）に、`rm -rf -- "$ext"`、Geminiラッパー用に作成した一時ディレクトリの削除、および「8. 判定と投稿」で作成した `worktree` の削除を行う
 - `FETCH_HEAD` が対象head SHAと一致しない場合は、適格性を確認できないものとして終了する
-- 依存定義ファイル（`app/go.mod`・`Dockerfile`・`.devcontainer/devcontainer.json`・`.github/workflows/*.yml` の `uses:` 等）の差分から、依存名と更新前後の版を特定する。`go.sum` は変更の有無の確認にとどめる
+- `--name-only` の出力に、AGENTS.md「9. 起動前検証」の依存定義ファイル以外のパスがある場合、または `--name-status` の出力に `R`（リネーム）で始まる行がある場合は、依存定義ファイル以外の変更を含むものとする。`.github/workflows/actions.lock` と完全に一致しないパス（サブディレクトリ配下、他の `.lock` ファイル等）は依存定義ファイルに含めない
+- 依存定義ファイル（`app/go.mod`・`Dockerfile`・`.devcontainer/devcontainer.json`・`.github/workflows/*.yml` の `uses:` 等）の差分から、依存名と更新前後の版を特定する。`go.sum` は変更の有無の確認にとどめる。`.github/workflows/actions.lock` は `<依存定義ファイル>` に含めず、差分を表示しない
+- `--name-only` の出力に `.github/workflows/actions.lock` がある場合は、次の「actions.lock の検査」を行う
 - 依存名・版をコマンドやURLに用いる際は、AGENTS.md「4. 情報の取得」の文字種等の確認後に単一引用符で囲む
 - タグ付きのイメージ参照（`<イメージ>:<タグ>@<ダイジェスト>`）のうち、更新前後でイメージとタグが同一でダイジェストのみが異なるものは、AGENTS.md「4. 情報の取得」のダイジェストのみの更新として、次節の「コンテナイメージ」に従い取得する。タグの無い参照は対象としない
 - 使用箇所は `git grep -n -F -e '<依存名>' origin/main` 等で `origin/main` から一覧化し、パスを `origin/main` の展開先（次節の `$ext/repo`）からの相対パスとして `$ext/usage.txt` へ書き出す
+
+### actions.lock の検査
+
+AGENTS.md「4. 情報の取得」の `actions.lock` の検査を、次のコマンドで行う。1行目は分岐点のSHA（以下 `<分岐点SHA>`）を出力し、`^[0-9a-f]{40}$` に一致しない場合は以降を実行せず検査結果を `unverifiable` とする。2・3行目は更新前後の `actions.lock` を表示せずに保存し、存在しない場合は保存しない。4行目は `main` の最新版の検査スクリプトを実行する。
+
+```bash
+git -c core.hooksPath=/dev/null -c core.fsmonitor= merge-base origin/main <SHA>
+mkdir "$ext/lock" && { git -c core.hooksPath=/dev/null -c core.fsmonitor= cat-file blob '<分岐点SHA>:.github/workflows/actions.lock' > "$ext/lock/before" 2> /dev/null || rm -f -- "$ext/lock/before"; }
+{ git -c core.hooksPath=/dev/null -c core.fsmonitor= cat-file blob '<SHA>:.github/workflows/actions.lock' > "$ext/lock/after" 2> /dev/null || rm -f -- "$ext/lock/after"; }
+bash <(git -c core.hooksPath=/dev/null -c core.fsmonitor= cat-file blob origin/main:.github/scripts/check-actions-lock.sh) "$ext/lock/before" "$ext/lock/after"; echo "check-exit=$?"
+```
+
+- 4行目の出力が `check-exit=0` と、`ok`・`identity_changed`・`action_added`・`commit_changed`・`unverifiable` のいずれかの行のみから成る場合に限り、それらの行を検査結果とする。満たさない場合は `unverifiable` として扱う
+- `$ext/lock` は外部文書と同様に表示・`Read` せず、読み取り担当にも渡さない
+- 次のいずれかに該当する場合は、AGENTS.md「7. 判定」により、PR全体を「要判断」とする。確認事項には、該当した事由を次表の文言で記載し、`actions.lock` の内容を転記しない
+
+| 事由 | 確認事項の文言 |
+|---|---|
+| `--name-only` の出力に `.github/workflows/` 直下のワークフロー定義（`*.yml`・`*.yaml`）が無い | ワークフロー定義の変更を伴わずに `actions.lock` が変更されている |
+| `identity_changed` | `actions.lock` で、同一のActionの `owner_id` または `repo_id` が変化している（参照先リポジトリの確認を要する） |
+| `action_added` | `actions.lock` に、更新前に存在しないActionが追加されている |
+| `commit_changed` | `actions.lock` で、同一の参照の `commit` が変化している |
+| `unverifiable` | `actions.lock` の削除・追加・形式不正等により、参照先の同一性を確認できない |
 
 ## 5. 外部文書の保存
 
