@@ -51,9 +51,9 @@ func resolveCommandKind(name string) (kind string, ok bool) {
 		return commandKindEndPollMessage, true
 	case "poll-end":
 		return commandKindEndPollSlash, true
-	case "Delete Poll or Event":
+	case "Cancel Event":
 		return commandKindDeletePollMessage, true
-	case "poll-delete":
+	case "poll-cancel":
 		return commandKindDeletePollSlash, true
 	case "Edit Event":
 		return commandKindEditEventMessage, true
@@ -68,7 +68,7 @@ func resolveAutocompleteKind(name string) (kind string, ok bool) {
 	switch name {
 	case "poll-end":
 		return autocompleteKindEnd, true
-	case "poll-delete":
+	case "poll-cancel":
 		return autocompleteKindDelete, true
 	case "poll-edit":
 		return autocompleteKindEdit, true

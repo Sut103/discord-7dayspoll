@@ -26,9 +26,9 @@ const (
 func DeleteMessageCommand() *discordgo.ApplicationCommand {
 	return &discordgo.ApplicationCommand{
 		Type: discordgo.MessageApplicationCommand,
-		Name: "Delete Poll or Event",
+		Name: "Cancel Event",
 		NameLocalizations: &map[discordgo.Locale]string{
-			discordgo.Japanese: "投票またはイベントを削除",
+			discordgo.Japanese: "イベントを中止",
 		},
 	}
 }
@@ -36,9 +36,9 @@ func DeleteMessageCommand() *discordgo.ApplicationCommand {
 func DeleteSlashCommand() *discordgo.ApplicationCommand {
 	return &discordgo.ApplicationCommand{
 		Type:                     discordgo.ChatApplicationCommand,
-		Name:                     "poll-delete",
-		Description:              "Delete your poll and its event, or just the event after the poll ends",
-		DescriptionLocalizations: &map[discordgo.Locale]string{discordgo.Japanese: "投票とイベントを削除する（投票終了後はイベントのみ削除）"},
+		Name:                     "poll-cancel",
+		Description:              "Cancel your event: delete the poll and its event, or only the event after the poll ends",
+		DescriptionLocalizations: &map[discordgo.Locale]string{discordgo.Japanese: "イベントを中止する（投票終了前は投票とイベントを削除、終了後はイベントのみ削除）"},
 		Options: []*discordgo.ApplicationCommandOption{
 			messageOption(),
 		},
@@ -153,13 +153,13 @@ func confirmDeletion(session pollSession, interaction *discordgo.Interaction, me
 }
 
 func confirmEventDeletion(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n) error {
-	// Listing the guild's scheduled events after fetching the poll message in /poll-delete
+	// Listing the guild's scheduled events after fetching the poll message in /poll-cancel
 	// can outlast Discord's 3-second response window, so acknowledge first.
 	if err := session.InteractionRespond(interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral},
 	}); err != nil {
-		log.Println("Failed to defer poll-delete interaction:", err)
+		log.Println("Failed to defer poll-cancel interaction:", err)
 		return err
 	}
 
@@ -224,7 +224,7 @@ func executeDeletion(session pollSession, interaction *discordgo.Interaction, mo
 			Components: deleteButtons(i18n, mode, messageID, true),
 		},
 	}); err != nil {
-		log.Println("Failed to respond to poll-delete interaction:", err)
+		log.Println("Failed to respond to poll-cancel interaction:", err)
 		return err
 	}
 

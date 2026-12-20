@@ -20,7 +20,7 @@ The bot can create polls with 2-7 potential dates starting from a specified date
 - Customizable poll duration (1-32 days)
 - Automatically creates a guild scheduled event linked to the poll
 - End a poll early, before its duration is up
-- Delete a poll and its event, or delete only the linked event after the poll ends
+- Cancel an event: delete the poll and its event, or only the linked event after the poll ends
 - Edit the linked event's description, location (a voice channel or text), and date and time
 
 ## How to use 7DaysPoll on your Discord server
@@ -53,17 +53,17 @@ A poll normally closes when its duration runs out. To close it sooner, either:
 
 Only the member who created the poll, or a member with the "Manage Messages" permission, can end it. `/poll-end` only accepts a message in the channel you run it from.
 
-### Deleting a poll or its event
-To remove a poll together with its linked event, or to remove only the linked event after the poll has ended, either:
+### Canceling an event
+To cancel an event, which deletes the poll together with its linked event (or, after the poll has ended, only the linked event), either:
 
-- Right-click (long-press on mobile) the poll message and choose **Apps → Delete Poll or Event**
-- Run `/poll-delete message:[link or ID]` — start typing and the polls you created in the current channel, including ended ones, are offered as suggestions
+- Right-click (long-press on mobile) the poll message and choose **Apps → Cancel Event**
+- Run `/poll-cancel message:[link or ID]` — start typing and the polls you created in the current channel, including ended ones, are offered as suggestions
 
-While the poll is still open, pressing the confirmation button deletes the poll message, the linked scheduled event, and the message that links to the event. If the poll ends while the confirmation is open, pressing the confirmation button deletes nothing.
+Canceling an event deletes the scheduled event; it does not only mark it as canceled in Discord. While the poll is still open, pressing the confirmation button (**Delete and cancel event**) deletes the poll message, the linked scheduled event, and the message that links to the event. If the poll ends while the confirmation is open, pressing the confirmation button deletes nothing.
 
 After the poll has ended, pressing the confirmation button deletes only the linked scheduled event and the message that links to the event; the poll message and its results remain. If the ended poll has no linked event, nothing is deleted.
 
-Only the member who created the poll can delete it or its event. Unlike ending a poll, the "Manage Messages" permission does not allow deleting someone else's poll or event. `/poll-delete` only accepts a message in the channel you run it from.
+Only the member who created the poll can cancel its event. Unlike ending a poll, the "Manage Messages" permission does not allow canceling the event of someone else's poll. `/poll-cancel` only accepts a message in the channel you run it from.
 
 ### Editing an event
 To change the description, location, or date and time of the event linked to a poll, either:
