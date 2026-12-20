@@ -33,18 +33,20 @@ decide() {
       | $l != null and ($l.nodes | type) == "array"
         and $l.totalCount == ($l.nodes | length)
         and all($l.nodes[]; (.name | type) == "string");
-    (try (if .errors == null then .data.repository.issueOrPullRequest else null end) catch null) as $t
-    | if ($t | type) != "object" or $t.number != $number then result("fail"; "state_unavailable")
-      elif $t.__typename == "PullRequest" then result("skip"; "pull_request")
-      elif $t.__typename != "Issue" or ($t.state | IN("OPEN", "CLOSED") | not) or ($t | known_labels | not)
-        then result("fail"; "state_unavailable")
-      else
-        [$t.labels.nodes[].name] as $names
-        | if $t.state == "CLOSED" then result("skip"; "closed")
-          elif ($names | index("ai:ready")) == null then result("skip"; "not_ready")
-          elif any($names[]; IN("ai:in-progress", "ai:in-review")) then result("notify"; "busy")
-          else result("launch"; "ready") end
-      end
+    try (
+      (try (if .errors == null then .data.repository.issueOrPullRequest else null end) catch null) as $t
+      | if ($t | type) != "object" or $t.number != $number then result("fail"; "state_unavailable")
+        elif $t.__typename == "PullRequest" then result("skip"; "pull_request")
+        elif $t.__typename != "Issue" or ($t.state | IN("OPEN", "CLOSED") | not) or ($t | known_labels | not)
+          then result("fail"; "state_unavailable")
+        else
+          [$t.labels.nodes[].name] as $names
+          | if $t.state == "CLOSED" then result("skip"; "closed")
+            elif ($names | index("ai:ready")) == null then result("skip"; "not_ready")
+            elif any($names[]; IN("ai:in-progress", "ai:in-review")) then result("notify"; "busy")
+            else result("launch"; "ready") end
+        end
+    ) catch result("fail"; "state_unavailable")
   ' "$state"
 }
 
@@ -59,13 +61,12 @@ fire() {
 
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  (umask 077 && printf 'Authorization: Bearer %s\n' "$FIRE_TOKEN" > "$tmp/header")
   jq -cn --arg text "issue=$ISSUE_NUMBER" '{text: $text}' > "$tmp/request"
 
   # /fire has no idempotency key, so a retried request may start a second session.
-  if curl --disable --silent --fail --proto '=https' --max-time 30 \
+  if printf 'Authorization: Bearer %s\n' "$FIRE_TOKEN" | curl --disable --silent --fail --proto '=https' --max-time 30 \
       --request POST \
-      --header "@$tmp/header" \
+      --header @- \
       --header 'anthropic-beta: experimental-cc-routine-2026-04-01' \
       --header 'anthropic-version: 2023-06-01' \
       --header 'Content-Type: application/json' \
