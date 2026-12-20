@@ -20,7 +20,7 @@ The bot can create polls with 2-7 potential dates starting from a specified date
 - Customizable poll duration (1-32 days)
 - Automatically creates a guild scheduled event linked to the poll
 - End a poll early, before its duration is up
-- Cancel an event: delete the poll and its event, or delete only the linked event after the poll ends
+- Cancel an event: delete the poll and its event, or delete only the linked event after the poll ends, and announce it in the channel
 - Edit the linked event's description, location (a voice channel or text), and date and time
 
 ## How to use 7DaysPoll on your Discord server
@@ -62,6 +62,8 @@ To cancel an event by deleting its poll together with the linked event, or by de
 While the poll is still open, pressing the confirmation button deletes the poll message, the linked scheduled event, and the message that links to the event. If the poll ends while the confirmation is open, pressing the confirmation button deletes nothing.
 
 After the poll has ended, pressing the confirmation button deletes only the linked scheduled event and the message that links to the event; the poll message and its results remain. If the ended poll has no linked event, nothing is deleted.
+
+Whenever the confirmation button deletes the poll message or a linked event, the bot posts an announcement in the poll's channel. It names the poll's title, when the poll was posted, and the member who canceled it. Before the poll ends, it also says the poll was withdrawn; after the poll has ended, it links to the poll message, which remains with its results. If the poll message was deleted but no linked event was, the announcement only says the poll was withdrawn. The announcement never notifies anyone through mentions. If it cannot be posted (for example, because the bot cannot send messages in the channel), the deletion still stands and the reply to the member who canceled says the announcement was not posted.
 
 Only the member who created the poll can cancel its event. Unlike ending a poll, the "Manage Messages" permission does not allow canceling someone else's event. `/poll-cancel` only accepts a message in the channel you run it from.
 
