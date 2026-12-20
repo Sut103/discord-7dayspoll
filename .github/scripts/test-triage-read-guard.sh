@@ -131,6 +131,8 @@ check "skill: creates the storage directory" grep -qF '"$tr/untrusted"' "$skill"
 check "skill: saves issue text under the storage directory" grep -qF 'd="$tr/untrusted/issue-<N>"' "$skill"
 check "skill: names the guard" grep -qF '.claude/hooks/triage-read-guard.sh' "$skill"
 check "guard: uses the same rule as the skill" grep -qF '/tmp/triage-issue-labels.*/untrusted' "$hook"
+rule_defined_once() { [ "$(grep -c 'triage-issue-labels' "$hook")" -eq 1 ]; }
+check "guard: defines the storage rule in one place" rule_defined_once
 issue_reads_outside_storage() {
   grep -oE 'gh api [^|&]*repos/\{owner\}/\{repo\}/issues[^|&]*' "$skill" | grep -vE -- '-X POST|-F body' |
     grep -oE ' >>? *"[^"]*"' | grep -vE '"(\$tr/untrusted/|\$d/)'
@@ -227,6 +229,25 @@ expect_deny "bash: unterminated quote naming storage" "$(call Bash "$root" "$(ba
 expect_deny "bash: unknown path from command substitution" "$(call Bash "$root" "$(bash_in 'cat "$(ls -d /tmp/triage-issue-labels.*)/untrusted/issue-1/title.txt"')")"
 expect_deny "Monitor-style command" "$(call Monitor "$root" "$(bash_in "tail -f '$f'")")"
 
+printf '%s\n' "$f" > "$tr/list.txt"
+for c in "for d in $s/issue-*; do head -c 200 \"\$d/body.txt\"; done" "for f in $s/*/*; do cat \$f; done" \
+  "ls $s/*/body.txt | while read -r f; do cat \"\$f\"; done" "function f { cat \"\$1\"; }; f $f" \
+  "select x in $f; do cat \"\$x\"; done" "for HOME in $s/issue-1; do cat \"\$HOME/title.txt\"; done" \
+  "echo $s/issue-1 | { read -r HOME; cat \"\$HOME/title.txt\"; }" "mapfile -t files < '$tr/list.txt'; cat \$files" \
+  "readarray paths < '$tr/list.txt'; head \$paths" "cat \"\$TRIAGE_READ_GUARD_TEST_UNSET\"" \
+  "for a in x; do grep \"\$a\" '$f'; done" "for a in x; do grep -e \"\$a\" '$f'; done"; do
+  expect_deny "bash, path from an untracked variable: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
+for c in "timeout -k 1 5 cat '$f'" "timeout -s KILL 5 cat '$f'" "env -u X cat '$f'" "stdbuf -o L cat '$f'" \
+  "sudo -u root cat '$f'" "sudo -Eu root cat '$f'" "/usr/bin/time -o /dev/null cat '$f'" "nice -n 5 cat '$f'" \
+  "env -C '$s/issue-1' cat title.txt" "sudo -D '$s/issue-1' cat title.txt" "env -S \"cat '$f'\""; do
+  expect_deny "bash, wrapper option with a value: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
+for c in "cat '$f' > /dev/stdin" "cat '$f' > /proc/self/fd/1" "cat '$f' > /proc/1/fd/0" "cat '$f' > /dev/../dev/stdout" \
+  "cd /dev && cat '$f' > stdout"; do
+  expect_deny "bash, output to a standard stream: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
+
 # AC4: the classifier subagent may read the storage
 
 expect_allow "classifier: Read title" "$(subagent_call issue-label-classifier Read "$root" "$(read_in "$f")")"
@@ -306,8 +327,16 @@ echo done" 'tail -n 5 /tmp/other.log'; do
   expect_allow "bash: $c" "$(call Bash "$root" "$(bash_in "$c")")"
 done
 
+for c in 'for n in 1 2 3; do echo "$n"; done' "for a in type area; do grep -c \"^\$a:\" '$tr/rules/classification.md'; done"; do
+  expect_allow "bash: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
+
 big=$(printf 'echo %s; ' $(seq 1 3000))
 expect_allow "bash: long command finishes in time" "$(call Bash "$root" "$(bash_in "$big")")"
+doubling="a=x$(printf '; a=$a$a%.0s' $(seq 1 40)); echo done"
+expect_allow "bash: repeatedly doubled variable finishes in time" "$(call Bash "$root" "$(bash_in "$doubling")")"
+many_refs="a=$(printf 'x%.0s' $(seq 1 4000)); echo $(printf '$a%.0s' $(seq 1 2000))"
+expect_allow "bash: many references to a long variable finish in time" "$(call Bash "$root" "$(bash_in "$many_refs")")"
 
 echo
 echo "$((total - failures))/$total passed"
