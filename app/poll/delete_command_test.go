@@ -40,7 +40,7 @@ func inGuild(interaction *discordgo.Interaction) *discordgo.Interaction {
 func withDeleteMessageCommandData(interaction *discordgo.Interaction, message *discordgo.Message) *discordgo.Interaction {
 	interaction = withMessageCommandData(interaction, message)
 	data := interaction.Data.(discordgo.ApplicationCommandInteractionData)
-	data.Name = "Delete Poll or Event"
+	data.Name = "Cancel Event"
 	interaction.Data = data
 	return interaction
 }
@@ -48,7 +48,7 @@ func withDeleteMessageCommandData(interaction *discordgo.Interaction, message *d
 func withDeleteSlashCommandData(interaction *discordgo.Interaction, messageOption string) *discordgo.Interaction {
 	interaction = withSlashCommandData(interaction, messageOption)
 	data := interaction.Data.(discordgo.ApplicationCommandInteractionData)
-	data.Name = "poll-delete"
+	data.Name = "poll-cancel"
 	interaction.Data = data
 	return interaction
 }
@@ -189,8 +189,8 @@ func TestDeleteMessageCommand(t *testing.T) {
 	if command.Type != discordgo.MessageApplicationCommand {
 		t.Errorf("Type = %v, want %v", command.Type, discordgo.MessageApplicationCommand)
 	}
-	if command.Name != "Delete Poll or Event" {
-		t.Errorf("Name = %q, want %q", command.Name, "Delete Poll or Event")
+	if command.Name != "Cancel Event" {
+		t.Errorf("Name = %q, want %q", command.Name, "Cancel Event")
 	}
 	if len([]rune(command.Name)) > 32 {
 		t.Errorf("Name %q exceeds Discord's 32-character limit", command.Name)
@@ -199,8 +199,8 @@ func TestDeleteMessageCommand(t *testing.T) {
 		t.Fatalf("NameLocalizations is nil, want a Japanese name")
 	}
 	ja := (*command.NameLocalizations)[discordgo.Japanese]
-	if ja != "投票またはイベントを削除" {
-		t.Errorf("Japanese name = %q, want %q", ja, "投票またはイベントを削除")
+	if ja != "イベントを中止" {
+		t.Errorf("Japanese name = %q, want %q", ja, "イベントを中止")
 	}
 	if len([]rune(ja)) > 32 {
 		t.Errorf("Japanese name %q exceeds Discord's 32-character limit", ja)
@@ -213,8 +213,8 @@ func TestDeleteSlashCommand(t *testing.T) {
 	if command.Type != discordgo.ChatApplicationCommand {
 		t.Errorf("Type = %v, want %v", command.Type, discordgo.ChatApplicationCommand)
 	}
-	if command.Name != "poll-delete" {
-		t.Errorf("Name = %q, want %q", command.Name, "poll-delete")
+	if command.Name != "poll-cancel" {
+		t.Errorf("Name = %q, want %q", command.Name, "poll-cancel")
 	}
 	if command.Description == "" {
 		t.Error("Description is empty")
@@ -341,7 +341,7 @@ func TestDeleteFromSlash_MissingOption(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 	interaction := newCreatorInteraction()
 	interaction.Data = discordgo.ApplicationCommandInteractionData{
-		Name:        "poll-delete",
+		Name:        "poll-cancel",
 		CommandType: discordgo.ChatApplicationCommand,
 	}
 
@@ -1387,4 +1387,74 @@ func TestDeleteCommands_NonCreatorDoesNotFetchLinkOrEvent(t *testing.T) {
 		t.Fatalf("calls = %v, want %v", fake.calls, want)
 	}
 	assertEphemeralRejection(t, fake, i18n.PollDeleteNoPermission)
+}
+
+func TestCancelEventWording(t *testing.T) {
+	retiredNames := []string{"Delete Poll or Event", "poll-delete", "投票またはイベントを削除"}
+	wantConfirm := map[discordgo.Locale]struct{ beforeEnd, afterEnd []string }{
+		discordgo.EnglishUS: {
+			beforeEnd: []string{"poll message", "linked event", "event link message"},
+			afterEnd:  []string{"linked event", "event link message", "poll message and results will remain"},
+		},
+		discordgo.Japanese: {
+			beforeEnd: []string{"投票メッセージ", "紐付くイベント", "イベントリンクのメッセージ"},
+			afterEnd:  []string{"紐付くイベント", "イベントリンクのメッセージ", "投票メッセージと投票結果は残ります"},
+		},
+	}
+	commandWords := map[discordgo.Locale][]string{
+		discordgo.EnglishUS: {"Cancel", "cancel"},
+		discordgo.Japanese:  {"中止"},
+	}
+
+	for locale, want := range wantConfirm {
+		t.Run(string(locale), func(t *testing.T) {
+			i18n := GetI18n(locale)
+			beforeEnd := fmt.Sprintf(i18n.PollDeleteConfirm, "予定調整")
+			afterEnd := fmt.Sprintf(i18n.PollEventDeleteConfirm, "予定調整")
+			for _, part := range want.beforeEnd {
+				if !strings.Contains(beforeEnd, part) {
+					t.Errorf("confirmation before the poll ends = %q, want it to mention %q", beforeEnd, part)
+				}
+			}
+			for _, part := range want.afterEnd {
+				if !strings.Contains(afterEnd, part) {
+					t.Errorf("confirmation after the poll ends = %q, want it to mention %q", afterEnd, part)
+				}
+			}
+
+			for _, word := range commandWords[locale] {
+				if strings.Contains(i18n.PollDeleteCancelLabel, word) {
+					t.Errorf("abort button label %q must not use the command word %q", i18n.PollDeleteCancelLabel, word)
+				}
+			}
+			if !strings.Contains(i18n.PollDeleteConfirmLabel, map[discordgo.Locale]string{discordgo.EnglishUS: "Delete", discordgo.Japanese: "削除"}[locale]) {
+				t.Errorf("confirm button label %q must state that it deletes", i18n.PollDeleteConfirmLabel)
+			}
+			if !strings.Contains(i18n.PollDeleteCancelLabel, map[discordgo.Locale]string{discordgo.EnglishUS: "delete", discordgo.Japanese: "削除"}[locale]) {
+				t.Errorf("abort button label %q must state that nothing is deleted", i18n.PollDeleteCancelLabel)
+			}
+
+			for name, text := range map[string]string{
+				"PollDeleteNoPermission": i18n.PollDeleteNoPermission,
+				"PollDeleteConfirm":      i18n.PollDeleteConfirm,
+				"PollEventDeleteConfirm": i18n.PollEventDeleteConfirm,
+				"PollDeleteConfirmLabel": i18n.PollDeleteConfirmLabel,
+				"PollDeleteCancelLabel":  i18n.PollDeleteCancelLabel,
+				"PollDeleteCanceled":     i18n.PollDeleteCanceled,
+				"PollDeleteSuccess":      i18n.PollDeleteSuccess,
+				"PollEventDeleteSuccess": i18n.PollEventDeleteSuccess,
+			} {
+				for _, retired := range retiredNames {
+					if strings.Contains(text, retired) {
+						t.Errorf("%s = %q must not contain the retired name %q", name, text, retired)
+					}
+				}
+			}
+			for _, word := range commandWords[locale] {
+				if strings.Contains(i18n.PollDeleteCanceled, word) {
+					t.Errorf("PollDeleteCanceled = %q must not suggest the event was canceled", i18n.PollDeleteCanceled)
+				}
+			}
+		})
+	}
 }
