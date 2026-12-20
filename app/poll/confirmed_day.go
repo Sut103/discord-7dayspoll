@@ -8,8 +8,27 @@ import (
 )
 
 func resolveConfirmedDay(p *discordgo.Poll, i18n I18n, eventStart time.Time, location *time.Location, now time.Time) (time.Time, bool) {
+	var confirmed time.Time
+	found := false
+	for _, day := range topVotedDays(p, i18n, eventStart, location) {
+		if endOfDay(day).Before(now) {
+			continue
+		}
+		if !found || day.Before(confirmed) {
+			confirmed = day
+			found = true
+		}
+	}
+	return confirmed, found
+}
+
+func hasTiedTopDays(p *discordgo.Poll, i18n I18n, eventStart time.Time, location *time.Location) bool {
+	return len(topVotedDays(p, i18n, eventStart, location)) >= 2
+}
+
+func topVotedDays(p *discordgo.Poll, i18n I18n, eventStart time.Time, location *time.Location) []time.Time {
 	if p == nil || p.Results == nil {
-		return time.Time{}, false
+		return nil
 	}
 
 	votes := map[int]int{}
@@ -39,21 +58,16 @@ func resolveConfirmedDay(p *discordgo.Poll, i18n I18n, eventStart time.Time, loc
 		}
 	}
 	if maxVotes == 0 {
-		return time.Time{}, false
+		return nil
 	}
 
-	var confirmed time.Time
-	found := false
+	var top []time.Time
 	for i, day := range days {
-		if counts[i] != maxVotes || endOfDay(day).Before(now) {
-			continue
-		}
-		if !found || day.Before(confirmed) {
-			confirmed = day
-			found = true
+		if counts[i] == maxVotes {
+			top = append(top, day)
 		}
 	}
-	return confirmed, found
+	return top
 }
 
 func parseChoiceDay(choice string, eventStart time.Time, location *time.Location) (time.Time, bool) {

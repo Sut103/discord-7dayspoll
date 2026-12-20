@@ -20,6 +20,7 @@ The bot can create polls with 2-7 potential dates starting from a specified date
 - Customizable poll duration (1-32 days)
 - Automatically creates a guild scheduled event linked to the poll
 - End a poll early, before its duration is up
+- Set the linked event's date and time to the most-voted day after the poll ends, and announce it in the channel
 - Cancel an event: delete the poll and its event, or delete only the linked event after the poll ends, and announce it in the channel
 - Edit the linked event's description, location (a voice channel or text), and date and time
 
@@ -52,6 +53,13 @@ A poll normally closes when its duration runs out. To close it sooner, either:
 - Run `/poll-end message:[link or ID]` — start typing and this bot's unfinished polls in the current channel are offered as suggestions, so you rarely need to paste anything
 
 Only the member who created the poll, or a member with the "Manage Messages" permission, can end it. `/poll-end` only accepts a message in the channel you run it from.
+
+### After a poll ends
+When a poll ends, whether its duration runs out or it is ended early, the bot sets the date and time of the linked scheduled event to match the results. It moves the event to the day with the most votes (not counting "Absence"), keeping the event's start and end times, and removes the voting prefix ("(🗳️Voting)" or "(🗳️投票期間中)") from the event's name. If the start time on that day has already passed, the event starts one minute after it is set. If several days tie for the most votes, the earliest of them that has not passed yet is chosen. If the bot was offline when the poll ended, it sets the event the next time it starts.
+
+When the bot sets an event's date and time, it posts an announcement in the poll's channel. The announcement names the poll's title, when the poll was posted, and a link to the poll message, and lists each event that was set with its start and end date and time, shown in each viewer's own time zone. If several days tied for the most votes, the announcement says so. It is written in Japanese if the poll's creator uses Discord in Japanese, and in English otherwise. The announcement never notifies anyone through mentions. If it cannot be posted (for example, because the bot cannot send messages in the channel), the event's new date and time still stand.
+
+No announcement is posted when the bot does not set the event's date and time: for example, when the poll got no votes other than "Absence", when every most-voted day has already passed, or when the event has already started. In some of these cases, the bot still removes the voting prefix from the event's name.
 
 ### Canceling an event
 To cancel an event by deleting its poll together with the linked event, or by deleting only the linked event after the poll has ended, either:
