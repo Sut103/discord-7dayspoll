@@ -8,16 +8,27 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+type canceledEvents struct {
+	linked  int
+	deleted []*discordgo.GuildScheduledEvent
+}
+
+func (c canceledEvents) partial() bool {
+	return len(c.deleted) < c.linked
+}
+
 type deletionResult struct {
 	pollDeleted bool
 	eventFailed bool
 	linkFailed  bool
+	events      canceledEvents
 }
 
 type eventDeletionResult struct {
 	eventNotFound bool
 	eventFailed   bool
 	linkFailed    bool
+	events        canceledEvents
 }
 
 func (r eventDeletionResult) notice(i18n I18n) string {
@@ -47,7 +58,8 @@ func deletePollEvent(session pollSession, guildID string, pollMessage *discordgo
 	}
 
 	var result eventDeletionResult
-	eventIDs, err := deleteEvents(session, guildID, events)
+	eventIDs, canceled, err := deleteEvents(session, guildID, events)
+	result.events = canceled
 	if err != nil {
 		log.Println("Failed to delete the poll's scheduled event:", err)
 		result.eventFailed = true
@@ -80,7 +92,8 @@ func deletePollWithEvent(session pollSession, guildID string, pollMessage *disco
 	}
 	result := deletionResult{pollDeleted: true}
 
-	eventIDs, err := deleteLinkedEvents(session, guildID, pollMessage, botUserID)
+	eventIDs, canceled, err := deleteLinkedEvents(session, guildID, pollMessage, botUserID)
+	result.events = canceled
 	if err != nil {
 		log.Println("Failed to delete the poll's scheduled event:", err)
 		result.eventFailed = true
@@ -92,24 +105,27 @@ func deletePollWithEvent(session pollSession, guildID string, pollMessage *disco
 	return result
 }
 
-func deleteLinkedEvents(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string) ([]string, error) {
+func deleteLinkedEvents(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string) ([]string, canceledEvents, error) {
 	events, err := linkedEvents(session, guildID, pollMessage, botUserID)
 	if err != nil {
-		return nil, err
+		return nil, canceledEvents{}, err
 	}
 	return deleteEvents(session, guildID, events)
 }
 
-func deleteEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent) ([]string, error) {
+func deleteEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent) ([]string, canceledEvents, error) {
 	eventIDs := make([]string, 0, len(events))
+	canceled := canceledEvents{linked: len(events)}
 	var errs []error
 	for _, event := range events {
 		eventIDs = append(eventIDs, event.ID)
 		if err := session.GuildScheduledEventDelete(guildID, event.ID); err != nil {
 			errs = append(errs, err)
+			continue
 		}
+		canceled.deleted = append(canceled.deleted, event)
 	}
-	return eventIDs, errors.Join(errs...)
+	return eventIDs, canceled, errors.Join(errs...)
 }
 
 func deleteEventLinks(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string, eventIDs []string) error {

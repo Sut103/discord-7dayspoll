@@ -57,7 +57,8 @@ func TestDeletePollWithEvent_DeletesOnlyTheBotsEventForThisPoll(t *testing.T) {
 
 	result := deletePollWithEvent(fake, testGuildID, newDeletablePollMessage(), testBotUserID)
 
-	if want := (deletionResult{pollDeleted: true}); result != want {
+	want := deletionResult{pollDeleted: true, events: canceledEvents{linked: 1, deleted: fake.guildScheduledEventsResult[2:]}}
+	if !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 	if fake.guildScheduledEventsGuildID != testGuildID {
@@ -108,8 +109,9 @@ func TestDeletePollWithEvent_DeletesTheLinkOnEitherSideOfThePoll(t *testing.T) {
 
 			result := deletePollWithEvent(fake, testGuildID, newDeletablePollMessage(), testBotUserID)
 
-			if want := (deletionResult{pollDeleted: true}); result != want {
-				t.Errorf("result = %+v, want %+v", result, want)
+			wantResult := deletionResult{pollDeleted: true, events: canceledEvents{linked: 1, deleted: fake.guildScheduledEventsResult}}
+			if !reflect.DeepEqual(result, wantResult) {
+				t.Errorf("result = %+v, want %+v", result, wantResult)
 			}
 			want := []string{messageKey(testPollMessageID), messageKey(tt.linkID)}
 			if !reflect.DeepEqual(fake.channelMessageDeleteDeleted, want) {
@@ -128,7 +130,7 @@ func TestDeletePollWithEvent_NothingLinkedStillSucceeds(t *testing.T) {
 
 	result := deletePollWithEvent(fake, testGuildID, newDeletablePollMessage(), testBotUserID)
 
-	if want := (deletionResult{pollDeleted: true}); result != want {
+	if want := (deletionResult{pollDeleted: true}); !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 	wantCalls := []string{"ChannelMessageDelete", "GuildScheduledEvents", "ChannelMessages"}
@@ -201,8 +203,9 @@ func TestDeletePollWithEvent_LinkMatching(t *testing.T) {
 
 			result := deletePollWithEvent(fake, testGuildID, newDeletablePollMessage(), testBotUserID)
 
-			if want := (deletionResult{pollDeleted: true}); result != want {
-				t.Errorf("result = %+v, want %+v", result, want)
+			wantResult := deletionResult{pollDeleted: true, events: canceledEvents{linked: len(tt.events), deleted: tt.events}}
+			if !reflect.DeepEqual(result, wantResult) {
+				t.Errorf("result = %+v, want %+v", result, wantResult)
 			}
 			want := append([]string{messageKey(testPollMessageID)}, tt.want...)
 			if !reflect.DeepEqual(fake.channelMessageDeleteDeleted, want) {
@@ -210,6 +213,10 @@ func TestDeletePollWithEvent_LinkMatching(t *testing.T) {
 			}
 		})
 	}
+}
+
+func linkedEventCanceled() canceledEvents {
+	return canceledEvents{linked: 1, deleted: []*discordgo.GuildScheduledEvent{botEvent(testEventID, pollMessageURL())}}
 }
 
 func TestDeletePollWithEvent_PartialFailures(t *testing.T) {
@@ -238,13 +245,13 @@ func TestDeletePollWithEvent_PartialFailures(t *testing.T) {
 			setup: func(f *fakePollSession) {
 				f.guildScheduledEventDeleteErrs = map[string]error{testEventID: errors.New("boom")}
 			},
-			want:        deletionResult{pollDeleted: true, eventFailed: true},
+			want:        deletionResult{pollDeleted: true, eventFailed: true, events: canceledEvents{linked: 1}},
 			wantDeleted: []string{messageKey(testPollMessageID), messageKey(testLinkMessageID)},
 		},
 		{
 			name:        "listing messages fails",
 			setup:       func(f *fakePollSession) { f.channelMessagesErr = errors.New("boom") },
-			want:        deletionResult{pollDeleted: true, linkFailed: true},
+			want:        deletionResult{pollDeleted: true, linkFailed: true, events: linkedEventCanceled()},
 			wantDeleted: []string{messageKey(testPollMessageID)},
 		},
 		{
@@ -252,7 +259,7 @@ func TestDeletePollWithEvent_PartialFailures(t *testing.T) {
 			setup: func(f *fakePollSession) {
 				f.channelMessageDeleteErrs = map[string]error{testLinkMessageID: errors.New("boom")}
 			},
-			want:        deletionResult{pollDeleted: true, linkFailed: true},
+			want:        deletionResult{pollDeleted: true, linkFailed: true, events: linkedEventCanceled()},
 			wantDeleted: []string{messageKey(testPollMessageID)},
 		},
 	}
@@ -264,7 +271,7 @@ func TestDeletePollWithEvent_PartialFailures(t *testing.T) {
 
 			result := deletePollWithEvent(fake, testGuildID, newDeletablePollMessage(), testBotUserID)
 
-			if result != tt.want {
+			if !reflect.DeepEqual(result, tt.want) {
 				t.Errorf("result = %+v, want %+v", result, tt.want)
 			}
 			if !reflect.DeepEqual(fake.channelMessageDeleteDeleted, tt.wantDeleted) {
@@ -383,7 +390,8 @@ func TestDeletePollEvent_DeletesEventInEveryStatusAndKeepsPollAndResult(t *testi
 
 			result := deletePollEvent(fake, testGuildID, pollMessage, testBotUserID)
 
-			if want := (eventDeletionResult{}); result != want {
+			want := eventDeletionResult{events: canceledEvents{linked: 1, deleted: []*discordgo.GuildScheduledEvent{event}}}
+			if !reflect.DeepEqual(result, want) {
 				t.Errorf("result = %+v, want %+v", result, want)
 			}
 			if want := []string{testGuildID + "/" + testEventID}; !reflect.DeepEqual(fake.guildScheduledEventDeleted, want) {
@@ -415,7 +423,7 @@ func TestDeletePollEvent_DeletesOnlyTheBotsEventForThisPoll(t *testing.T) {
 
 	result := deletePollEvent(fake, testGuildID, endedDeletablePollMessage(), testBotUserID)
 
-	if want := (eventDeletionResult{}); result != want {
+	if want := (eventDeletionResult{events: linkedEventCanceled()}); !reflect.DeepEqual(result, want) {
 		t.Errorf("result = %+v, want %+v", result, want)
 	}
 	if want := []string{testGuildID + "/" + testEventID}; !reflect.DeepEqual(fake.guildScheduledEventDeleted, want) {
@@ -454,7 +462,7 @@ func TestDeletePollEvent_NoLinkedEventDeletesNothingIncludingLink(t *testing.T) 
 
 			result := deletePollEvent(fake, testGuildID, endedDeletablePollMessage(), testBotUserID)
 
-			if want := (eventDeletionResult{eventNotFound: true}); result != want {
+			if want := (eventDeletionResult{eventNotFound: true}); !reflect.DeepEqual(result, want) {
 				t.Errorf("result = %+v, want %+v", result, want)
 			}
 			if wantCalls := []string{"GuildScheduledEvents"}; !reflect.DeepEqual(fake.calls, wantCalls) {
@@ -496,13 +504,13 @@ func TestDeletePollEvent_PartialFailures(t *testing.T) {
 			setup: func(f *fakePollSession) {
 				f.guildScheduledEventDeleteErrs = map[string]error{testEventID: errors.New("boom")}
 			},
-			want:            eventDeletionResult{eventFailed: true},
+			want:            eventDeletionResult{eventFailed: true, events: canceledEvents{linked: 1}},
 			wantDeletedMsgs: []string{messageKey(testLinkMessageID)},
 		},
 		{
 			name:              "listing messages fails",
 			setup:             func(f *fakePollSession) { f.channelMessagesErr = errors.New("boom") },
-			want:              eventDeletionResult{linkFailed: true},
+			want:              eventDeletionResult{linkFailed: true, events: linkedEventCanceled()},
 			wantDeletedEvents: []string{testGuildID + "/" + testEventID},
 		},
 		{
@@ -510,7 +518,7 @@ func TestDeletePollEvent_PartialFailures(t *testing.T) {
 			setup: func(f *fakePollSession) {
 				f.channelMessageDeleteErrs = map[string]error{testLinkMessageID: errors.New("boom")}
 			},
-			want:              eventDeletionResult{linkFailed: true},
+			want:              eventDeletionResult{linkFailed: true, events: linkedEventCanceled()},
 			wantDeletedEvents: []string{testGuildID + "/" + testEventID},
 		},
 		{
@@ -519,7 +527,7 @@ func TestDeletePollEvent_PartialFailures(t *testing.T) {
 				f.guildScheduledEventDeleteErrs = map[string]error{testEventID: errors.New("boom")}
 				f.channelMessageDeleteErrs = map[string]error{testLinkMessageID: errors.New("boom")}
 			},
-			want: eventDeletionResult{eventFailed: true, linkFailed: true},
+			want: eventDeletionResult{eventFailed: true, linkFailed: true, events: canceledEvents{linked: 1}},
 		},
 	}
 
@@ -530,7 +538,7 @@ func TestDeletePollEvent_PartialFailures(t *testing.T) {
 
 			result := deletePollEvent(fake, testGuildID, endedDeletablePollMessage(), testBotUserID)
 
-			if result != tt.want {
+			if !reflect.DeepEqual(result, tt.want) {
 				t.Errorf("result = %+v, want %+v", result, tt.want)
 			}
 			if !reflect.DeepEqual(fake.guildScheduledEventDeleted, tt.wantDeletedEvents) {
