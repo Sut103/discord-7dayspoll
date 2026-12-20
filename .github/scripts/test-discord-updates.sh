@@ -276,7 +276,6 @@ deployed_annotation() {
     '[{annotation_level: "notice", title: "Deployed", message: "Commit \($sha) (ghcr.io/owner/repo:sha-\($sha[:7])@sha256:\("0" * 64)) via instance reset."}]'
 }
 
-# add_deploy_run <workflow file> <run id> <run updated_at> <deploy job completed_at> <deployed commit or ""> [deploy job conclusion] [event] [repository]
 add_deploy_run() {
   local wf=$1 id=$2 updated=$3 completed=$4 commit=$5 conclusion=${6-success} event=${7-push} full_name=${8-$repo_name}
   local runs="$fix/workflow-runs-$wf.json"
