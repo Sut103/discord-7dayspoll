@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 builder="$script_dir/build-discord-update.sh"
 
 notifier_path=".github/scripts/discord-updates.sh"
+deploy_workflows=(build-push.yml deploy.yml)
 user_facing_label="user-facing"
 processed_label="discord:processed"
 failed_label="discord:failed"
 max_post_retries=3
 max_retry_wait=30
 default_retry_wait=5
+max_embeds_per_message=10
+max_units_per_message=6000
+suppress_notifications_flag=4096
+jst_offset_seconds=32400
 
 ineligibility='def ineligibility:
   if .merged_at == null then "is not merged"
@@ -19,7 +25,7 @@ ineligibility='def ineligibility:
   else "" end;'
 
 usage() {
-  echo "usage: $0 deployed-commit <run-id> <run-attempt> | auto <deployed-commit> | manual <pr-number>" >&2
+  echo "usage: $0 scheduled-guard <run-id> | deployed-commit | send | resend <pr-numbers>" >&2
   exit 2
 }
 
@@ -43,34 +49,97 @@ uri() {
   jq -rn --arg s "$1" '$s | @uri'
 }
 
-deployed_commit() {
-  local run_id=$1 attempt=$2 url messages commits
-  [[ "$run_id" =~ ^[1-9][0-9]{0,19}$ ]] && [[ "$attempt" =~ ^[1-9][0-9]{0,4}$ ]] || usage
-
-  gh api --paginate "repos/$REPOSITORY/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100" \
-    --jq '.jobs[] | select(.conclusion == "success") | .check_run_url' > "$work/check-runs"
-  : > "$work/messages"
-  while IFS= read -r url; do
-    [[ "$url" =~ /check-runs/([0-9]+)$ ]] || {
-      echo "::error::Unexpected check run URL of run $run_id." >&2
-      exit 1
-    }
-    gh api --paginate "repos/$REPOSITORY/check-runs/${BASH_REMATCH[1]}/annotations?per_page=100" \
-      --jq '.[] | select(.annotation_level == "notice" and .title == "Deployed") | .message' >> "$work/messages"
-  done < "$work/check-runs"
-
-  messages=$(grep -c . "$work/messages" || true)
-  if [ "$messages" -eq 0 ]; then
-    echo "Run $run_id (attempt $attempt) did not deploy." >&2
-    return
+pr_list() {
+  local list
+  list=$(printf '#%s, ' "$@")
+  if [ "$#" -eq 1 ]; then
+    echo "PR ${list%, }"
+  else
+    echo "PRs ${list%, }"
   fi
-  commits=$(sed -nE 's/^Commit ([0-9a-f]{40}) \(.*$/\1/p' "$work/messages" | sort -u)
-  if [ "$(grep -c . <<< "$commits" || true)" -ne 1 ] || [ "$(sed -nE '/^Commit [0-9a-f]{40} \(/p' "$work/messages" | wc -l)" -ne "$messages" ]; then
-    echo "::error::Could not determine the deployed commit of run $run_id from its Deployed notices." >&2
+}
+
+scheduled_guard() {
+  local run_id=$1 workflow_id earlier
+  [[ "$run_id" =~ ^[1-9][0-9]{0,19}$ ]] || usage
+
+  gh api "repos/$REPOSITORY/actions/runs/$run_id" > "$work/run.json"
+  if ! jq -e '.event == "schedule"' "$work/run.json" > /dev/null; then
+    echo "::error::Run $run_id is not a scheduled run." >&2
     exit 1
   fi
-  echo "Run $run_id (attempt $attempt) deployed $commits." >&2
-  echo "$commits"
+  workflow_id=$(jq -r '.workflow_id' "$work/run.json")
+  if ! [[ "$workflow_id" =~ ^[1-9][0-9]{0,19}$ ]]; then
+    echo "::error::Could not determine the workflow of run $run_id." >&2
+    exit 1
+  fi
+
+  gh api "repos/$REPOSITORY/actions/workflows/$workflow_id/runs?event=schedule&per_page=100" > "$work/scheduled.json"
+  earlier=$(jq -r --slurpfile run "$work/run.json" --argjson offset "$jst_offset_seconds" '
+    def jst_day: fromdateiso8601 + $offset | strftime("%Y-%m-%d");
+    $run[0] as $me
+    | [.workflow_runs[]
+       | select(.event == "schedule" and .id < $me.id and (.created_at | jst_day) == ($me.created_at | jst_day))
+       | "\(.id)"]
+    | join(", ")' "$work/scheduled.json")
+
+  if [ -n "$earlier" ]; then
+    echo "::notice title=Scheduled send skipped::Scheduled run $earlier already started on the same day in JST." >&2
+    echo false
+    return
+  fi
+  echo true
+}
+
+latest_deployed_commit() {
+  local wf updated run_id attempt completed url messages commits best_time=0 best_commit=""
+
+  : > "$work/deploy-runs.tsv"
+  for wf in "${deploy_workflows[@]}"; do
+    gh api "repos/$REPOSITORY/actions/workflows/$wf/runs?branch=main&per_page=100" > "$work/runs.json"
+    jq -r --arg repo "$REPOSITORY" '.workflow_runs[]
+      | select((.event == "push" or .event == "workflow_dispatch") and .head_branch == "main"
+          and .head_repository.full_name == $repo)
+      | [(.updated_at | fromdateiso8601), .id, .run_attempt] | @tsv' "$work/runs.json" >> "$work/deploy-runs.tsv"
+  done
+  sort -t $'\t' -k1,1nr "$work/deploy-runs.tsv" > "$work/deploy-runs-sorted.tsv"
+
+  # Deploy jobs are serialized and finish their runs, so a run updated before
+  # the latest deploy found so far cannot hold a later deploy.
+  while IFS=$'\t' read -r -u 3 updated run_id attempt; do
+    [[ "$updated" =~ ^[0-9]{1,12}$ ]] && [[ "$run_id" =~ ^[1-9][0-9]{0,19}$ ]] && [[ "$attempt" =~ ^[1-9][0-9]{0,4}$ ]] || continue
+    [ "$updated" -gt "$best_time" ] || break
+
+    gh api --paginate "repos/$REPOSITORY/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100" > "$work/jobs.json"
+    jq -r '.jobs[] | select(.conclusion == "success" and .completed_at != null)
+      | [(.completed_at | fromdateiso8601), .check_run_url] | @tsv' "$work/jobs.json" > "$work/jobs.tsv"
+    while IFS=$'\t' read -r -u 4 completed url; do
+      if ! [[ "$completed" =~ ^[0-9]{1,12}$ ]] || ! [[ "$url" =~ /check-runs/([0-9]+)$ ]]; then
+        echo "::error::Unexpected job of run $run_id." >&2
+        exit 1
+      fi
+      gh api --paginate "repos/$REPOSITORY/check-runs/${BASH_REMATCH[1]}/annotations?per_page=100" \
+        --jq '.[] | select(.annotation_level == "notice" and .title == "Deployed") | .message' > "$work/messages"
+      messages=$(grep -c . "$work/messages" || true)
+      [ "$messages" -gt 0 ] || continue
+      commits=$(sed -nE 's/^Commit ([0-9a-f]{40}) \(.*$/\1/p' "$work/messages" | sort -u)
+      if [ "$(grep -c . <<< "$commits" || true)" -ne 1 ] || [ "$(sed -nE '/^Commit [0-9a-f]{40} \(/p' "$work/messages" | wc -l)" -ne "$messages" ]; then
+        echo "::error::Could not determine the deployed commit of run $run_id from its Deployed notices." >&2
+        exit 1
+      fi
+      if [ "$completed" -gt "$best_time" ]; then
+        best_time=$completed
+        best_commit=$commits
+      fi
+    done 4< "$work/jobs.tsv"
+  done 3< "$work/deploy-runs-sorted.tsv"
+
+  if [ -z "$best_commit" ]; then
+    echo "No successful deployment was found." >&2
+    return
+  fi
+  echo "The last deployed commit is $best_commit." >&2
+  echo "$best_commit"
 }
 
 labels_ready=false
@@ -150,7 +219,8 @@ retry_wait() {
 http_code=""
 
 post() {
-  local number=$1 payload=$2 response=$3 headers=$4 retry=0 wait
+  local what=$1 payload=$2 response="$work/response" headers="$work/headers" retry=0 wait
+  http_code=""
   while :; do
     http_code=$(curl --silent --show-error --proto '=https' --max-time 30 \
       --request POST \
@@ -170,83 +240,165 @@ post() {
     fi
     wait=$(retry_wait "$response" "$headers")
     if [ "$wait" -gt "$max_retry_wait" ]; then
-      echo "Discord asked to wait $wait seconds before posting PR #$number, which exceeds $max_retry_wait seconds."
+      echo "Discord asked to wait $wait seconds before posting $what, which exceeds $max_retry_wait seconds."
       return 1
     fi
     retry=$((retry + 1))
-    echo "Discord rate limited posting PR #$number. Retrying in $wait seconds ($retry/$max_post_retries)."
+    echo "Discord rate limited posting $what. Retrying in $wait seconds ($retry/$max_post_retries)."
     sleep "$wait"
   done
 }
 
-announce() {
-  local mode=$1 number=$2
-  local pr="$work/pr-$number.json" payload="$work/payload-$number.json"
-  local response="$work/response-$number" headers="$work/headers-$number"
-  local reason
-
-  if ! gh api "repos/$REPOSITORY/pulls/$number" > "$pr"; then
-    failed "Not posted: could not fetch PR #$number."
-    return 1
-  fi
-
-  reason=$(jq -r --arg user_facing "$user_facing_label" "$ineligibility ineligibility" "$pr")
-  if [ -n "$reason" ]; then
-    if [ "$mode" = manual ]; then
-      failed "Not posted: PR #$number $reason."
-      return 1
-    fi
-    echo "Skipped PR #$number: it $reason."
-    return 0
-  fi
-  if [ "$mode" = auto ] && has_label "$pr" "$processed_label"; then
-    echo "Skipped PR #$number: it is already labeled $processed_label."
-    return 0
-  fi
-
-  if [ -z "${WEBHOOK_URL-}" ]; then
-    if ! add_labels "$number" "$processed_label"; then
-      failed "Could not label PR #$number as $processed_label."
-      return 1
-    fi
-    echo "::notice::DISCORD_UPDATES_WEBHOOK_URL is not set. Skipped posting PR #$number."
-    summary "- Skipped posting PR #$number: DISCORD_UPDATES_WEBHOOK_URL is not set."
-    return 0
-  fi
-
-  # Labeling as failed before posting keeps a PR visible for a manual resend
-  # even if the run dies between posting and recording the result.
-  if ! add_labels "$number" "$processed_label" "$failed_label"; then
-    failed "Not posted: could not label PR #$number."
-    return 1
-  fi
-
-  if ! "$builder" < "$pr" > "$payload"; then
-    failed "Not posted: PR #$number body is missing required sections (see the log above)."
-    return 1
-  fi
-  if jq -e '.embeds[0] | has("fields")' "$payload" > /dev/null; then
-    echo "::notice::PR #$number has no 'お知らせ' section. Falling back to '目的' and 'ユーザー影響'."
-  fi
-
-  if ! post "$number" "$payload" "$response" "$headers"; then
-    failed "Failed to post PR #$number to Discord (HTTP ${http_code:-000}). Resend it by running this workflow manually."
-    return 1
-  fi
-
-  if ! remove_label "$number" "$failed_label"; then
-    failed "Posted PR #$number to Discord, but could not remove the $failed_label label."
-    return 1
-  fi
-  echo "Posted PR #$number to Discord."
-  summary "- Posted PR #$number."
+embed_units() {
+  jq '
+    def units: explode | map(if . >= 65536 then 2 else 1 end) | add // 0;
+    ((.title // "") | units) + ((.description // "") | units)
+      + ([.fields[]? | (.name | units) + (.value | units)] | add // 0)' "$1"
 }
 
-auto() {
-  local deployed=$1 cutoff merged_at number sha status=0
-  local candidates=()
-  [[ "$deployed" =~ ^[0-9a-f]{40}$ ]] || usage
+report() {
+  local heading=$1
+  shift
+  if [ "$#" -gt 0 ]; then
+    summary "- $heading: $(printf '#%s ' "$@")"
+  fi
+}
 
+deliver() {
+  local mode=$1 number reason pr status=0 first=true flags what message units count size
+  shift
+  local eligible=() valid=() excluded=() posted=() unposted=() messages=() labeled=() current=()
+
+  : > "$work/eligible.tsv"
+  for number in "$@"; do
+    pr="$work/pr-$number.json"
+    if ! gh api "repos/$REPOSITORY/pulls/$number" > "$pr"; then
+      failed "Not posted: could not fetch PR #$number."
+      status=1
+      continue
+    fi
+    reason=$(jq -r --arg user_facing "$user_facing_label" "$ineligibility ineligibility" "$pr")
+    if [ -n "$reason" ]; then
+      if [ "$mode" = resend ]; then
+        failed "Not posted: PR #$number $reason."
+        status=1
+      else
+        echo "Skipped PR #$number: it $reason."
+      fi
+      continue
+    fi
+    if [ "$mode" = send ] && has_label "$pr" "$processed_label"; then
+      echo "Skipped PR #$number: it is already labeled $processed_label."
+      continue
+    fi
+    printf '%s\t%s\n' "$(jq -r '.merged_at' "$pr")" "$number" >> "$work/eligible.tsv"
+  done
+  mapfile -t eligible < <(LC_ALL=C sort "$work/eligible.tsv" | cut -f2)
+
+  if [ -z "${WEBHOOK_URL-}" ]; then
+    for number in "${eligible[@]}"; do
+      if ! add_labels "$number" "$processed_label"; then
+        failed "Could not label PR #$number as $processed_label."
+        status=1
+        continue
+      fi
+      echo "::notice::DISCORD_UPDATES_WEBHOOK_URL is not set. Skipped posting PR #$number."
+      summary "- Skipped posting PR #$number: DISCORD_UPDATES_WEBHOOK_URL is not set."
+    done
+    return "$status"
+  fi
+
+  for number in "${eligible[@]}"; do
+    if ! "$builder" < "$work/pr-$number.json" > "$work/payload-$number.json"; then
+      failed "Excluded PR #$number: its body is missing required sections (see the log above). It stays unannounced until the body is fixed."
+      excluded+=("$number")
+      status=1
+      continue
+    fi
+    if jq -e '.embeds[0] | has("fields")' "$work/payload-$number.json" > /dev/null; then
+      echo "::notice::PR #$number has no 'お知らせ' section. Falling back to '目的' and 'ユーザー影響'."
+    fi
+    jq -c '.embeds[0]' "$work/payload-$number.json" > "$work/embed-$number.json"
+    valid+=("$number")
+  done
+
+  count=0 units=0
+  for number in "${valid[@]}"; do
+    size=$(embed_units "$work/embed-$number.json")
+    if [ "$count" -gt 0 ] && { [ "$count" -ge "$max_embeds_per_message" ] || [ $((units + size)) -gt "$max_units_per_message" ]; }; then
+      messages+=("${current[*]}")
+      current=()
+      count=0 units=0
+    fi
+    current+=("$number")
+    count=$((count + 1))
+    units=$((units + size))
+  done
+  if [ "$count" -gt 0 ]; then
+    messages+=("${current[*]}")
+  fi
+
+  for message in "${messages[@]}"; do
+    labeled=()
+    # Labeling as failed before posting keeps a PR visible for a manual resend
+    # even if the run dies between posting and recording the result.
+    for number in $message; do
+      if add_labels "$number" "$processed_label" "$failed_label"; then
+        labeled+=("$number")
+      else
+        failed "Not posted: could not label PR #$number."
+        status=1
+      fi
+    done
+    [ "${#labeled[@]}" -gt 0 ] || continue
+
+    flags=0
+    if [ "$first" = false ]; then
+      flags=$suppress_notifications_flag
+    fi
+    first=false
+    for number in "${labeled[@]}"; do
+      cat "$work/embed-$number.json"
+    done | jq -s --argjson flags "$flags" \
+      '{embeds: ., allowed_mentions: {parse: []}} + (if $flags == 0 then {} else {flags: $flags} end)' > "$work/message.json"
+
+    what=$(pr_list "${labeled[@]}")
+    if ! post "$what" "$work/message.json"; then
+      failed "Failed to post $what to Discord (HTTP ${http_code:-000})."
+      unposted+=("${labeled[@]}")
+      status=1
+      continue
+    fi
+    echo "Posted $what to Discord."
+    for number in "${labeled[@]}"; do
+      posted+=("$number")
+      if ! remove_label "$number" "$failed_label"; then
+        failed "Posted PR #$number to Discord, but could not remove the $failed_label label."
+        status=1
+      fi
+    done
+  done
+
+  report "Posted" "${posted[@]}"
+  report "Failed (labeled $failed_label)" "${unposted[@]}"
+  report "Excluded for missing sections (left unannounced)" "${excluded[@]}"
+  if [ "${#unposted[@]}" -gt 0 ]; then
+    summary "- To resend the failed PRs, run this workflow manually with pr_numbers: \`${unposted[*]}\`"
+  fi
+  return "$status"
+}
+
+send() {
+  local deployed cutoff merged_at number sha
+  local candidates=()
+
+  summary "### Discord updates"
+  deployed=$(latest_deployed_commit)
+  if [ -z "$deployed" ]; then
+    echo "Nothing has been deployed. No pull requests to announce."
+    summary "No pull requests to announce: nothing has been deployed."
+    return 0
+  fi
   if ! git cat-file -e "$deployed^{commit}" 2> /dev/null; then
     echo "::error::Deployed commit $deployed is not in the checked-out history."
     exit 1
@@ -269,45 +421,55 @@ auto() {
     git merge-base --is-ancestor "$cutoff" "$sha" 2> /dev/null || continue
     git merge-base --is-ancestor "$sha" "$deployed" 2> /dev/null || continue
     candidates+=("$number")
-  done < <(sort "$work/merged.tsv")
+  done < <(LC_ALL=C sort "$work/merged.tsv")
 
-  summary "### Discord updates for $deployed"
+  summary "Deployed commit: \`$deployed\`"
   if [ "${#candidates[@]}" -eq 0 ]; then
     echo "No pull requests to announce for $deployed."
     summary "No pull requests to announce."
     return 0
   fi
 
-  echo "Announcing PRs for $deployed: ${candidates[*]/#/#}"
-  for number in "${candidates[@]}"; do
-    announce auto "$number" || status=1
-  done
-  return "$status"
+  echo "Announcing PRs deployed in $deployed: ${candidates[*]/#/#}"
+  deliver send "${candidates[@]}"
 }
 
-manual() {
-  local number=$1
-  [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || usage
-  summary "### Discord update for PR #$number"
-  announce manual "$number"
+resend() {
+  local raw=$1 number
+  local parts=() numbers=()
+  [[ "$raw" =~ ^[0-9,\ ]*$ ]] || usage
+  read -r -a parts <<< "${raw//,/ }"
+  for number in "${parts[@]}"; do
+    [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || usage
+    [[ " ${numbers[*]} " == *" $number "* ]] || numbers+=("$number")
+  done
+  [ "${#numbers[@]}" -gt 0 ] || usage
+
+  summary "### Discord update resend for $(pr_list "${numbers[@]}")"
+  deliver resend "${numbers[@]}"
 }
 
 [ "$#" -ge 1 ] || usage
 case $1 in
+  scheduled-guard)
+    [ "$#" -eq 2 ] || usage
+    require_repository
+    scheduled_guard "$2"
+    ;;
   deployed-commit)
-    [ "$#" -eq 3 ] || usage
+    [ "$#" -eq 1 ] || usage
     require_repository
-    deployed_commit "$2" "$3"
+    latest_deployed_commit
     ;;
-  auto)
+  send)
+    [ "$#" -eq 1 ] || usage
+    require_repository
+    send
+    ;;
+  resend)
     [ "$#" -eq 2 ] || usage
     require_repository
-    auto "${2,,}"
-    ;;
-  manual)
-    [ "$#" -eq 2 ] || usage
-    require_repository
-    manual "$2"
+    resend "$2"
     ;;
   *)
     usage
