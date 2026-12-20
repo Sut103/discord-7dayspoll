@@ -83,7 +83,7 @@ git -c core.hooksPath=/dev/null -c core.fsmonitor= worktree remove --force "$dir
    - 当該 `worktree`（`<検収対象SHA>`）で検証コマンドの成功を確認する
    - 当該 `worktree` で `git -c core.hooksPath=/dev/null -c core.fsmonitor= status --porcelain -uall --ignored` の出力が空であることを確認する
    - `git -c core.hooksPath=/dev/null -c core.fsmonitor= log --format='%H %an <%ae>%n%cn <%ce>%n%(trailers)' <基点SHA>..<検収対象SHA>` を実行し、コミット一覧が当該ワーカーの報告およびラッパー出力 `new_commits` と一致することを確認する。併せて Author・Committer とトレーラーが AGENTS.md・CLAUDE.md・GEMINI.md の規約どおりであり、第三者のトレーラーが含まれていないことを確認する
-   - `git -c core.hooksPath=/dev/null -c core.fsmonitor= diff --name-only <基点SHA>..<検収対象SHA>` のファイル一覧が当該ワーカーの報告と一致し、差分が当該単位の受け入れ条件・制約・スコープ外に合致し、要確認（AGENTS.md「スコープの判定」）の事項の変更を含まないことを確認する
+   - `git -c core.hooksPath=/dev/null -c core.fsmonitor= diff --name-only <基点SHA>..<検収対象SHA>` のファイル一覧が当該ワーカーの報告と一致し、差分が当該単位の受け入れ条件・制約・スコープ外に合致し、要確認（AGENTS.md「スコープの判定」。当該PRでの対応が決定済みのものを除く）の事項の変更を含まないことを確認する
 2. 作業ブランチへの取り込みと片付け
    - メイン作業ツリー（作業ブランチ）で、枝ブランチ名ではなく検収済みのSHAを指定して `git -c core.hooksPath=/dev/null -c core.fsmonitor= merge <検収済みSHA>` を実行して取り込む。マージコミットが生じる場合の扱いは CLAUDE.md「コミットの作成者の設定」に従う
    - 競合が生じた場合は `git merge --abort` で中止し、AGENTS.md「3. 検収と統合」に従い取り込み済みの作業ブランチを基点とした新規 `worktree`・枝ブランチで実装ワーカーへ再委任する。委任時は `git show`・`git diff` で参照できるよう前回の検収済みSHAを参考として渡す。作業ディレクトリが変わるため、会話は新規に起動する。旧 `worktree` と旧枝ブランチは、再委任した単位の取り込み完了後に削除する

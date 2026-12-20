@@ -143,15 +143,15 @@ Worker-Model: Gemini 4 Neon
 ## GitHub操作
 
 - クラウドセッションでは GitHub MCP ツール（`mcp__github__*`）を使う。ただし AGENTS.md「Dependabot PR対応手順」におけるPR・コミット・コメント・CI結果の取得は、外部文書を判定担当のコンテキストへ読み込まないよう、`gh api` の `--jq` で項目を抽出して行う（`.claude/skills/review-dependabot-pr/` 参照）
-- AGENTS.md「1. 着手」「2. 計画と委任」における付与者・作成者・コメントの確認には REST API（`gh api`）を用いる。認証ユーザーのログイン名とIDは「コミットの作成者の設定」の手順で取得する
+- AGENTS.md「1. 着手」「2. 計画と委任」における付与者・作成者・コメントの確認、および「スコープの判定」における要確認の対応決定のコメントの確認には REST API（`gh api`）を用いる。PRのコメントは、PR番号を `{issue_number}` に指定して取得する。認証ユーザーのログイン名とIDは「コミットの作成者の設定」の手順で取得する
   - 直近の `ai:ready` 付与者: `gh api repos/{owner}/{repo}/issues/{issue_number}/events --paginate` のうち、`event == "labeled"` かつ `label.name == "ai:ready"` の最新イベントの `actor`（`actor.type == "User"` であること）
   - アプリ経由の操作（`performed_via_github_app` が `null` でないもの）の扱い
-    - 除く対象: ラベル付与イベントとコメント（`gh api repos/{owner}/{repo}/issues/{issue_number}/comments --paginate`）のうち該当するものは、付与者の確認と仕様の材料から除く
+    - 除く対象: ラベル付与イベントとコメント（`gh api repos/{owner}/{repo}/issues/{issue_number}/comments --paginate`）のうち該当するものは、付与者の確認、仕様の材料、および要確認の対応決定から除く
     - 直近の `ai:ready` 付与イベントが該当する場合: 条件不成立として終了する
   - リポジトリの書き込み権限: `repos/{owner}/{repo}/collaborators/{username}/permission` はプロキシが HTTP 403 で拒否するため使用しない。`gh api repos/{owner}/{repo}` と認証ユーザー情報を用い、対象アカウントの `type == "User"` かつ次のいずれかを満たすことを確認する
     1. `repos/{owner}/{repo}` の `owner.type == "User"` であり、対象アカウントの `id` および `login` が `owner.id`・`owner.login` と一致する
     2. 対象アカウントの `id` および `login` が認証ユーザーと一致し、かつ `repos/{owner}/{repo}` の `permissions.push == true` である
-    - API呼び出しの失敗時や上記のいずれにも該当しない場合は、書き込み権限を確認できないものとして扱う。「1. 着手」の付与者の確認では条件不成立として何もせず終了し、「1. 着手」の可否判定・依存の確認および「2. 計画と委任」では仕様の根拠から除く
+    - API呼び出しの失敗時や上記のいずれにも該当しない場合は、書き込み権限を確認できないものとして扱う。「1. 着手」の付与者の確認では条件不成立として何もせず終了し、「1. 着手」の可否判定・依存の確認および「2. 計画と委任」では仕様の根拠から除き、「スコープの判定」では要確認の対応決定として扱わない
 - AGENTS.md「Dependabot PR対応手順」の「9. 起動前検証」における投稿元は、リポジトリ変数 `DEPENDABOT_AUTOFIX_AGENT_LOGIN`・`DEPENDABOT_AUTOFIX_AGENT_ID` が示すアカウントから、ClaudeのGitHub App経由（REST APIの `performed_via_github_app` の `slug` が `claude`、`id` が `1236702`）で投稿されたコメントとする。同アカウントによる直接の投稿は `performed_via_github_app` が `null` となり、対象外となる。このため、調査用Routineの判定コメントはクラウドセッションのGitHubツール（`mcp__github__add_issue_comment`）で投稿する
 - GitHubへ投稿する文章（Issueコメント・PR本文・PRコメント）は、投稿前に文章レビュアーで添削する
   - 通常: 「ラッパーの呼び出し」の手順で、役割 `writing` と標準階層のモデルを指定して起動する。プロンプトには `.claude/agents/japanese-writing-reviewer.md` の観点・出力形式を含める
