@@ -250,8 +250,8 @@ func TestEditFromMessage_ShowsModalWithCurrentSchedule(t *testing.T) {
 	if response.Data == nil {
 		t.Fatal("modal has no data")
 	}
-	if want := "poll-edit:" + testPollMessageID + ":"; !strings.HasPrefix(response.Data.CustomID, want) || len(response.Data.CustomID) > 100 {
-		t.Errorf("modal CustomID = %q, want prefix %q within 100 characters", response.Data.CustomID, want)
+	if customID := response.Data.CustomID; !IsEditModal(customID) || !strings.Contains(customID, testPollMessageID) || len(customID) > 100 {
+		t.Errorf("modal CustomID = %q, want an Edit Event modal for %q within 100 characters", customID, testPollMessageID)
 	}
 	if response.Data.Title == "" {
 		t.Error("modal has no title")
