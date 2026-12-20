@@ -1,66 +1,66 @@
 name: Discord updates
 
 on:
-  workflow_run:
-    workflows: [Create and publish a Docker image, Deploy to GCE]
-    types: [completed]
+  schedule:
+    # 20:17 JST. Scheduled runs are most often delayed or dropped at the top of the hour.
+    - cron: '17 11 * * *'
   workflow_dispatch:
     inputs:
-      pr_number:
-        description: Pull request number to announce
-        required: true
+      pr_numbers:
+        description: PR numbers to resend, separated by commas or spaces. Leave empty to send all pending updates now.
+        required: false
+        default: ''
         type: string
 
 permissions: {}
 
 jobs:
-  resolve:
-    if: >-
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      (startsWith(github.event.workflow_run.path, '.github/workflows/build-push.yml') ||
-       startsWith(github.event.workflow_run.path, '.github/workflows/deploy.yml'))
+  # Runs outside the send queue so that a duplicate scheduled run is dropped
+  # here instead of replacing the pending send of the day.
+  guard:
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
-      checks: read
       contents: read
     outputs:
-      commit: ${{ steps.resolve.outputs.commit }}
+      proceed: ${{ steps.guard.outputs.proceed }}
     steps:
       - name: Checkout main
         uses: actions/checkout@v7.0.1
         with:
           ref: main
           persist-credentials: false
-      - name: Resolve deployed commit
-        id: resolve
+      - name: Allow one scheduled send per day in JST
+        id: guard
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          commit=$(.github/scripts/discord-updates.sh deployed-commit "$RUN_ID" "$RUN_ATTEMPT")
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          proceed=$(.github/scripts/discord-updates.sh scheduled-guard "$RUN_ID")
+          echo "proceed=$proceed" >> "$GITHUB_OUTPUT"
 
-  announce:
-    needs: resolve
-    if: needs.resolve.outputs.commit != ''
+  send:
+    needs: guard
+    if: >-
+      !cancelled() &&
+      ((github.event_name == 'schedule' && needs.guard.outputs.proceed == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.pr_numbers == ''))
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # A newer automatic run replaces a pending one, which is safe because the
-    # newer deploy normally contains the older one's PRs. Manual resends stay
-    # out of this group so that neither kind cancels the other's pending run.
+    # Scheduled and manual sends share one queue so that no PR is posted twice.
+    # A newer send replaces a pending one, which is safe because both post every
+    # pending PR. Resends stay out of this queue so that neither kind cancels
+    # the other's pending run.
     concurrency:
       group: discord-updates
       cancel-in-progress: false
     permissions:
+      actions: read
+      checks: read
       contents: read
       issues: write
       pull-requests: write
@@ -75,12 +75,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          DEPLOYED_COMMIT: ${{ needs.resolve.outputs.commit }}
           WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
-        run: .github/scripts/discord-updates.sh auto "$DEPLOYED_COMMIT"
+        run: .github/scripts/discord-updates.sh send
 
   resend:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.pr_numbers != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -93,10 +92,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Announce the pull request
+      - name: Announce the pull requests
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ inputs.pr_number }}
+          PR_NUMBERS: ${{ inputs.pr_numbers }}
           WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
-        run: .github/scripts/discord-updates.sh manual "$PR_NUMBER"
+        run: .github/scripts/discord-updates.sh resend "$PR_NUMBERS"
