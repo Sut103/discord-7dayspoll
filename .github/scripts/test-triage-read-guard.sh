@@ -252,8 +252,9 @@ x
 cat '$f'" "cat <<EOF > /dev/null" "x=\$(( \$(cat '$f') << 1 ))" "((cat '$f') )" "for ((i = 0; i << 1; i++)); do cat '$f'; done"; do
   expect_deny "bash, read after a shift or an unterminated heredoc: $c" "$(call Bash "$root" "$(bash_in "$c")")"
 done
-for c in "cat {,}$f" "cat {/,}${f#/}" "head {,,}$s/issue-1/body.txt"; do
-  expect_deny "bash, brace expansion before the first slash: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+for c in "cat {,}$f" "cat {/,}${f#/}" "head {,,}$s/issue-1/body.txt" "cat $tr/rules/{.,}./untrusted/issue-1/title.txt" \
+  "cat $tr/rules/{..,x}/untrusted/issue-1/title.txt" "cd '$tr/rules' && cat {.,}./untrusted/issue-1/title.txt"; do
+  expect_deny "bash, brace expansion that may leave the static prefix: $c" "$(call Bash "$root" "$(bash_in "$c")")"
 done
 expect_deny "Monitor-style command" "$(call Monitor "$root" "$(bash_in "tail -f '$f'")")"
 
@@ -354,7 +355,7 @@ EOF
 echo done" 'tail -n 5 /tmp/other.log' 'x=$((1 << 2)); (( y = x << 1 ))
 echo "$x $y"' 'for ((i = 0; i < 2; i++)); do echo "$i"; done' "cat <<'EOF' > /dev/null
 a heredoc whose delimiter ends the input
-EOF" 'cat {a,b}.txt'; do
+EOF" 'cat {a,b}.txt' 'head app/poll/{poll,poll_test}.go'; do
   expect_allow "bash: $c" "$(call Bash "$root" "$(bash_in "$c")")"
 done
 
