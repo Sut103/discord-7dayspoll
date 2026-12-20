@@ -20,6 +20,7 @@ def reason_texts: {
   head_mismatch: "判定コメントの対象head SHAがPRの現在のheadと一致しない",
   commits_not_dependabot: "Dependabot以外のコミット、または署名を検証できないコミットを含む",
   files_not_dependency: "依存定義ファイル以外の変更を含む",
+  actions_lock_not_paired: "`.github/workflows/actions.lock` の変更が、ワークフロー定義の変更を伴う更新でない",
   launch_not_configured: "修正用Routineの起動に要するシークレットが未登録である",
   launch_failed: "修正用Routineの起動要求が失敗した"
 };
@@ -85,8 +86,11 @@ decide() {
           sha: ($shas[0] | capture("`(?<s>[0-9a-f]{40})`").s)
         }
         else null end;
+    def workflow_file: test("^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml$");
+    def lock_file: . == ".github/workflows/actions.lock";
     def dependency_file:
-      test("^(app/go\\.(mod|sum)|Dockerfile|\\.devcontainer/devcontainer\\.json|\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml)$");
+      workflow_file or lock_file
+      or test("^(app/go\\.(mod|sum)|Dockerfile|\\.devcontainer/devcontainer\\.json)$");
 
     $comment[0] as $c
     | ($c | judgment) as $j
@@ -121,7 +125,11 @@ decide() {
              then empty else "commits_not_dependabot" end),
             (if ($fs | length) > 0 and ($fs | length) == $p.changed_files
                 and all($fs[]; (.filename | dependency_file) and .status != "renamed" and .previous_filename == null)
-             then empty else "files_not_dependency" end)
+             then empty else "files_not_dependency" end),
+            (if any($fs[]; (.filename | lock_file) and .status != "renamed")
+                and (any($fs[]; (.filename | lock_file) and .status != "modified")
+                     or all($fs[]; .filename | workflow_file | not))
+             then "actions_lock_not_paired" else empty end)
           ] as $reasons
         | if ($reasons | length) == 0
           then {action: "launch", sha: $j.sha, reasons: [], text: "pr=\($pr) sha=\($j.sha)"}
