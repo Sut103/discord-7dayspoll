@@ -44,7 +44,7 @@ You can combine these parameters as needed:
 - `/poll title:Game Night start-date:05/15 days:5 duration:7` - Creates a poll titled "Game Night" with 5 days starting from May 15th, open for 7 days
 - `/poll days:3 start-time:19:00 end-time:21:00` - Creates a poll with 3 days whose event runs from 19:00 to 21:00 on the final day
 
-`start-time` and `end-time` are interpreted in the time zone matching your Discord language setting (for example, Asia/Tokyo for Japanese). The start must be before the end, and a range that crosses midnight is not accepted. Invalid times are rejected with a message only you can see, and no poll is created.
+`start-time` and `end-time` are interpreted in the time zone matching your Discord language setting: Asia/Tokyo for Japanese and UTC for every other language. The start must be before the end, and a range that crosses midnight is not accepted. Invalid times are rejected with a message only you can see, and no poll is created.
 
 ### Ending a poll early
 A poll normally closes when its duration runs out. To close it sooner, either:
@@ -85,7 +85,7 @@ The location can be either a voice channel (`voice-channel`) or any text (`locat
 
 A voice channel you specify must be one in this server that you can view and connect to. The bot also needs the **View Channel** and **Connect** permissions in that voice channel, and keeps needing them while the event is held there: to correct the event after the poll ends, to edit it again, and to cancel it. The invitation link above does not include **Connect**, so grant it to the bot in the voice channel (or the server) if needed. If you can no longer view or connect to the event's voice channel, change the location to edit the event.
 
-Only the member who created the poll can edit its event, and only while the event has not started yet (scheduled), whether or not the poll has ended. The items that were changed are listed in a message only you can see. Invalid input is rejected with a message only you can see, and the event is left unchanged. Times are interpreted on the event date, so a range that crosses midnight is not accepted. The start must be before the end and in the future. Dates and times are interpreted in the time zone matching your Discord language setting (for example, Asia/Tokyo for Japanese). If you do not specify a date, the event stays on its current day. The event's title is not changed. `/poll-edit` only accepts a message in the channel you run it from.
+Only the member who created the poll can edit its event, and only while the event has not started yet (scheduled), whether or not the poll has ended. The items that were changed are listed in a message only you can see. Invalid input is rejected with a message only you can see, and the event is left unchanged. Times are interpreted on the event date, so a range that crosses midnight is not accepted. The start must be before the end and in the future. Dates and times are interpreted in the time zone matching your Discord language setting: Asia/Tokyo for Japanese and UTC for every other language. If you do not specify a date, the event stays on its current day. The event's title is not changed. `/poll-edit` only accepts a message in the channel you run it from.
 
 ## Development Environment
 
