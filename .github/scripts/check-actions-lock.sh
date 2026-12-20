@@ -37,7 +37,6 @@ dependency_key() {
   value="$action${BASH_REMATCH[3]}@${BASH_REMATCH[5]}"
 }
 
-# Prints "<key> <owner/repo> <commit> <owner_id> <repo_id>" per dependency, or fails.
 parse() {
   local file=$1 line rest indent level unit=0 section='' top='' entry='' field in_uses=0 workflow_open=0
   local value action key
