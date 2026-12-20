@@ -372,6 +372,73 @@ for f in app/main.go app/go.mod.bak sub/app/go.mod .github/scripts/x.sh .github/
   check "notify: non-dependency file $f" reasons_are '["files_not_dependency"]'
 done
 
+lock=.github/workflows/actions.lock
+
+use_files() {
+  edit files.json --argjson f "$1" '$f'
+  edit pr.json --argjson n "$(jq -n --argjson f "$1" '$f | length')" '.changed_files = $n'
+}
+
+reset_fixture
+use_files '[{"filename": ".github/workflows/test.yml", "status": "modified"}, {"filename": ".github/workflows/actions.lock", "status": "modified"}]'
+decide
+check "launch: workflow with actions.lock" action_is launch
+
+reset_fixture
+use_files '[{"filename": ".github/workflows/actions.lock", "status": "modified"}, {"filename": ".github/workflows/build-push.yml", "status": "modified"}, {"filename": ".github/workflows/test.yaml", "status": "modified"}]'
+decide
+check "launch: several workflows with actions.lock" action_is launch
+
+reset_fixture
+use_files '[{"filename": ".github/workflows/test.yml", "status": "modified"}]'
+decide
+check "launch: workflow without actions.lock" action_is launch
+
+reset_fixture
+use_files '[{"filename": ".github/workflows/actions.lock", "status": "modified"}]'
+decide
+check "notify: actions.lock only" action_is notify
+check "notify: actions.lock only reason" reasons_are '["actions_lock_not_paired"]'
+check "notify: actions.lock only body" body_has "actions.lock"
+check "notify: actions.lock only body has no mention" body_lacks "@"
+
+reset_fixture
+use_files '[{"filename": "app/go.mod", "status": "modified"}, {"filename": ".github/workflows/actions.lock", "status": "modified"}]'
+decide
+check "notify: actions.lock without a workflow" reasons_are '["actions_lock_not_paired"]'
+
+for s in removed added; do
+  reset_fixture
+  use_files "[{\"filename\": \".github/workflows/test.yml\", \"status\": \"modified\"}, {\"filename\": \"$lock\", \"status\": \"$s\"}]"
+  decide
+  check "notify: actions.lock $s" reasons_are '["actions_lock_not_paired"]'
+done
+
+for f in .github/workflows/sub/actions.lock .github/workflows/other.lock .github/actions.lock actions.lock .github/workflows/actions.lock.bak .github/workflows/Actions.lock; do
+  reset_fixture
+  use_files "[{\"filename\": \".github/workflows/test.yml\", \"status\": \"modified\"}, {\"filename\": \"$f\", \"status\": \"modified\"}]"
+  decide
+  check "notify: lock-like file $f" reasons_are '["files_not_dependency"]'
+done
+
+reset_fixture
+use_files "[{\"filename\": \".github/workflows/test.yml\", \"status\": \"modified\"}, {\"filename\": \"$lock\", \"previous_filename\": \".github/workflows/old.lock\", \"status\": \"renamed\"}]"
+decide
+check "notify: renamed into actions.lock" reasons_are '["files_not_dependency"]'
+
+reset_fixture
+use_files "[{\"filename\": \".github/workflows/test.yml\", \"status\": \"modified\"}, {\"filename\": \"$lock\", \"status\": \"modified\"}, {\"filename\": \"app/main.go\", \"status\": \"modified\"}]"
+decide
+check "notify: actions.lock with a non-dependency file" reasons_are '["files_not_dependency"]'
+
+notice_reason_body() {
+  "$gate" notice "$sha" "$1" > "$out" 2> "$err"
+  status=$?
+}
+notice_reason_body actions_lock_not_paired
+check "notice: actions.lock reason is known" exit_is 0
+check "notice: actions.lock reason text" body_has "ワークフロー定義"
+
 reset_fixture
 edit files.json '.[0] = {filename: "app/go.mod", previous_filename: "app/main.go", status: "renamed"}'
 decide
