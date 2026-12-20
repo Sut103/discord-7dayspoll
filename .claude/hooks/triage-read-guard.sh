@@ -62,9 +62,12 @@ def in_storage: . as $path | matches_storage_rule or any(storage_roots[]; is_wit
 def is_storage_ancestor: . as $path | matches_storage_rule_ancestor or any(storage_roots[]; is_within(.; $path));
 
 def glob_chars: "[*?\\[{]";
+# Brace expansion only picks characters already in the word, so it can form ".." only from two or more dots.
 def may_leave_static_prefix($parts; $first_glob):
-  ($first_glob == 0 and ($parts | length) > 1 and ($parts[0] | contains("{")))
-  or any($parts[$first_glob:][]; . == "..");
+  ($parts[$first_glob:] | join("/")) as $rest
+  | ($first_glob == 0 and ($parts | length) > 1 and ($parts[0] | contains("{")))
+    or any($parts[$first_glob:][]; . == "..")
+    or (($rest | contains("{")) and ([$rest | match("[.]"; "g")] | length) >= 2);
 def glob_static_prefix:
   . as $pattern | split("/") as $parts
   | ([range(0; $parts | length) | select($parts[.] | test(glob_chars))] | .[0]) as $first_glob
