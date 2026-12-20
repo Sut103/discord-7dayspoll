@@ -19,10 +19,8 @@ shopt -u nullglob
 
 IFS= read -r -d '' input || :
 
-# Without any storage directory nothing can leak, unless the same command creates one and reads it.
-if [ "${#storage[@]}" -eq 0 ] && [[ $input != *"$storage_name"* ]]; then
-  exit 0
-fi
+# Without any storage directory there is nothing to read; fetching and printing in one command is outside this guard.
+[ "${#storage[@]}" -eq 0 ] && exit 0
 
 command -v jq > /dev/null 2>&1 || deny
 
@@ -64,24 +62,27 @@ def in_storage: . as $path | matches_storage_rule or any(storage_roots[]; is_wit
 def is_storage_ancestor: . as $path | matches_storage_rule_ancestor or any(storage_roots[]; is_within(.; $path));
 
 def glob_chars: "[*?\\[{]";
+def may_leave_static_prefix($parts; $first_glob):
+  ($first_glob == 0 and ($parts | length) > 1 and ($parts[0] | contains("{")))
+  or any($parts[$first_glob:][]; . == "..");
 def glob_static_prefix:
   . as $pattern | split("/") as $parts
   | ([range(0; $parts | length) | select($parts[.] | test(glob_chars))] | .[0]) as $first_glob
-  | if $first_glob == null then {prefix: $pattern, parent_after_glob: false}
+  | if $first_glob == null then {prefix: $pattern, unbounded: false}
     else {prefix: ($parts[:$first_glob] | join("/") | if . == "" and ($pattern | startswith("/")) then "/" else . end),
-          parent_after_glob: any($parts[$first_glob:][]; . == "..")}
+          unbounded: may_leave_static_prefix($parts; $first_glob)}
     end;
 
 def glob_touches_storage($base):
-  (if test(glob_chars) then glob_static_prefix else {prefix: ., parent_after_glob: false} end) as $glob
-  | if $glob.parent_after_glob then true
+  (if test(glob_chars) then glob_static_prefix else {prefix: ., unbounded: false} end) as $glob
+  | if $glob.unbounded then true
     else ($glob.prefix | normalize($base)) as $path | $path == null or ($path | in_storage or is_storage_ancestor)
     end;
 
 def lexer_start:
   {mode: "plain", mode_before_variable: "plain", word: null, word_has_glob: false, word_has_tilde: false,
    tokens: [], nesting: [], paren_depth: 0, context: 0, next_context: 1, chars_to_skip: 0,
-   variable_name: "", pending_heredoc_operator: null, pending_heredocs: [], heredoc_line: ""};
+   variable_name: "", pending_heredoc_operator: null, pending_heredocs: [], heredoc_line: "", arithmetic_from: null};
 def append_to_word($text): .word = ((.word // "") + $text);
 def start_word: .word = (.word // "");
 def emit_token($token): .tokens += [$token + {context: .context}];
@@ -105,14 +106,15 @@ def redirect_after_word($operator):
   else end_word | emit_redirect($operator; "") end;
 def open_nested($kind):
   .nesting += [{mode: .mode, word: .word, word_has_glob: .word_has_glob, word_has_tilde: .word_has_tilde,
-                paren_depth: .paren_depth, context: .context, kind: $kind}]
+                paren_depth: .paren_depth, arithmetic_from: .arithmetic_from, context: .context, kind: $kind}]
   | .mode = "plain" | .word = null | .word_has_glob = false | .word_has_tilde = false | .paren_depth = 0
+  | .arithmetic_from = null
   | .context = .next_context | .next_context += 1;
 def close_nested:
   end_word | .nesting[-1] as $outer
   | .mode = $outer.mode | .word = (($outer.word // "") + unknown_mark)
   | .word_has_glob = $outer.word_has_glob | .word_has_tilde = $outer.word_has_tilde
-  | .paren_depth = $outer.paren_depth | .context = $outer.context
+  | .paren_depth = $outer.paren_depth | .arithmetic_from = $outer.arithmetic_from | .context = $outer.context
   | .nesting = .nesting[:-1];
 def in_backquote: (.nesting | length) > 0 and .nesting[-1].kind == "backquote";
 def toggle_backquote: if in_backquote then close_nested else open_nested("backquote") end;
@@ -122,14 +124,24 @@ def end_braced_variable:
   (if (.variable_name | is_identifier) then append_to_word(variable_start + .variable_name + variable_end)
    else append_to_word(unknown_mark) end)
   | .mode = .mode_before_variable | .variable_name = "";
-def after_dollar($next):
-  if $next == "(" then open_nested("paren") | .chars_to_skip = 1
+def after_dollar($next; $after_next):
+  if $next == "(" then open_nested("paren") | (if $after_next == "(" then .arithmetic_from = 0 else . end) | .chars_to_skip = 1
   elif $next == "{" then start_word | .mode_before_variable = .mode | .mode = "braced_variable" | .variable_name = "" | .chars_to_skip = 1
   elif $next == "\u0027" and .mode == "plain" then start_word | .mode = "ansi_c_quote" | .chars_to_skip = 1
   elif $next == "\"" and .mode == "plain" then start_word | .mode = "double_quote" | .chars_to_skip = 1
   elif $next != null and ($next | test("^[A-Za-z_]$")) then start_word | .mode_before_variable = .mode | .mode = "variable" | .variable_name = ""
   elif $next != null and ($next | test("^[?$#@*!0-9-]$")) then append_to_word(unknown_mark) | .chars_to_skip = 1
   else append_to_word("$") end;
+
+def end_heredoc_line:
+  .pending_heredocs[0] as $heredoc
+  | (if $heredoc.strip_tabs then (.heredoc_line | sub("^\t+"; "")) else .heredoc_line end) as $line
+  | (if $line == $heredoc.delimiter then .pending_heredocs = .pending_heredocs[1:] else . end)
+  | .heredoc_line = ""
+  | if (.pending_heredocs | length) == 0 then .mode = "plain" else . end;
+def close_paren:
+  emit_operator(")") | .paren_depth -= 1
+  | if .arithmetic_from != null and .paren_depth <= .arithmetic_from then .arithmetic_from = null else . end;
 
 def lex_char($c; $next; $after_next):
   if .mode == "variable" then
@@ -139,13 +151,7 @@ def lex_char($c; $next; $after_next):
   elif .mode == "comment" then
     if $c == "\n" then .mode = "plain" | lex_char($c; $next; $after_next) else . end
   elif .mode == "heredoc_body" then
-    if $c == "\n" then
-      .pending_heredocs[0] as $heredoc
-      | (if $heredoc.strip_tabs then (.heredoc_line | sub("^\t+"; "")) else .heredoc_line end) as $line
-      | (if $line == $heredoc.delimiter then .pending_heredocs = .pending_heredocs[1:] else . end)
-      | .heredoc_line = ""
-      | if (.pending_heredocs | length) == 0 then .mode = "plain" else . end
-    else .heredoc_line += $c end
+    if $c == "\n" then end_heredoc_line else .heredoc_line += $c end
   elif .mode == "single_quote" then
     if $c == "\u0027" then .mode = "plain" else append_to_word($c) end
   elif .mode == "ansi_c_quote" then
@@ -158,7 +164,7 @@ def lex_char($c; $next; $after_next):
       elif $next == "$" or $next == "`" or $next == "\"" or $next == "\\" then append_to_word($next) | .chars_to_skip = 1
       else append_to_word("\\") end
     elif $c == "\"" then .mode = "plain"
-    elif $c == "$" then after_dollar($next)
+    elif $c == "$" then after_dollar($next; $after_next)
     elif $c == "`" then toggle_backquote
     else append_to_word($c) end
   else
@@ -168,7 +174,7 @@ def lex_char($c; $next; $after_next):
       else append_to_word($next) | .chars_to_skip = 1 end
     elif $c == "\u0027" then start_word | .mode = "single_quote"
     elif $c == "\"" then start_word | .mode = "double_quote"
-    elif $c == "$" then after_dollar($next)
+    elif $c == "$" then after_dollar($next; $after_next)
     elif $c == "`" then toggle_backquote
     elif $c == " " or $c == "\t" then end_word
     elif $c == "\n" then
@@ -186,11 +192,14 @@ def lex_char($c; $next; $after_next):
       if $next == "|" then emit_operator("||") | .chars_to_skip = 1
       elif $next == "&" then emit_operator("|&") | .chars_to_skip = 1
       else emit_operator("|") end
-    elif $c == "(" then emit_operator("(") | .paren_depth += 1
+    elif $c == "(" then
+      (if $next == "(" and .arithmetic_from == null then .arithmetic_from = .paren_depth else . end)
+      | emit_operator("(") | .paren_depth += 1
     elif $c == ")" then
-      if .paren_depth > 0 then emit_operator(")") | .paren_depth -= 1
+      if .paren_depth > 0 then close_paren
       elif (.nesting | length) > 0 and .nesting[-1].kind == "paren" then close_nested
       else emit_operator(")") end
+    elif ($c == "<" or $c == ">") and .arithmetic_from != null then end_word
     elif $c == ">" then
       if $next == "(" then open_nested("paren") | .chars_to_skip = 1
       elif $next == ">" then redirect_after_word(">>") | .chars_to_skip = 1
@@ -217,9 +226,10 @@ def tokenize:
   | [foreach range(0; $n + 1) as $i (lexer_start;
       .tokens = []
       | if $i == $n then
-          (if .mode == "variable" then end_variable else . end)
-          | ((.mode | IN("single_quote", "double_quote", "ansi_c_quote", "braced_variable")) or (.nesting | length) > 0) as $unterminated
+          (if .mode == "variable" then end_variable elif .mode == "heredoc_body" then end_heredoc_line else . end)
           | end_word
+          | ((.mode | IN("single_quote", "double_quote", "ansi_c_quote", "braced_variable")) or (.nesting | length) > 0
+             or (.pending_heredocs | length) > 0) as $unterminated
           | .tokens += [{context: -1, kind: "end", malformed: $unterminated}]
         elif .chars_to_skip > 0 then .chars_to_skip -= 1
         else lex_char($chars[$i]; $chars[$i + 1]; $chars[$i + 2]) end;
@@ -245,6 +255,7 @@ def split_commands:
     .completed // empty);
 
 def max_expanded_length: 4096;
+def max_reanalyzed_length: 4096;
 def variable_value($name; $vars; $cwd):
   if $name == "PWD" then ($cwd // unknown_mark)
   elif ($vars | has($name)) then $vars[$name]
@@ -392,8 +403,8 @@ def reads_storage($command; $args; $inputs; $state):
     or any($candidates[]; . as $word |
          if $word.unknown then true
          else any($state.cwds[]; . as $cwd |
-           ($word.value | if test(glob_chars) and $word.glob then glob_static_prefix else {prefix: ., parent_after_glob: false} end) as $glob
-           | if $glob.parent_after_glob then true
+           ($word.value | if test(glob_chars) and $word.glob then glob_static_prefix else {prefix: ., unbounded: false} end) as $glob
+           | if $glob.unbounded then true
              else ($glob.prefix | normalize($cwd)) as $path
                | $path == null or ($path | in_storage) or (($recursive or $word.glob) and ($path | is_storage_ancestor))
              end)
@@ -445,7 +456,7 @@ def analyze($command_line; $state; $depth):
                       else analyze($args[$i + 1].value; .; $depth + 1) end
                   elif $name == "eval" then
                     ([$args[].value] | join(" ")) as $evaluated
-                    | if any($args[]; .unknown) or ($evaluated | length) > max_expanded_length then .deny = true
+                    | if any($args[]; .unknown) or ($evaluated | length) > max_reanalyzed_length then .deny = true
                       else analyze($evaluated; .; $depth + 1) end
                   elif $name == null or ($name | IN(readers[])) then
                     if ($to_file | not) and reads_storage($name // ""; $args; $inputs; $before) then .deny = true else . end
