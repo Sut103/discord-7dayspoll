@@ -393,7 +393,8 @@ def pattern_given_by_option:
   any(.[]; (.unknown | not) and (.value | test("^-[A-Za-z]*[ef]|^--(regexp|file)(=|$)")));
 
 def reads_storage($command; $args; $inputs; $state):
-  (($command | IN(recursive_by_default[]))
+  ($command == null
+   or ($command | IN(recursive_by_default[]))
    or (($command | IN(grep_family[])) and any($args[];
          .value | test("^-[A-Za-z]*[rR]") or IN("--recursive", "--dereference-recursive", "--directories=recurse") or . == "recurse")))
   as $recursive
@@ -464,7 +465,7 @@ def analyze($command_line; $state; $depth):
                     | if any($args[]; .unknown) or ($evaluated | length) > max_reanalyzed_length then .deny = true
                       else analyze($evaluated; .; $depth + 1) end
                   elif $name == null or ($name | IN(readers[])) then
-                    if ($to_file | not) and reads_storage($name // ""; (if $name == null then $words else $args end); $inputs; $before) then .deny = true else . end
+                    if ($to_file | not) and reads_storage($name; (if $name == null then $words else $args end); $inputs; $before) then .deny = true else . end
                   else . end
               end
           end)
