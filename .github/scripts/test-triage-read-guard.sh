@@ -130,9 +130,13 @@ check "skill: creates the run directory by the guard's rule" grep -qF 'tr="$(mkt
 check "skill: creates the storage directory" grep -qF '"$tr/untrusted"' "$skill"
 check "skill: saves issue text under the storage directory" grep -qF 'd="$tr/untrusted/issue-<N>"' "$skill"
 check "skill: names the guard" grep -qF '.claude/hooks/triage-read-guard.sh' "$skill"
-check "guard: uses the same rule as the skill" grep -qF '/tmp/triage-issue-labels.*/untrusted' "$hook"
-rule_defined_once() { [ "$(grep -c 'triage-issue-labels' "$hook")" -eq 1 ]; }
+rule_definitions() { grep -E '^[[:space:]]*((declare|readonly|local|export|typeset)[[:space:]]+(-[A-Za-z]+[[:space:]]+)*)?storage_rule\+?=' "$hook"; }
+rule_defined_once() { [ "$(rule_definitions | wc -l)" -eq 1 ]; }
 check "guard: defines the storage rule in one place" rule_defined_once
+hook_rule() { rule_definitions | sed -n "s/^storage_rule='\([^']*\)'\$/\1/p"; }
+skill_rule() { grep -oE '保存先の規則（`[^`]*`' "$skill" | sed -e 's/^[^`]*`//' -e 's/`$//' -e 's/<任意の文字列>/*/' -e 's:/$::'; }
+rule_matches_skill() { [ -n "$(hook_rule)" ] && [ "$(hook_rule)" = "$(skill_rule)" ]; }
+check "guard: storage rule matches the rule stated in the skill" rule_matches_skill
 issue_reads_outside_storage() {
   grep -oE 'gh api [^|&]*repos/\{owner\}/\{repo\}/issues[^|&]*' "$skill" | grep -vE -- '-X POST|-F body' |
     grep -oE ' >>? *"[^"]*"' | grep -vE '"(\$tr/untrusted/|\$d/)'
@@ -327,6 +331,14 @@ echo done" 'tail -n 5 /tmp/other.log'; do
   expect_allow "bash: $c" "$(call Bash "$root" "$(bash_in "$c")")"
 done
 
+for c in 'rg foo app' 'rg -n "func main" app/poll' 'rg -e foo -- app' 'ag foo app' 'ack foo app' 'rg --files app'; do
+  expect_allow "bash, recursive search outside the storage: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
+for c in "rg SYNTHETIC '$s'" "rg -n SYNTHETIC '$tr'" "rg SYNTHETIC /tmp" "rg SYNTHETIC /" "ag SYNTHETIC '$tr'" "ack SYNTHETIC /tmp" \
+  "cd '$tr' && rg SYNTHETIC" "rg SYNTHETIC '$f'"; do
+  expect_deny "bash, recursive search from the storage or above: $c" "$(call Bash "$root" "$(bash_in "$c")")"
+done
+
 for c in 'for n in 1 2 3; do echo "$n"; done' "for a in type area; do grep -c \"^\$a:\" '$tr/rules/classification.md'; done"; do
   expect_allow "bash: $c" "$(call Bash "$root" "$(bash_in "$c")")"
 done
@@ -337,6 +349,21 @@ doubling="a=x$(printf '; a=$a$a%.0s' $(seq 1 40)); echo done"
 expect_allow "bash: repeatedly doubled variable finishes in time" "$(call Bash "$root" "$(bash_in "$doubling")")"
 many_refs="a=$(printf 'x%.0s' $(seq 1 4000)); echo $(printf '$a%.0s' $(seq 1 2000))"
 expect_allow "bash: many references to a long variable finish in time" "$(call Bash "$root" "$(bash_in "$many_refs")")"
+
+hook_timeout=$(jq -r '[.hooks.PreToolUse[]?.hooks[]? | select(.type == "command" and (.command | contains("triage-read-guard")))] | first | .timeout // 15' "$settings" 2> /dev/null || echo 15)
+elapsed=0
+denied_within_hook_timeout() { denied_with_fixed_message && [ "$elapsed" -lt "$hook_timeout" ]; }
+expect_deny_within_hook_timeout() {
+  local name=$1 start=$SECONDS
+  run "$2"
+  elapsed=$((SECONDS - start))
+  check "deny within the hook timeout: $name" denied_within_hook_timeout
+}
+self_referencing="a='$(printf '$a %.0s' $(seq 1 100))'; eval eval eval \$a"
+expect_deny_within_hook_timeout "bash: eval of a self-referencing variable" "$(call Bash "$root" "$(bash_in "$self_referencing")")"
+long_eval="a=$(printf 'x%.0s' $(seq 1 3000)); eval echo \$a \$a"
+expect_deny_within_hook_timeout "bash: eval of arguments longer than the limit" "$(call Bash "$root" "$(bash_in "$long_eval")")"
+expect_allow "bash: eval of a short command" "$(call Bash "$root" "$(bash_in 'eval echo ok')")"
 
 echo
 echo "$((total - failures))/$total passed"
