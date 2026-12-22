@@ -30,6 +30,7 @@
 | Dependabot PR対応の自動修正（修正用Routineの手順） | `.claude/skills/autofix-dependabot-pr/` |
 | Issueの種別・対象ラベルの補完（トリアージ用Routineの手順） | `.claude/skills/triage-issue-labels/` |
 | Issueの種別・対象ラベルの補完の分類担当 | `.claude/agents/issue-label-classifier.md` |
+| Issueの種別・対象ラベルの補完における、分類担当以外による保存先の読み取りの拒否（全セッションで有効な `PreToolUse` フック） | `.claude/settings.json`・`.claude/hooks/triage-read-guard.sh` |
 
 ## Geminiワーカーの起動
 
