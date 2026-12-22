@@ -243,16 +243,13 @@ func GetI18n(lang discordgo.Locale) I18n {
 }
 
 func GetTimeZone(lang discordgo.Locale) (*time.Location, error) {
-	timezone := map[discordgo.Locale]string{
-		discordgo.Japanese: "Asia/Tokyo",
-	}
-	tz, ok := timezone[lang]
-	if !ok {
-		return time.Local, nil
+	if lang != discordgo.Japanese {
+		return time.UTC, nil
 	}
 	// Can fail without host tzdata (e.g. a minimal self-hosted container);
-	// too environment-dependent to reproduce in tests.
-	return time.LoadLocation(tz)
+	// too environment-dependent to reproduce in tests. UTC is deliberately not
+	// substituted: it would create Japanese events 9 hours off.
+	return time.LoadLocation("Asia/Tokyo")
 }
 
 func FloatPtr(v float64) *float64 {

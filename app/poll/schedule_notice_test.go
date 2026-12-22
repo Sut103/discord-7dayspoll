@@ -78,7 +78,7 @@ func singleScheduleNotice(t *testing.T, fake *fakePollSession) sentChannelMessag
 
 func TestScheduleNotice_AnnouncesSetEventInCreatorsLocale(t *testing.T) {
 	const mentionTitle = "懇親会 @everyone <@&999999999999999999> <@888888888888888888>"
-	englishNow := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local)
+	englishNow := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name  string
@@ -109,7 +109,7 @@ func TestScheduleNotice_AnnouncesSetEventInCreatorsLocale(t *testing.T) {
 			poll: scheduleNoticePoll(testPollMessageID, "Team dinner @everyone", newEnglishResultPoll(0, 3, 1, 0)),
 			now:  englishNow,
 			want: func(t *testing.T, pollMessage *discordgo.Message) string {
-				span := scheduleSpanEn(time.Date(2025, time.September, 2, 0, 0, 0, 0, time.Local), time.Date(2025, time.September, 2, 23, 59, 59, 0, time.Local))
+				span := scheduleSpanEn(time.Date(2025, time.September, 2, 0, 0, 0, 0, time.UTC), time.Date(2025, time.September, 2, 23, 59, 59, 0, time.UTC))
 				return wantScheduleNoticeEn(t, pollMessage, []string{"Team dinner (" + span + ")"}, false)
 			},
 		},
@@ -164,7 +164,7 @@ func TestScheduleNotice_TimesMatchTheSetEvent(t *testing.T) {
 }
 
 func TestScheduleNotice_TiedTopDays(t *testing.T) {
-	englishNow := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.Local)
+	englishNow := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name    string
@@ -219,7 +219,7 @@ func TestScheduleNotice_TiedTopDays(t *testing.T) {
 			votes:   []int{2, 2, 0, 0},
 			now:     englishNow,
 			start:   englishNow.Add(time.Minute),
-			end:     time.Date(2025, time.September, 1, 23, 59, 59, 0, time.Local),
+			end:     time.Date(2025, time.September, 1, 23, 59, 59, 0, time.UTC),
 			tied:    true,
 		},
 	}

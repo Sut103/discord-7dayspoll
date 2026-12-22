@@ -12,9 +12,9 @@ import (
 )
 
 var (
-	editNow          = time.Date(2026, time.December, 1, 12, 0, 0, 0, time.Local)
-	editCurrentStart = time.Date(2026, time.December, 10, 0, 0, 0, 0, time.Local)
-	editCurrentEnd   = time.Date(2026, time.December, 10, 23, 59, 59, 0, time.Local)
+	editNow          = time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
+	editCurrentStart = time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC)
+	editCurrentEnd   = time.Date(2026, time.December, 10, 23, 59, 59, 0, time.UTC)
 )
 
 func linkedEvent(id string, status discordgo.GuildScheduledEventStatus, start, end time.Time) *discordgo.GuildScheduledEvent {
@@ -307,7 +307,7 @@ func TestEditFromMessage_ShowsModalWithCurrentSchedule(t *testing.T) {
 func TestEditFromMessage_PrefersTheScheduledEvent(t *testing.T) {
 	fake := newEditSession()
 	finished := linkedEvent("999999999999999998", discordgo.GuildScheduledEventStatusCompleted,
-		time.Date(2026, time.November, 1, 9, 0, 0, 0, time.Local), time.Date(2026, time.November, 1, 10, 0, 0, 0, time.Local))
+		time.Date(2026, time.November, 1, 9, 0, 0, 0, time.UTC), time.Date(2026, time.November, 1, 10, 0, 0, 0, time.UTC))
 	fake.guildScheduledEventsResult = []*discordgo.GuildScheduledEvent{finished, scheduledLinkedEvent()}
 	interaction := withEditMessageCommandData(inGuild(newCreatorInteraction()), newDeletablePollMessage())
 
@@ -407,8 +407,8 @@ func TestHandleEditModal_UpdatesEvent(t *testing.T) {
 	}
 	assertDeferredEphemeral(t, fake)
 	assertEventEdited(t, fake,
-		time.Date(2026, time.December, 20, 19, 0, 0, 0, time.Local),
-		time.Date(2026, time.December, 20, 21, 0, 0, 0, time.Local))
+		time.Date(2026, time.December, 20, 19, 0, 0, 0, time.UTC),
+		time.Date(2026, time.December, 20, 21, 0, 0, 0, time.UTC))
 	if got, want := editedContent(t, fake), scheduleSuccess(i18n, "12/20 19:00–21:00"); got != want {
 		t.Errorf("content = %q, want %q", got, want)
 	}
@@ -424,21 +424,21 @@ func TestHandleEditModal_UnchangedPartsKeepCurrentValues(t *testing.T) {
 		{
 			name:         "only the date moves both times to the new day",
 			date:         "12/20",
-			wantStart:    time.Date(2026, time.December, 20, 0, 0, 0, 0, time.Local),
-			wantEnd:      time.Date(2026, time.December, 20, 23, 59, 59, 0, time.Local),
+			wantStart:    time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC),
+			wantEnd:      time.Date(2026, time.December, 20, 23, 59, 59, 0, time.UTC),
 			wantSchedule: "12/20 00:00–23:59",
 		},
 		{
 			name:         "only the start time keeps the current day",
 			start:        "09:00",
-			wantStart:    time.Date(2026, time.December, 10, 9, 0, 0, 0, time.Local),
+			wantStart:    time.Date(2026, time.December, 10, 9, 0, 0, 0, time.UTC),
 			wantEnd:      editCurrentEnd,
 			wantSchedule: "12/10 09:00–23:59",
 		},
 		{
 			name:         "a single-digit hour",
 			start:        "9:30",
-			wantStart:    time.Date(2026, time.December, 10, 9, 30, 0, 0, time.Local),
+			wantStart:    time.Date(2026, time.December, 10, 9, 30, 0, 0, time.UTC),
 			wantEnd:      editCurrentEnd,
 			wantSchedule: "12/10 09:30–23:59",
 		},
@@ -446,28 +446,28 @@ func TestHandleEditModal_UnchangedPartsKeepCurrentValues(t *testing.T) {
 			name:         "only the end time keeps the current day",
 			end:          "12:00",
 			wantStart:    editCurrentStart,
-			wantEnd:      time.Date(2026, time.December, 10, 12, 0, 0, 0, time.Local),
+			wantEnd:      time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC),
 			wantSchedule: "12/10 00:00–12:00",
 		},
 		{
 			name: "spaces around the values are ignored",
 			date: " 12/20 ", start: "  19:00", end: "21:00 ",
-			wantStart:    time.Date(2026, time.December, 20, 19, 0, 0, 0, time.Local),
-			wantEnd:      time.Date(2026, time.December, 20, 21, 0, 0, 0, time.Local),
+			wantStart:    time.Date(2026, time.December, 20, 19, 0, 0, 0, time.UTC),
+			wantEnd:      time.Date(2026, time.December, 20, 21, 0, 0, 0, time.UTC),
 			wantSchedule: "12/20 19:00–21:00",
 		},
 		{
 			name: "a date before today falls in the next year",
 			date: "11/30", start: "19:00", end: "21:00",
-			wantStart:    time.Date(2027, time.November, 30, 19, 0, 0, 0, time.Local),
-			wantEnd:      time.Date(2027, time.November, 30, 21, 0, 0, 0, time.Local),
+			wantStart:    time.Date(2027, time.November, 30, 19, 0, 0, 0, time.UTC),
+			wantEnd:      time.Date(2027, time.November, 30, 21, 0, 0, 0, time.UTC),
 			wantSchedule: "11/30 19:00–21:00",
 		},
 		{
 			name: "today stays in this year",
 			date: "12/01", start: "19:00", end: "21:00",
-			wantStart:    time.Date(2026, time.December, 1, 19, 0, 0, 0, time.Local),
-			wantEnd:      time.Date(2026, time.December, 1, 21, 0, 0, 0, time.Local),
+			wantStart:    time.Date(2026, time.December, 1, 19, 0, 0, 0, time.UTC),
+			wantEnd:      time.Date(2026, time.December, 1, 21, 0, 0, 0, time.UTC),
 			wantSchedule: "12/01 19:00–21:00",
 		},
 	}
@@ -718,8 +718,8 @@ func TestEditFromSlash_UpdatesEvent(t *testing.T) {
 	}
 	assertDeferredEphemeral(t, fake)
 	assertEventEdited(t, fake,
-		time.Date(2026, time.December, 20, 19, 0, 0, 0, time.Local),
-		time.Date(2026, time.December, 20, 21, 0, 0, 0, time.Local))
+		time.Date(2026, time.December, 20, 19, 0, 0, 0, time.UTC),
+		time.Date(2026, time.December, 20, 21, 0, 0, 0, time.UTC))
 	if got, want := editedContent(t, fake), scheduleSuccess(i18n, "12/20 19:00–21:00"); got != want {
 		t.Errorf("content = %q, want %q", got, want)
 	}
@@ -737,7 +737,7 @@ func TestEditFromSlash_OmittedOptionsKeepCurrentValues(t *testing.T) {
 	if fake.channelMessageMessageID != testPollMessageID {
 		t.Errorf("ChannelMessage messageID = %q, want %q", fake.channelMessageMessageID, testPollMessageID)
 	}
-	assertEventEdited(t, fake, time.Date(2026, time.December, 10, 20, 0, 0, 0, time.Local), editCurrentEnd)
+	assertEventEdited(t, fake, time.Date(2026, time.December, 10, 20, 0, 0, 0, time.UTC), editCurrentEnd)
 }
 
 func TestEditFromSlash_MessageOptionInAnyPosition(t *testing.T) {
@@ -754,8 +754,8 @@ func TestEditFromSlash_MessageOptionInAnyPosition(t *testing.T) {
 		t.Errorf("ChannelMessage messageID = %q, want %q", fake.channelMessageMessageID, testPollMessageID)
 	}
 	assertEventEdited(t, fake,
-		time.Date(2026, time.December, 20, 19, 0, 0, 0, time.Local),
-		time.Date(2026, time.December, 20, 21, 0, 0, 0, time.Local))
+		time.Date(2026, time.December, 20, 19, 0, 0, 0, time.UTC),
+		time.Date(2026, time.December, 20, 21, 0, 0, 0, time.UTC))
 }
 
 func TestEditFromSlash_Rejections(t *testing.T) {
@@ -851,8 +851,8 @@ func relocatedEditableEvents() map[string]*discordgo.GuildScheduledEvent {
 func TestEditEvent_AfterLocationChangedToTextOrVoice(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 	eventURL := buildEventURL(testGuildID, testEventID)
-	wantStart := time.Date(2026, time.December, 20, 19, 0, 0, 0, time.Local)
-	wantEnd := time.Date(2026, time.December, 20, 21, 0, 0, 0, time.Local)
+	wantStart := time.Date(2026, time.December, 20, 19, 0, 0, 0, time.UTC)
+	wantEnd := time.Date(2026, time.December, 20, 21, 0, 0, 0, time.UTC)
 
 	for kind, event := range relocatedEditableEvents() {
 		t.Run(kind+"/EditFromMessage", func(t *testing.T) {
