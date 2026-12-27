@@ -143,13 +143,18 @@ func filterEventsByLocation(events []*discordgo.GuildScheduledEvent, guildID str
 }
 
 func isLinkedEvent(event *discordgo.GuildScheduledEvent, botUserID, pollURL string) bool {
+	linkedURL, ok := linkedPollURL(event, botUserID)
+	return ok && linkedURL == pollURL
+}
+
+func linkedPollURL(event *discordgo.GuildScheduledEvent, botUserID string) (string, bool) {
 	if event == nil || event.CreatorID != botUserID {
-		return false
+		return "", false
 	}
 	if footerURL, ok := footerPollMessageURL(event.Description); ok {
-		return footerURL == pollURL
+		return footerURL, true
 	}
-	return event.EntityMetadata.Location == pollURL
+	return event.EntityMetadata.Location, true
 }
 
 func resolveLinkedEventID(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string) (string, bool, error) {
