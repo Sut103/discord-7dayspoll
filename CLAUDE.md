@@ -151,9 +151,7 @@ Worker-Model: Gemini 4 Neon
 - Issueの種別・対象ラベルの補完では、全件のページングと、既存ラベルを保持したままの追加のため、取得とラベルの付与に `gh api`（REST）を用いる（`.claude/skills/triage-issue-labels/` 参照）
 - AGENTS.md「1. 着手」「2. 計画と委任」における付与者・作成者・コメントの確認、および「スコープの判定」における要確認の対応決定のコメント（当該PRと対象Issueに投稿され、「Issue化候補」の該当項目を特定できるものに限る）の確認には REST API（`gh api`）を用いる。PRのコメントは、PR番号を `{issue_number}` に指定して取得する。認証ユーザーのログイン名とIDは「コミットの作成者の設定」の手順で取得する
   - 直近の `ai:ready` 付与者: `gh api repos/{owner}/{repo}/issues/{issue_number}/events --paginate` のうち、`event == "labeled"` かつ `label.name == "ai:ready"` の最新イベントの `actor`（`actor.type == "User"` であること）
-  - アプリ経由の操作（`performed_via_github_app` が `null` でないもの）の扱い
-    - 除く対象: ラベル付与イベントとコメント（`gh api repos/{owner}/{repo}/issues/{issue_number}/comments --paginate`）のうち該当するものは、付与者の確認、仕様の材料、および要確認の対応決定から除く
-    - 直近の `ai:ready` 付与イベントが該当する場合: 条件不成立として終了する
+  - コメントの投稿者: `gh api repos/{owner}/{repo}/issues/{issue_number}/comments --paginate` の各コメントの `user`
   - リポジトリの書き込み権限: `repos/{owner}/{repo}/collaborators/{username}/permission` はプロキシが HTTP 403 で拒否するため使用しない。`gh api repos/{owner}/{repo}` と認証ユーザー情報を用い、対象アカウントの `type == "User"` かつ次のいずれかを満たすことを確認する
     1. `repos/{owner}/{repo}` の `owner.type == "User"` であり、対象アカウントの `id` および `login` が `owner.id`・`owner.login` と一致する
     2. 対象アカウントの `id` および `login` が認証ユーザーと一致し、かつ `repos/{owner}/{repo}` の `permissions.push == true` である
