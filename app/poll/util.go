@@ -80,6 +80,28 @@ type I18n struct {
 	PollEventPreparing              string
 	PollCreateFailed                string
 	PollEventCreateFailed           string
+	PollCreateModalTitle            string
+	PollCreateTitleLabel            string
+	PollCreateTitleDescription      string
+	PollCreateTitlePlaceholder      string
+	PollCreateDateLabel             string
+	PollCreateDateDescription       string
+	PollCreateDatePlaceholder       string
+	PollCreateDaysLabel             string
+	PollCreateDaysDescription       string
+	PollCreateDaysPlaceholder       string
+	PollCreateDurationLabel         string
+	PollCreateDurationDescription   string
+	PollCreateDurationPlaceholder   string
+	PollCreateTimeLabel             string
+	PollCreateTimeDescription       string
+	PollCreateTimePlaceholder       string
+	PollCreateTitleInvalid          string
+	PollCreateDateInvalid           string
+	PollCreateDaysInvalid           string
+	PollCreateDurationInvalid       string
+	PollCreateTimeInvalidFormat     string
+	PollCreateTimeInvalidRange      string
 }
 
 var i18nByLocale = map[discordgo.Locale]I18n{
@@ -157,6 +179,28 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEventPreparing:              "Preparing the event…",
 		PollCreateFailed:                "Failed to create the poll. Please try again.",
 		PollEventCreateFailed:           "The poll was posted, but its event could not be created.",
+		PollCreateModalTitle:            "Create Poll",
+		PollCreateTitleLabel:            "Poll title",
+		PollCreateTitleDescription:      "Up to 300 characters. Leave blank for the default title.",
+		PollCreateTitlePlaceholder:      "e.g. Team meetup",
+		PollCreateDateLabel:             "First date option (MM/DD)",
+		PollCreateDateDescription:       "Leave blank for today. A date already past this year means next year.",
+		PollCreateDatePlaceholder:       "e.g. 08/31",
+		PollCreateDaysLabel:             "Number of date options",
+		PollCreateDaysDescription:       "2 to 7. Leave blank for 7.",
+		PollCreateDaysPlaceholder:       "e.g. 3",
+		PollCreateDurationLabel:         "Days the poll stays open",
+		PollCreateDurationDescription:   "1 to 32. Leave blank for 3.",
+		PollCreateDurationPlaceholder:   "e.g. 3",
+		PollCreateTimeLabel:             "Event start and end time (HH:MM-HH:MM)",
+		PollCreateTimeDescription:       "24-hour. Omit a side for 00:00 or 23:59, e.g. 19:00- or -21:00.",
+		PollCreateTimePlaceholder:       "e.g. 19:00-21:00",
+		PollCreateTitleInvalid:          "Poll title: enter %d characters or fewer.",
+		PollCreateDateInvalid:           "First date option: enter a date that exists as MM/DD, e.g. 08/31. 02/29 that has passed this year cannot be used.",
+		PollCreateDaysInvalid:           "Number of date options: enter a whole number from 2 to 7, e.g. 3.",
+		PollCreateDurationInvalid:       "Days the poll stays open: enter a whole number from 1 to 32, e.g. 3.",
+		PollCreateTimeInvalidFormat:     "Event start and end time: enter HH:MM-HH:MM in 24-hour time, e.g. 19:00-21:00, 19:00-, or -21:00.",
+		PollCreateTimeInvalidRange:      "Event start and end time: the start time must be earlier than the end time on the same day, e.g. 19:00-21:00 (HH:MM-HH:MM).",
 	},
 	discordgo.Japanese: {
 		Weekdays:                        []string{"日", "月", "火", "水", "木", "金", "土"},
@@ -232,6 +276,28 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEventPreparing:              "イベントを準備しています…",
 		PollCreateFailed:                "投票を作成できませんでした。もう一度お試しください。",
 		PollEventCreateFailed:           "投票は投稿しましたが、イベントを作成できませんでした。",
+		PollCreateModalTitle:            "投票を作成",
+		PollCreateTitleLabel:            "投票のタイトル",
+		PollCreateTitleDescription:      "300文字以内。省略時は既定のタイトル",
+		PollCreateTitlePlaceholder:      "例: 定例会",
+		PollCreateDateLabel:             "候補の初日（MM/DD）",
+		PollCreateDateDescription:       "省略時は今日。今年すでに過ぎた日付は来年として扱います",
+		PollCreateDatePlaceholder:       "例: 08/31",
+		PollCreateDaysLabel:             "候補の日数",
+		PollCreateDaysDescription:       "2〜7。省略時は7",
+		PollCreateDaysPlaceholder:       "例: 3",
+		PollCreateDurationLabel:         "投票の受付日数",
+		PollCreateDurationDescription:   "1〜32。省略時は3",
+		PollCreateDurationPlaceholder:   "例: 3",
+		PollCreateTimeLabel:             "イベントの開始・終了時刻（HH:MM-HH:MM）",
+		PollCreateTimeDescription:       "24時間制。片側の省略時は 00:00 または 23:59（例: 19:00-、-21:00）",
+		PollCreateTimePlaceholder:       "例: 19:00-21:00",
+		PollCreateTitleInvalid:          "投票のタイトルは%d文字以内で入力してください。",
+		PollCreateDateInvalid:           "候補の初日は、存在する日付をMM/DD（例: 08/31）の形式で入力してください。今年すでに過ぎた02/29は指定できません。",
+		PollCreateDaysInvalid:           "候補の日数は、2〜7の半角数字（例: 3）で入力してください。",
+		PollCreateDurationInvalid:       "投票の受付日数は、1〜32の半角数字（例: 3）で入力してください。",
+		PollCreateTimeInvalidFormat:     "イベントの開始・終了時刻は、24時間制のHH:MM-HH:MM（例: 19:00-21:00、19:00-、-21:00）の形式で入力してください。",
+		PollCreateTimeInvalidRange:      "イベントの開始・終了時刻は、開始時刻を同じ日の終了時刻より前にしてください（HH:MM-HH:MM。例: 19:00-21:00）。",
 	},
 }
 

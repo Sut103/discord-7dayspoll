@@ -83,14 +83,13 @@ func parsePollOptions(interaction *discordgo.Interaction, i18n I18n, now time.Ti
 	if title == "" {
 		title = i18n.DefaultTitle
 	}
-	// Get number of days (default: 7)
-	numDays := 7
+	numDays := defaultNumDays
 	if d, ok := optMap["days"]; ok {
 		numDays = int(d.IntValue())
-		if numDays < 2 {
-			numDays = 2
-		} else if numDays > 7 {
-			numDays = 7
+		if numDays < minNumDays {
+			numDays = minNumDays
+		} else if numDays > maxNumDays {
+			numDays = maxNumDays
 		}
 	}
 	// judgement start date
@@ -134,12 +133,15 @@ func finalCandidateDay(start time.Time, numDays int) time.Time {
 }
 
 func resolvePollEventSchedule(opts *pollOptions) (start, end time.Time, err error) {
-	finalDay := finalCandidateDay(opts.Start, opts.NumDays)
+	return resolveEventWindow(finalCandidateDay(opts.Start, opts.NumDays), pollTimeOption(opts, "start-time"), pollTimeOption(opts, "end-time"))
+}
+
+func resolveEventWindow(finalDay time.Time, startTime, endTime string) (start, end time.Time, err error) {
 	endOfDay := time.Date(finalDay.Year(), finalDay.Month(), finalDay.Day(), 23, 59, 59, 0, finalDay.Location())
-	if start, err = atClock(finalDay, pollTimeOption(opts, "start-time"), finalDay); err != nil {
+	if start, err = atClock(finalDay, startTime, finalDay); err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	if end, err = atClock(finalDay, pollTimeOption(opts, "end-time"), endOfDay); err != nil {
+	if end, err = atClock(finalDay, endTime, endOfDay); err != nil {
 		return time.Time{}, time.Time{}, err
 	}
 	if !start.Before(end) {

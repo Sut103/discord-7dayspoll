@@ -12,6 +12,9 @@ import (
 )
 
 const (
+	defaultNumDays      = 7
+	minNumDays          = 2
+	maxNumDays          = 7
 	defaultDurationDays = 3
 	minDurationDays     = 1
 	// Discord allows polls to stay open for up to 32 days (768 hours).
@@ -22,8 +25,6 @@ const (
 
 func GetNativePollCommand() *discordgo.ApplicationCommand {
 	minLength := 5
-	minDays := 2
-	maxDays := 7
 	return &discordgo.ApplicationCommand{
 		Type:                     discordgo.ChatApplicationCommand,
 		Name:                     "poll",
@@ -50,8 +51,8 @@ func GetNativePollCommand() *discordgo.ApplicationCommand {
 				Description:              "e.g. 3 — Number of date options",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 3 — 候補の日数"},
 				Type:                     discordgo.ApplicationCommandOptionInteger,
-				MinValue:                 FloatPtr(float64(minDays)),
-				MaxValue:                 float64(maxDays),
+				MinValue:                 FloatPtr(float64(minNumDays)),
+				MaxValue:                 float64(maxNumDays),
 			},
 			{
 				Name:                     "duration",
@@ -105,7 +106,29 @@ func nativePoll(session pollSession, interaction *discordgo.Interaction, now tim
 			durationDays = maxDurationDays
 		}
 	}
-	choices := getChoices(i18n, opts.Start, opts.NumDays)
+	return createPoll(session, interaction, i18n, pollSpec{
+		title:          opts.Title,
+		start:          opts.Start,
+		numDays:        opts.NumDays,
+		durationDays:   durationDays,
+		scheduledStart: scheduledStart,
+		eventEnd:       eventEnd,
+	}, now)
+}
+
+// pollSpec is a validated request shared by /poll and the Create Poll form, so that both create
+// the same poll and event from the same values.
+type pollSpec struct {
+	title          string
+	start          time.Time
+	numDays        int
+	durationDays   int
+	scheduledStart time.Time
+	eventEnd       time.Time
+}
+
+func createPoll(session pollSession, interaction *discordgo.Interaction, i18n I18n, spec pollSpec, now time.Time) error {
+	choices := getChoices(i18n, spec.start, spec.numDays)
 	answers := make([]discordgo.PollAnswer, 0, len(choices))
 	for _, choice := range choices {
 		answers = append(answers, discordgo.PollAnswer{
@@ -115,19 +138,19 @@ func nativePoll(session pollSession, interaction *discordgo.Interaction, now tim
 			},
 		})
 	}
-	durationHours := durationDays * 24
+	durationHours := spec.durationDays * 24
 	// A poll shouldn't outlive the scheduled event linked to it, so clamp the
 	// duration to the time remaining before the event's start. The same
 	// eventStart is passed on to the event creation, so the two can never
 	// disagree on when the event starts.
-	eventStart := resolveEventStartTime(scheduledStart, now)
+	eventStart := resolveEventStartTime(spec.scheduledStart, now)
 	poll := &discordgo.Poll{
-		Question:         discordgo.PollMedia{Text: truncateRunes(opts.Title, pollQuestionMaxLength)},
+		Question:         discordgo.PollMedia{Text: truncateRunes(spec.title, pollQuestionMaxLength)},
 		Answers:          answers,
 		AllowMultiselect: true,
 		Duration:         clampPollDurationToEvent(durationHours, eventStart, now),
 	}
-	return postPollWithEvent(session, interaction, i18n, opts.Title, poll, eventStart, eventEnd)
+	return postPollWithEvent(session, interaction, i18n, spec.title, poll, eventStart, spec.eventEnd)
 }
 
 // postPollWithEvent posts the event link before the poll so that the poll stays
