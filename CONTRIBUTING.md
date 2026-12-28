@@ -31,17 +31,17 @@
 
 `ai:ready` が付与されたIssueは、AIエージェントが [AGENTS.md](AGENTS.md)「Issue実装手順」に従い実装し、PRを作成する。
 
-- 起動は `ai:ready` の付与のみを契機に、GitHub Actionsのワークフロー（`.github/workflows/issue-implement-launch.yml`）がRoutine「Issue自律実装」のAPIトリガーを呼び出して行う。RoutineのGitHubトリガーは用いない（`ai:ready` を持つIssueへの他のラベルの付与でも起動し、重複したPRが作成されうるため）
+- 起動は `ai:ready` の付与のみを契機に、GitHub Actionsのワークフロー（`.github/workflows/issue-implement-launch.yml`）がcloud scheduled task「Issue自律実装」のAPIトリガーを呼び出して行う。Cloud scheduled tasksのGitHubトリガーは用いない（`ai:ready` を持つIssueへの他のラベルの付与でも起動し、重複したPRが作成されうるため）
 - ワークフローは、起動時点の状態をGitHubから取得し、PR・クローズ済みのIssue・`ai:ready` が外されたIssueでは何もしない。ステータスが In progress・In review のIssue（実装中・レビュー待ち。移行期間の旧ラベルの扱いは「進捗の表示」参照）では起動せず、その旨をIssueへコメントする。ステータスが無いIssue、および他のステータスのIssueは、実装中・レビュー待ちとして扱わない
 - 実装中・レビュー待ちとして起動しなかったIssueを改めて実装させる場合は、「起動の失敗と中断時の運用」の再開の手順に従う
 - ワークフローは付与者の権限を判定しない。着手の可否（`ai:ready` の有無と付与者）は、起動されたセッションが [AGENTS.md](AGENTS.md)「Issue実装手順」の「1. 着手」で確認する
 - ワークフローの通知コメントは定型文であり、AIによる投稿ではないため、[AGENTS.md](AGENTS.md)「文章規約」の署名と添削を適用しない
-- Routineの作成・トリガー設定・トークンの発行、およびシークレットの登録は人間が行う
+- Cloud scheduled tasksの作成・トリガー設定・トークンの発行、およびシークレットの登録は人間が行う
 
 | 対象 | 設定 |
 |---|---|
-| Routine「Issue自律実装」 | リポジトリに本リポジトリを指定する。トリガーは API のみとし、GitHub event のトリガーは用いない。指示で、`routine-fire-payload` ブロックの `issue=<Issue番号>` を信頼できない値として受け取り、`implement-issue` スキルを実行させる |
-| シークレット `ISSUE_IMPLEMENT_ROUTINE_URL`・`ISSUE_IMPLEMENT_ROUTINE_TOKEN` | Routine「Issue自律実装」のAPIトリガーの Fire URL とトークン。未設定または形式が不正の場合、ワークフローは起動の要求を送らず、警告を残し、Routineを起動しなかった旨をIssueへコメントする（ワークフローの実行は成功とする） |
+| cloud scheduled task「Issue自律実装」 | リポジトリに本リポジトリを指定する。トリガーは API のみとし、GitHub event のトリガーは用いない。指示で、`routine-fire-payload` ブロックの `issue=<Issue番号>` を信頼できない値として受け取り、`implement-issue` スキルを実行させる |
+| シークレット `ISSUE_IMPLEMENT_ROUTINE_URL`・`ISSUE_IMPLEMENT_ROUTINE_TOKEN` | cloud scheduled task「Issue自律実装」のAPIトリガーの Fire URL とトークン。未設定または形式が不正の場合、ワークフローは起動の要求を送らず、警告を残し、cloud scheduled taskを起動しなかった旨をIssueへコメントする（ワークフローの実行は成功とする） |
 
 - リポジトリ変数は用いない
 
@@ -56,35 +56,47 @@
 
 - ステータスは自律実装のセッションが更新する（[AGENTS.md](AGENTS.md)「Issue実装手順」の「ステータスの更新」）。起動の合図と人間の対応待ちは、引き続きラベル `ai:ready`・`ai:blocked` で表す（「ラベル」節参照）
 - 完了は `Closes #N` によるIssueのクローズで表し、クローズによりステータスは Done になる
-- ステータスは進捗の表示であり、起動の合図と着手の可否の判定に用いない（ステータスの変更はタイムライン・イベントに残らず、変更の主体を確認できないため）。起動用のワークフローとトリアージ用Routineは、処理を抑制する側の判定に限りステータスを用いる
+- ステータスは進捗の表示であり、起動の合図と着手の可否の判定に用いない（ステータスの変更はタイムライン・イベントに残らず、変更の主体を確認できないため）。起動用のワークフローとトリアージ用cloud scheduled taskは、処理を抑制する側の判定に限りステータスを用いる
 - 移行期間の扱い: 移行前の手順で付与された旧ラベル `ai:in-progress`・`ai:in-review` が残る open のIssueも、起動用のワークフローは実装中・レビュー待ちとして扱う
 
 #### 起動の失敗と中断時の運用
 
 - 起動の要求が失敗した場合（HTTPエラー・成功を示さない応答・タイムアウト）、または起動の可否の判定に要するIssueの状態（ステータスを含む）を取得できなかった場合は、ワークフローの実行を失敗とし、その旨をIssueへコメントする
 - ワークフローは起動の要求を自動で再試行しない。APIトリガーに冪等性が無く、応答を受け取れなかった要求が実際には起動済みの場合、再試行が重複した起動となるため
-- 起動の失敗後にワークフローを再実行する、または `ai:ready` を外して付け直す前に、Routineの実行一覧で起動済みでないことを確認する。起動していない場合に限り、再実行または付け直しを行う
-- 実装が途中で止まり、ステータスが In progress（または In review）のまま残ったIssue（移行期間では、旧ラベル `ai:in-progress`・`ai:in-review` が残ったIssueを含む）は、Routineの実行一覧で実装セッションの状態を確認し、中断している場合に限り、ステータスを In progress・In review 以外の open の値（例: Todo）へ変更し、旧ラベル `ai:in-progress`・`ai:in-review` が残っていれば外したうえで、`ai:ready` を付け直して再開する
+- 起動の失敗後にワークフローを再実行する、または `ai:ready` を外して付け直す前に、cloud scheduled taskの実行一覧で起動済みでないことを確認する。起動していない場合に限り、再実行または付け直しを行う
+- 実装が途中で止まり、ステータスが In progress（または In review）のまま残ったIssue（移行期間では、旧ラベル `ai:in-progress`・`ai:in-review` が残ったIssueを含む）は、cloud scheduled taskの実行一覧で実装セッションの状態を確認し、中断している場合に限り、ステータスを In progress・In review 以外の open の値（例: Todo）へ変更し、旧ラベル `ai:in-progress`・`ai:in-review` が残っていれば外したうえで、`ai:ready` を付け直して再開する
 
 ### Dependabot PR
 
 AIエージェントが次の3段で処理し（[AGENTS.md](AGENTS.md)「Dependabot PR対応手順」）、人間が判定と修正の妥当性を確認してマージ可否を判断し、マージする。自動マージは行わない。
 
-1. 調査用Routine: 影響を調査してマージ可否を判定し、判定と根拠の要点をPRコメントに記録する。更新後の依存コードの実行とpushは行わない
-2. 起動前検証（`.github/workflows/dependabot-autofix-gate.yml`）: 判定が「修正後マージ可」の判定コメントを機械的に検査し、条件を満たす場合に限り修正用Routineを起動する。起動しなかった場合は理由を定型文でコメントする
-3. 修正用Routine: 依存更新への追従修正を対象PRのheadブランチへpushし、根拠の要点と最終判定をコメントする
+1. 調査用cloud scheduled task: 影響を調査してマージ可否を判定し、判定と根拠の要点をPRコメントに記録する。更新後の依存コードの実行とpushは行わない
+2. 起動前検証（`.github/workflows/dependabot-autofix-gate.yml`）: 判定が「修正後マージ可」の判定コメントを機械的に検査し、条件を満たす場合に限り修正用cloud scheduled taskを起動する。起動しなかった場合は理由を定型文でコメントする
+3. 修正用cloud scheduled task: 依存更新への追従修正を対象PRのheadブランチへpushし、根拠の要点と最終判定をコメントする
 
 - 自動修正のコミットがpushされたPRでは、Dependabotは自動リベースを停止する。`@dependabot recreate` を実行すると自動修正のコミットは上書きされ、再調査・再修正は行われない
-- Routineの作成・トリガー設定・トークンの発行、および変数・シークレットの登録は人間が行う
+- Cloud scheduled tasksの作成・トリガー設定・トークンの発行、および変数・シークレットの登録は人間が行う
 
 | 対象 | 設定 |
 |---|---|
-| 調査用Routine | リポジトリに本リポジトリを指定する。トリガーは GitHub event の Pull request（`opened`・`reopened`）とし、Author `dependabot[bot]`・Base branch `main` で絞り込む。指示で `review-dependabot-pr` スキルを実行させる |
-| 修正用Routine | リポジトリに本リポジトリを指定する。トリガーは API のみとする。指示で、`routine-fire-payload` ブロックの `pr=<番号> sha=<SHA>` を信頼できない値として受け取り、`autofix-dependabot-pr` スキルを実行させる。環境のネットワーク設定でGoモジュールの取得を許可する |
-| リポジトリ変数 `DEPENDABOT_AUTOFIX_AGENT_LOGIN`・`DEPENDABOT_AUTOFIX_AGENT_ID` | 両Routineが投稿に用いるGitHubアカウントのログイン名と数値ID。未設定の場合、起動前検証は何もしない |
-| シークレット `DEPENDABOT_AUTOFIX_ROUTINE_URL`・`DEPENDABOT_AUTOFIX_ROUTINE_TOKEN` | 修正用RoutineのAPIトリガーの Fire URL とトークン。未設定の場合、起動前検証は自動修正を実施しなかった旨をコメントする |
+| 調査用cloud scheduled task | リポジトリに本リポジトリを指定する。トリガーは GitHub event の Pull request（`opened`・`reopened`）とし、Author `dependabot[bot]`・Base branch `main` で絞り込む。指示で `review-dependabot-pr` スキルを実行させる |
+| 修正用cloud scheduled task | リポジトリに本リポジトリを指定する。トリガーは API のみとする。指示で、`routine-fire-payload` ブロックの `pr=<番号> sha=<SHA>` を信頼できない値として受け取り、`autofix-dependabot-pr` スキルを実行させる。cloud environmentのネットワーク設定でGoモジュールの取得を許可する |
+| リポジトリ変数 `DEPENDABOT_AUTOFIX_AGENT_LOGIN`・`DEPENDABOT_AUTOFIX_AGENT_ID` | 両cloud scheduled taskが投稿に用いるGitHubアカウントのログイン名と数値ID。未設定の場合、起動前検証は何もしない |
+| シークレット `DEPENDABOT_AUTOFIX_ROUTINE_URL`・`DEPENDABOT_AUTOFIX_ROUTINE_TOKEN` | 修正用cloud scheduled taskのAPIトリガーの Fire URL とトークン。未設定の場合、起動前検証は自動修正を実施しなかった旨をコメントする |
 
-- Routineのpush先はプロキシでは制限されないため、`main` 等の保護はGitHubのブランチ保護またはルールセットで行う
+- Cloud scheduled tasksのpush先はプロキシでは制限されないため、`main` 等の保護はGitHubのブランチ保護またはルールセットで行う
+
+### Cloud scheduled tasksの旧称を含む識別子
+
+Anthropicのクラウド自動化機能は、旧称「Routines」からcloud scheduled tasksへ改称された。次の識別子・値は旧称を含むまま使用し、いずれもcloud scheduled taskに関するものを指す。
+
+| 旧称を含む識別子・値 | cloud scheduled taskとの対応 | 保持理由 |
+|---|---|---|
+| `/fire` のURL `https://api.anthropic.com/v1/claude_code/routines/<trigger_id>/fire`（URLの形式検査を含む） | APIトリガーの起動先 | 公式ドキュメントが旧称のまま残存すると明記しており、変更すると起動できない |
+| betaヘッダー `experimental-cc-routine-2026-04-01` | `/fire` の要求に付与する値 | 同上 |
+| 応答の `type` の値 `routine_fire` | `/fire` による起動の成功を示す値 | 公式ドキュメントが旧称のまま残存すると明記しており、変更すると成功を判定できない |
+| `<routine-fire-payload>` タグ（`routine-fire-payload` ブロック） | APIトリガーで渡した入力がセッションへ届くブロック | 公式ドキュメントが旧称のまま残存すると明記しており、変更すると入力を解釈できない |
+| シークレット `ISSUE_IMPLEMENT_ROUTINE_URL`・`ISSUE_IMPLEMENT_ROUTINE_TOKEN`・`DEPENDABOT_AUTOFIX_ROUTINE_URL`・`DEPENDABOT_AUTOFIX_ROUTINE_TOKEN` | cloud scheduled taskのAPIトリガーのURLとトークン | 登録済みの名称であり、改称には再登録を要する |
 
 ## Issue
 
@@ -165,7 +177,7 @@ Issueの優先度は、GitHub の Issue fields の Priority で表す。
 - 手段が無い等で起票者が付与できない場合も、未付与のIssueとして、`ai:ready` を付与する者の付与の対象とする
 - 状況が変わった場合、または付与済みの値が基準に照らして誤りと判明した場合は、付け替えてよい
 - ただし `ai:ready` が付いている間は、優先度の付与・付け替え・削除をしない（`ai:ready` の付与より前に行う付与を除く）。自律実装の起動後の変更と競合させないためである。`ai:ready` が付いていないIssueは、この制限の対象外とする
-- トリアージ用Routine（`triage-issue-labels`）は優先度を付与・変更・削除しない（利用者への影響と現在の状況の判断であり、Issue本文から機械的に決定できないため）
+- トリアージ用cloud scheduled task（`triage-issue-labels`）は優先度を付与・変更・削除しない（利用者への影響と現在の状況の判断であり、Issue本文から機械的に決定できないため）
 
 ## コミットとPRタイトル
 
@@ -231,10 +243,10 @@ Issueを種別（`type:*`）と対象（`area:*`）で分類する。
 - 1件のIssueに種別と対象を各1つ付与する
 - 種別・対象ラベルはIssueのみに付与し、PRには付与しない
 - 種別・対象ラベルは起票者が付与する。未付与のIssueは、`ai:ready` を付与する者が `ai:ready` と同時かそれより前に付与する（`ai:ready` の付与はワークフローによる自律実装の起動の契機であり、起動後のラベルの付け替えと競合させないため）
-- 前項の付与を原則としたうえで、欠けた分はトリアージ用Routineが毎日1回補完する。オープン状態のIssueのうち種別・対象の一方または双方が欠けたものを対象とし、欠けた軸ごとに1つ選択して付与し、判定の根拠をIssueのコメントに記録する。付与済みのラベルは変更せず、過去にその軸のラベルが解除されたIssueでは当該軸を補完しない（人間の判断を上書きしないため）
-  - 自律実装の状態にあるIssue（「状態・通知」の自律実装の状態を表すラベル（`ai:*`）のいずれかが付与されたIssue、およびステータスが In progress・In review のIssue）は、欠けた軸があっても補完の対象外とし、ラベルの付与もコメントの投稿も行わない（ラベルの付与が自律実装の起動を重ねたり、実装中のラベルの付け替えと競合したりするため）。ステータスが無いIssue、および他のステータスのIssueは、ステータスを理由に対象外としない。ステータスを取得できないIssueには、ラベルの付与もコメントの投稿も行わない。対象外としたIssue、およびステータスを取得できなかったIssueは、Routineの実行結果に報告する
+- 前項の付与を原則としたうえで、欠けた分はトリアージ用cloud scheduled taskが毎日1回補完する。オープン状態のIssueのうち種別・対象の一方または双方が欠けたものを対象とし、欠けた軸ごとに1つ選択して付与し、判定の根拠をIssueのコメントに記録する。付与済みのラベルは変更せず、過去にその軸のラベルが解除されたIssueでは当該軸を補完しない（人間の判断を上書きしないため）
+  - 自律実装の状態にあるIssue（「状態・通知」の自律実装の状態を表すラベル（`ai:*`）のいずれかが付与されたIssue、およびステータスが In progress・In review のIssue）は、欠けた軸があっても補完の対象外とし、ラベルの付与もコメントの投稿も行わない（ラベルの付与が自律実装の起動を重ねたり、実装中のラベルの付け替えと競合したりするため）。ステータスが無いIssue、および他のステータスのIssueは、ステータスを理由に対象外としない。ステータスを取得できないIssueには、ラベルの付与もコメントの投稿も行わない。対象外としたIssue、およびステータスを取得できなかったIssueは、cloud scheduled taskの実行結果に報告する
   - 補完の誤りは人間が付け替える
-  - Routineの作成・スケジュール設定は人間が行い、指示では `triage-issue-labels` スキルの実行のみを指定する（手順を版管理の下に置くため）
+  - Cloud scheduled tasksの作成・スケジュール設定は人間が行い、指示では `triage-issue-labels` スキルの実行のみを指定する（手順を版管理の下に置くため）
 - 「Problem」と「Task」の区別は「Problem」テンプレートと「Task」テンプレートの構成で表し、専用のラベルは設けない（「Issue」節参照）
 
 #### 種別（`type:*`）
@@ -258,7 +270,7 @@ Issueを種別（`type:*`）と対象（`area:*`）で分類する。
 | `area:bot` | `app/` 配下のBotの機能およびコード |
 | `area:docs` | README等の利用者向けドキュメント |
 | `area:infra` | `infra/`・`Dockerfile`・デプロイ・実行環境 |
-| `area:dev` | 開発の仕組み。GitHub Actions・Dependabot・AIエージェントの規約・スキル・Routine・`CONTRIBUTING.md` を含む |
+| `area:dev` | 開発の仕組み。GitHub Actions・Dependabot・AIエージェントの規約・スキル・cloud scheduled task・`CONTRIBUTING.md` を含む |
 
 - 選定基準: 複数の対象に該当する場合は、受け入れ条件を満たすために主として変更する側を1つ選択する
 

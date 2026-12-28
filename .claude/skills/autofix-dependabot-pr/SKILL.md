@@ -1,6 +1,6 @@
 ---
 name: autofix-dependabot-pr
-description: 起動前検証を通過したDependabot PRに対し、依存更新への追従修正・ビルドとテストの成功確認・セルフレビューを経て対象PRのheadブランチへpushし、結果をPRコメントとして投稿する（修正用Routine）。修正用RoutineのAPIトリガー（routine-fire-payload に `pr=<番号> sha=<SHA>`）、または「Dependabot PR #N を自動修正して（対象head SHA <SHA>）」等で起動。
+description: 起動前検証を通過したDependabot PRに対し、依存更新への追従修正・ビルドとテストの成功確認・セルフレビューを経て対象PRのheadブランチへpushし、結果をPRコメントとして投稿する（修正用cloud scheduled task）。修正用cloud scheduled taskのAPIトリガー（routine-fire-payload に `pr=<番号> sha=<SHA>`）、または「Dependabot PR #N を自動修正して（対象head SHA <SHA>）」等で起動。
 ---
 
 AGENTS.md「Dependabot PR対応手順」の「10. 自動修正」を、以下のClaude Code固有事項に従って実行する。セッション自身が判定担当となり、外部文書を読まない。外部文書の読み取りは `dependabot-doc-reader` サブエージェント（読み取り担当）へ、修正の実装は `implementer` サブエージェント（修正担当）へ委任する。

@@ -21,8 +21,8 @@ def reason_texts: {
   commits_not_dependabot: "Dependabot以外のコミット、または署名を検証できないコミットを含む",
   files_not_dependency: "依存定義ファイル以外の変更を含む",
   actions_lock_not_paired: "`.github/workflows/actions.lock` の変更が、ワークフロー定義の変更を伴う更新でない",
-  launch_not_configured: "修正用Routineの起動に要するシークレットが未登録である",
-  launch_failed: "修正用Routineの起動要求が失敗した"
+  launch_not_configured: "修正用cloud scheduled taskの起動に要するシークレットが未登録である",
+  launch_failed: "修正用cloud scheduled taskの起動要求が失敗した"
 };
 def notice($sha; $reasons): {
   action: "notify",
@@ -33,7 +33,7 @@ def notice($sha; $reasons): {
     "",
     "対象head SHA: `\($sha)`",
     "",
-    "次の理由により、修正用Routineを起動せず、自動修正を実施しなかった。",
+    "次の理由により、修正用cloud scheduled taskを起動せず、自動修正を実施しなかった。",
     ""
   ] + [$reasons[] | "- " + reason_texts[.]] + [
     "",

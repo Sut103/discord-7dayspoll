@@ -55,7 +55,7 @@ jobs:
           action=$(jq -r '.action' "$decision")
           echo "Decision: $action ($(jq -r '.reasons | join(", ")' "$decision"))"
           echo "action=$action" >> "$GITHUB_OUTPUT"
-      - name: Launch fix Routine
+      - name: Launch fix cloud scheduled task
         id: launch
         if: steps.decide.outputs.action == 'launch'
         env:
@@ -88,9 +88,9 @@ jobs:
               --output "$response" \
               "$FIRE_URL" \
             && jq -e '.type == "routine_fire"' "$response" > /dev/null; then
-            echo "Launched the fix Routine."
+            echo "Launched the fix cloud scheduled task."
           else
-            echo "::error::Failed to launch the fix Routine."
+            echo "::error::Failed to launch the fix cloud scheduled task."
             echo "notice=launch_failed" >> "$GITHUB_OUTPUT"
           fi
       - name: Post notice
