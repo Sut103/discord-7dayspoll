@@ -162,7 +162,7 @@ Worker-Model: Gemini 4 Neon
   - 通常: 「ラッパーの呼び出し」の手順で、役割 `writing` と標準階層のモデルを指定して起動する。プロンプトには `.claude/agents/japanese-writing-reviewer.md` の観点・出力形式を含める
   - 使用不可時: `japanese-writing-reviewer`
 - ラベル更新（`issue_write`）はラベル一覧の全置換となるため、既存ラベルを保持したうえで付け替える
-- AGENTS.md「通知関連項目の再確認」では、PRのタイトル・本文・ラベルを `mcp__github__pull_request_read` で取得し、タイトル・本文の更新に `mcp__github__update_pull_request`、`user-facing` の付与・解除に `mcp__github__issue_write`（PR番号を `issue_number` に指定し、書き込みの直前に取得したラベルを保持する）を用いる
+- AGENTS.md「通知関連項目の再確認」では、PRのタイトル・本文・ラベルを `mcp__github__pull_request_read` で取得し、タイトル・本文の更新に `mcp__github__update_pull_request`、`user-facing` の付与・解除に `mcp__github__issue_write`（PR番号を `issue_number` に指定し、書き込みの直前に取得したラベルを保持する）を用いる。比較の基準の `main` には、直前の `git fetch` で更新した `origin/main` を用いる（`origin/main...HEAD`）
 - 署名のモデル・エフォートは、項目ごとに次の順で取得する
   1. `get_session`（`session_id` 省略）が利用可能な場合は、`session_context.model`・`effort_level`
   2. 起動元のcloud scheduled taskの指示文や起動時の指示に記載された値
