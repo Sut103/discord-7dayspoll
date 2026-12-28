@@ -36,7 +36,9 @@ func correctEventsFromResultMessage(session pollSession, message *discordgo.Mess
 	if err != nil {
 		return err
 	}
-	return correctScheduledEvents(session, message.GuildID, events, pollMessage.Poll, now, map[string]bool{})
+	settings, err := correctScheduledEvents(session, message.GuildID, events, pollMessage.Poll, now, map[string]bool{})
+	announceEventSettings(session, message.GuildID, pollMessage, settings)
+	return err
 }
 
 func correctEventsOnStartup(session pollSession, guildIDs []string, botUserID string, now time.Time) error {
@@ -93,62 +95,87 @@ func correctLinkedEventsOnce(session pollSession, guildID string, events []*disc
 	if err != nil {
 		return err
 	}
-	return correctScheduledEvents(session, guildID, matched, pollMessage.Poll, now, corrected)
+	settings, err := correctScheduledEvents(session, guildID, matched, pollMessage.Poll, now, corrected)
+	announceEventSettings(session, guildID, pollMessage, settings)
+	return err
 }
 
-func correctScheduledEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, p *discordgo.Poll, now time.Time, corrected map[string]bool) error {
+type eventSetting struct {
+	name  string
+	start time.Time
+	end   time.Time
+	tied  bool
+	i18n  I18n
+}
+
+func correctScheduledEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, p *discordgo.Poll, now time.Time, corrected map[string]bool) ([]eventSetting, error) {
 	if corrected == nil {
 		corrected = map[string]bool{}
 	}
+	var settings []eventSetting
 	var errs []error
 	for _, event := range events {
 		if event == nil || event.Status != discordgo.GuildScheduledEventStatusScheduled || corrected[event.ID] {
 			continue
 		}
-		if err := correctLatestEvent(session, guildID, event.ID, p, now); err != nil {
+		setting, err := correctLatestEvent(session, guildID, event.ID, p, now)
+		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		corrected[event.ID] = true
+		if setting != nil {
+			settings = append(settings, *setting)
+		}
 	}
-	return errors.Join(errs...)
+	return settings, errors.Join(errs...)
 }
 
-func correctLatestEvent(session pollSession, guildID, eventID string, p *discordgo.Poll, now time.Time) error {
+func correctLatestEvent(session pollSession, guildID, eventID string, p *discordgo.Poll, now time.Time) (*eventSetting, error) {
 	unlock := scheduledEventLocks.lock(eventID)
 	defer unlock()
 	event, err := session.GuildScheduledEvent(guildID, eventID, false)
 	if err != nil {
 		if isDiscordNotFoundError(err, unknownScheduledEventErrorCode) {
-			return nil
+			return nil, nil
 		}
-		return err
+		return nil, err
 	}
 	if event == nil || event.Status != discordgo.GuildScheduledEventStatusScheduled {
-		return nil
+		return nil, nil
 	}
 	return correctEvent(session, guildID, event, p, now)
 }
 
-func correctEvent(session pollSession, guildID string, event *discordgo.GuildScheduledEvent, p *discordgo.Poll, now time.Time) error {
+func correctEvent(session pollSession, guildID string, event *discordgo.GuildScheduledEvent, p *discordgo.Poll, now time.Time) (*eventSetting, error) {
 	parsed, ok, err := parseVotingEventTitle(event.Name)
 	if err != nil || !ok {
-		return err
+		return nil, err
 	}
 	params := &discordgo.GuildScheduledEventParams{
 		Name: correctedEventName(parsed),
 	}
+	var setting *eventSetting
 	if confirmedDay, ok := resolveConfirmedDay(p, parsed.I18n, event.ScheduledStartTime, parsed.Location, now); ok {
 		start, end := resolveCorrectedEventTimes(confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime, now)
 		// Discord rejects an event whose start is not before its end.
 		if start.Before(end) {
 			params.ScheduledStartTime = &start
 			params.ScheduledEndTime = &end
+			setting = &eventSetting{
+				name:  params.Name,
+				start: start,
+				end:   end,
+				tied:  hasTiedTopDays(p, parsed.I18n, event.ScheduledStartTime, parsed.Location),
+				i18n:  parsed.I18n,
+			}
 		}
 	}
 
-	_, err = session.GuildScheduledEventEdit(guildID, event.ID, params)
-	return err
+	if _, err := session.GuildScheduledEventEdit(guildID, event.ID, params); err != nil {
+		return nil, err
+	}
+	return setting, nil
 }
 
 // Discord requires a non-blank name, and an empty Name is omitted from the edit, leaving the prefix.

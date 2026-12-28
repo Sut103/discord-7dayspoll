@@ -39,6 +39,9 @@ type I18n struct {
 	PollCancelNoticeAlsoWithdrawn   string
 	PollCancelNoticePollKept        string
 	PollCancelNoticeFailed          string
+	PollScheduleNoticeHeadline      string
+	PollScheduleNoticeEventItem     string
+	PollScheduleNoticeTied          string
 	PollEditNoPermission            string
 	PollEditEventNotFound           string
 	PollEditEventNotScheduled       string
@@ -51,10 +54,16 @@ type I18n struct {
 	PollEditSuccess                 string
 	PollEditModalTitle              string
 	PollEditDateLabel               string
+	PollEditDateDescription         string
 	PollEditStartTimeLabel          string
+	PollEditStartTimeDescription    string
 	PollEditEndTimeLabel            string
+	PollEditEndTimeDescription      string
 	PollEditDescriptionLabel        string
-	PollEditLocationLabel           string
+	PollEditVoiceChannelLabel       string
+	PollEditVoiceChannelHint        string
+	PollEditVoiceChannelCurrentText string
+	PollEditFormOutdated            string
 	PollEditNothingToChange         string
 	PollEditLocationConflict        string
 	PollEditBlankText               string
@@ -107,6 +116,9 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollCancelNoticeAlsoWithdrawn:   "The poll has been withdrawn as well.",
 		PollCancelNoticePollKept:        "The poll message and its results remain: %s",
 		PollCancelNoticeFailed:          "The announcement could not be posted in this channel.",
+		PollScheduleNoticeHeadline:      "The bot set the event date and time to match the results of the poll \"%s\" (posted %s):",
+		PollScheduleNoticeEventItem:     "- %s (%s – %s)",
+		PollScheduleNoticeTied:          "Several days tied for the most votes, so the earliest of them that has not passed yet was chosen.",
 		PollEditNoPermission:            "Only the poll's creator can edit its event.",
 		PollEditEventNotFound:           "This poll has no linked event.",
 		PollEditEventNotScheduled:       "The linked event has already started or ended and can no longer be edited.",
@@ -119,10 +131,16 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEditSuccess:                 "The event has been updated:",
 		PollEditModalTitle:              "Edit Event",
 		PollEditDateLabel:               "Date (MM/DD)",
+		PollEditDateDescription:         "e.g. 08/31",
 		PollEditStartTimeLabel:          "Start time (HH:MM)",
+		PollEditStartTimeDescription:    "24-hour, e.g. 19:00",
 		PollEditEndTimeLabel:            "End time (HH:MM)",
+		PollEditEndTimeDescription:      "24-hour, e.g. 21:00",
 		PollEditDescriptionLabel:        "Description",
-		PollEditLocationLabel:           "Location (text)",
+		PollEditVoiceChannelLabel:       "Location (voice channel)",
+		PollEditVoiceChannelHint:        "To set or change a text location, use /poll-edit.",
+		PollEditVoiceChannelCurrentText: "Current text location: %s (change it with /poll-edit)",
+		PollEditFormOutdated:            "This form is out of date. Open Edit Event again to edit the event.",
 		PollEditNothingToChange:         "Specify at least one item to change.",
 		PollEditLocationConflict:        "Specify either a voice channel or a text location, not both.",
 		PollEditBlankText:               "The description and location cannot be only spaces.",
@@ -173,6 +191,9 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollCancelNoticeAlsoWithdrawn:   "投票も取り下げられました。",
 		PollCancelNoticePollKept:        "投票メッセージと投票結果は残ります: %s",
 		PollCancelNoticeFailed:          "このチャンネルに告知を投稿できませんでした。",
+		PollScheduleNoticeHeadline:      "投票「%s」（%s 投稿）の結果に合わせて、Bot がイベントの日時を設定しました。",
+		PollScheduleNoticeEventItem:     "- %s（%s 〜 %s）",
+		PollScheduleNoticeTied:          "最多票の日が複数あったため、そのうち経過済みでない最も早い日に設定しました。",
 		PollEditNoPermission:            "イベントを編集できるのは投票の投稿者のみです。",
 		PollEditEventNotFound:           "この投票に紐付くイベントがありません。",
 		PollEditEventNotScheduled:       "紐付くイベントはすでに開始または終了しているため、編集できません。",
@@ -184,11 +205,17 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollTimeInvalidRange:            "開始時刻は終了時刻より前にしてください。",
 		PollEditSuccess:                 "イベントを更新しました。",
 		PollEditModalTitle:              "イベントを編集",
-		PollEditDateLabel:               "開催日（MM/DD）",
+		PollEditDateLabel:               "日付（MM/DD）",
+		PollEditDateDescription:         "例: 08/31",
 		PollEditStartTimeLabel:          "開始時刻（HH:MM）",
+		PollEditStartTimeDescription:    "24時間制。例: 19:00",
 		PollEditEndTimeLabel:            "終了時刻（HH:MM）",
+		PollEditEndTimeDescription:      "24時間制。例: 21:00",
 		PollEditDescriptionLabel:        "説明",
-		PollEditLocationLabel:           "開催場所（文字列）",
+		PollEditVoiceChannelLabel:       "開催場所（ボイスチャンネル）",
+		PollEditVoiceChannelHint:        "文字列の開催場所は /poll-edit で指定・変更できます。",
+		PollEditVoiceChannelCurrentText: "現在の文字列の開催場所: %s（/poll-edit で変更できます）",
+		PollEditFormOutdated:            "このフォームは古い形式です。もう一度「イベントを編集」を開いてください。",
 		PollEditNothingToChange:         "変更する項目を1つ以上指定してください。",
 		PollEditLocationConflict:        "開催場所は、ボイスチャンネルと文字列のいずれか一方のみを指定してください。",
 		PollEditBlankText:               "説明と開催場所に空白のみは指定できません。",
@@ -216,16 +243,13 @@ func GetI18n(lang discordgo.Locale) I18n {
 }
 
 func GetTimeZone(lang discordgo.Locale) (*time.Location, error) {
-	timezone := map[discordgo.Locale]string{
-		discordgo.Japanese: "Asia/Tokyo",
-	}
-	tz, ok := timezone[lang]
-	if !ok {
-		return time.Local, nil
+	if lang != discordgo.Japanese {
+		return time.UTC, nil
 	}
 	// Can fail without host tzdata (e.g. a minimal self-hosted container);
-	// too environment-dependent to reproduce in tests.
-	return time.LoadLocation(tz)
+	// too environment-dependent to reproduce in tests. UTC is deliberately not
+	// substituted: it would create Japanese events 9 hours off.
+	return time.LoadLocation("Asia/Tokyo")
 }
 
 func FloatPtr(v float64) *float64 {

@@ -20,6 +20,7 @@ The bot can create polls with 2-7 potential dates starting from a specified date
 - Customizable poll duration (1-32 days)
 - Automatically creates a guild scheduled event linked to the poll
 - End a poll early, before its duration is up
+- Set the linked event's date and time to the most-voted day after the poll ends, and announce it in the channel
 - Cancel an event: delete the poll and its event, or delete only the linked event after the poll ends, and announce it in the channel
 - Edit the linked event's description, location (a voice channel or text), and date and time
 
@@ -43,7 +44,7 @@ You can combine these parameters as needed:
 - `/poll title:Game Night start-date:05/15 days:5 duration:7` - Creates a poll titled "Game Night" with 5 days starting from May 15th, open for 7 days
 - `/poll days:3 start-time:19:00 end-time:21:00` - Creates a poll with 3 days whose event runs from 19:00 to 21:00 on the final day
 
-`start-time` and `end-time` are interpreted in the time zone matching your Discord language setting (for example, Asia/Tokyo for Japanese). The start must be before the end, and a range that crosses midnight is not accepted. Invalid times are rejected with a message only you can see, and no poll is created.
+`start-time` and `end-time` are interpreted in the time zone matching your Discord language setting: Asia/Tokyo for Japanese and UTC for every other language. The start must be before the end, and a range that crosses midnight is not accepted. Invalid times are rejected with a message only you can see, and no poll is created.
 
 ### Ending a poll early
 A poll normally closes when its duration runs out. To close it sooner, either:
@@ -53,11 +54,18 @@ A poll normally closes when its duration runs out. To close it sooner, either:
 
 Only the member who created the poll, or a member with the "Manage Messages" permission, can end it. `/poll-end` only accepts a message in the channel you run it from.
 
+### After a poll ends
+When a poll ends, whether its duration runs out or it is ended early, the bot sets the date and time of the linked scheduled event to match the results. It moves the event to the day with the most votes (not counting "Absence"), keeping the event's start and end times, and removes the voting prefix ("(🗳️Voting)" or "(🗳️投票期間中)") from the event's name. If the start time on that day has already passed, the event starts one minute after it is set. If several days tie for the most votes, the earliest of them that has not passed yet is chosen. If the bot was offline when the poll ended, it sets the event the next time it starts.
+
+When the bot sets an event's date and time, it posts an announcement in the poll's channel. The announcement names the poll's title, when the poll was posted, and a link to the poll message, and lists each event that was set with its start and end date and time, shown in each viewer's own time zone. If several days tied for the most votes, the announcement says so. It is written in Japanese if the poll's creator uses Discord in Japanese, and in English otherwise. The announcement never notifies anyone through mentions. If it cannot be posted (for example, because the bot cannot send messages in the channel), the event's new date and time still stand.
+
+No announcement is posted when the bot does not set the event's date and time: for example, when the poll got no votes other than "Absence", when every most-voted day has already passed, or when the event has already started. In some of these cases, the bot still removes the voting prefix from the event's name.
+
 ### Canceling an event
 To cancel an event by deleting its poll together with the linked event, or by deleting only the linked event after the poll has ended, either:
 
 - Right-click (long-press on mobile) the poll message and choose **Apps → Cancel Event**
-- Run `/poll-cancel message:[link or ID]` — start typing and the polls you created in the current channel, including ended ones, are offered as suggestions
+- Run `/poll-cancel message:[link or ID]` — start typing and the polls you created in the current channel that you can cancel are offered as suggestions: unfinished polls, and ended polls that still have a linked event
 
 While the poll is still open, pressing the confirmation button deletes the poll message, the linked scheduled event, and the message that links to the event. If the poll ends while the confirmation is open, pressing the confirmation button deletes nothing.
 
@@ -70,14 +78,14 @@ Only the member who created the poll can cancel its event. Unlike ending a poll,
 ### Editing an event
 To change the description, location, or date and time of the event linked to a poll, either:
 
-- Right-click (long-press on mobile) the poll message and choose **Apps → Edit Event** — a form opens with the current description, location (text), date (MM/DD), start time (HH:MM), and end time (HH:MM) filled in. Fields you leave blank or unchanged keep their current values. The location in this form is text only: for an event held in a voice channel it starts blank, and entering text changes the location to that text. To specify a voice channel, use `/poll-edit`
-- Run `/poll-edit message:[link or ID]` with any of `description:[text]`, `location:[text]`, `voice-channel:[voice channel]`, `date:[MM/DD]`, `start-time:[HH:MM]`, and `end-time:[HH:MM]` — start typing in `message` and the polls you created in the current channel, including ended ones, are offered as suggestions. Omitted options keep their current values
+- Right-click (long-press on mobile) the poll message and choose **Apps → Edit Event** — a form opens with five optional fields, in this order: date (`MM/DD`), start time (`HH:MM`), end time (`HH:MM`), voice channel, and description, filled in with the event's current values (the end time is empty if none is set). Times use the 24-hour format. Fields you leave blank or unchanged keep their current values, so if you change only some of the date and times, the rest keep their current values. The voice channel field offers only voice channels and shows the event's current voice channel when you can view and connect to it; otherwise it starts unselected. If the current location is text, the field's description shows it and says that it can be changed with `/poll-edit`; otherwise the description only says that a text location can be set or changed with `/poll-edit`. Choosing a voice channel changes the location to that channel. The form cannot set or change a text location, and the location is not cleared by deselecting the voice channel
+- Run `/poll-edit message:[link or ID]` with any of `description:[text]`, `location:[text]`, `voice-channel:[voice channel]`, `date:[MM/DD]`, `start-time:[HH:MM]`, and `end-time:[HH:MM]` — start typing in `message` and the polls you created in the current channel whose linked event has not started yet (scheduled) are offered as suggestions, whether or not the poll has ended. Omitted options keep their current values
 
-The location can be either a voice channel (`voice-channel`) or any text (`location` or the form's location field, up to 100 characters), but not both at once. You can switch between the two, or change to another voice channel or text, at any time. A text location needs an end time, so for an event without one, specify an end time as well. The description keeps the link to the poll message as its last line, and together with that link it must fit within Discord's 1,000-character limit. Blank or space-only values are rejected, and the description, location, and end time cannot be cleared.
+The location can be either a voice channel (`voice-channel`, or the form's voice channel field) or any text (`location`, up to 100 characters), but not both at once. Set or change a text location with `/poll-edit`. You can switch between the two, or change to another voice channel or text, at any time. A text location needs an end time, so for an event without one, specify an end time as well. The description keeps the link to the poll message as its last line, and together with that link it must fit within Discord's 1,000-character limit. Blank or space-only values are rejected, and the description, location, and end time cannot be cleared.
 
 A voice channel you specify must be one in this server that you can view and connect to. The bot also needs the **View Channel** and **Connect** permissions in that voice channel, and keeps needing them while the event is held there: to correct the event after the poll ends, to edit it again, and to cancel it. The invitation link above does not include **Connect**, so grant it to the bot in the voice channel (or the server) if needed. If you can no longer view or connect to the event's voice channel, change the location to edit the event.
 
-Only the member who created the poll can edit its event, and only while the event has not started yet (scheduled), whether or not the poll has ended. The items that were changed are listed in a message only you can see. Invalid input is rejected with a message only you can see, and the event is left unchanged. Times are interpreted on the event date, so a range that crosses midnight is not accepted. The start must be before the end and in the future. Dates and times are interpreted in the time zone matching your Discord language setting (for example, Asia/Tokyo for Japanese). If you do not specify a date, the event stays on its current day. The event's title is not changed. `/poll-edit` only accepts a message in the channel you run it from.
+Only the member who created the poll can edit its event, and only while the event has not started yet (scheduled), whether or not the poll has ended. The items that were changed are listed in a message only you can see. Invalid input is rejected with a message only you can see, and the event is left unchanged. Times are interpreted on the event date, so a range that crosses midnight is not accepted. The start must be before the end and in the future. Dates and times are interpreted in the time zone matching your Discord language setting: Asia/Tokyo for Japanese and UTC for every other language. If you do not specify a date, the event stays on its current day. The event's title is not changed. `/poll-edit` only accepts a message in the channel you run it from.
 
 ## Development Environment
 
