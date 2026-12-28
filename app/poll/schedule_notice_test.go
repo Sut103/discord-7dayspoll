@@ -10,11 +10,6 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-const (
-	scheduleNoticeTieJa = "最多票の日が複数あったため、そのうち経過済みでない最も早い日に設定しました。"
-	scheduleNoticeTieEn = "Several days tied for the most votes, so the earliest of them that has not passed yet was chosen."
-)
-
 func scheduleNoticePoll(id, title string, p *discordgo.Poll) *discordgo.Message {
 	message := newFinalizedPollMessage(id)
 	message.Poll = p
@@ -22,38 +17,12 @@ func scheduleNoticePoll(id, title string, p *discordgo.Poll) *discordgo.Message 
 	return message
 }
 
-func scheduleSpanJa(start, end time.Time) string {
-	return fmt.Sprintf("<t:%d:f> 〜 <t:%d:f>", start.Unix(), end.Unix())
+func wantScheduleSentenceJa(name string, start time.Time) string {
+	return fmt.Sprintf("投票の結果、「%s」を<t:%d:f>に設定しました。", name, start.Unix())
 }
 
-func scheduleSpanEn(start, end time.Time) string {
-	return fmt.Sprintf("<t:%d:f> – <t:%d:f>", start.Unix(), end.Unix())
-}
-
-func wantScheduleNoticeJa(t *testing.T, pollMessage *discordgo.Message, items []string, tied bool) string {
-	t.Helper()
-	lines := []string{fmt.Sprintf("投票「%s」（%s 投稿）の結果に合わせて、Bot がイベントの日時を設定しました。", pollMessage.Poll.Question.Text, postedAtOf(t, pollMessage.ID))}
-	for _, item := range items {
-		lines = append(lines, "- "+item)
-	}
-	if tied {
-		lines = append(lines, scheduleNoticeTieJa)
-	}
-	lines = append(lines, "投票メッセージ: "+buildMessageURL(testGuildID, pollMessage.ChannelID, pollMessage.ID))
-	return strings.Join(lines, "\n")
-}
-
-func wantScheduleNoticeEn(t *testing.T, pollMessage *discordgo.Message, items []string, tied bool) string {
-	t.Helper()
-	lines := []string{fmt.Sprintf("The bot set the event date and time to match the results of the poll \"%s\" (posted %s):", pollMessage.Poll.Question.Text, postedAtOf(t, pollMessage.ID))}
-	for _, item := range items {
-		lines = append(lines, "- "+item)
-	}
-	if tied {
-		lines = append(lines, scheduleNoticeTieEn)
-	}
-	lines = append(lines, "Poll message: "+buildMessageURL(testGuildID, pollMessage.ChannelID, pollMessage.ID))
-	return strings.Join(lines, "\n")
+func wantScheduleSentenceEn(name string, start time.Time) string {
+	return fmt.Sprintf("Based on the poll results, \"%s\" has been scheduled for <t:%d:f>.", name, start.Unix())
 }
 
 func scheduleNotices(fake *fakePollSession) []sentChannelMessage {
@@ -77,7 +46,7 @@ func singleScheduleNotice(t *testing.T, fake *fakePollSession) sentChannelMessag
 }
 
 func TestScheduleNotice_AnnouncesSetEventInCreatorsLocale(t *testing.T) {
-	const mentionTitle = "懇親会 @everyone <@&999999999999999999> <@888888888888888888>"
+	const mentionName = "懇親会 @everyone <@&999999999999999999> <@888888888888888888>"
 	englishNow := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC)
 
 	tests := []struct {
@@ -85,20 +54,19 @@ func TestScheduleNotice_AnnouncesSetEventInCreatorsLocale(t *testing.T) {
 		event func(t *testing.T) *discordgo.GuildScheduledEvent
 		poll  *discordgo.Message
 		now   time.Time
-		want  func(t *testing.T, pollMessage *discordgo.Message) string
+		want  func(t *testing.T) string
 	}{
 		{
 			name: "japanese",
 			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
 				e := newVotingEvent(t, testEventID, pollMessageURL())
-				e.Name = "(🗳️投票期間中)" + mentionTitle
+				e.Name = "(🗳️投票期間中)" + mentionName
 				return e
 			},
-			poll: scheduleNoticePoll(testPollMessageID, mentionTitle, newResultPoll(0, 3, 1, 5)),
+			poll: scheduleNoticePoll(testPollMessageID, "予定調整", newResultPoll(0, 3, 1, 5)),
 			now:  tokyoDate(t, time.September, 1, 12, 0, 0),
-			want: func(t *testing.T, pollMessage *discordgo.Message) string {
-				span := scheduleSpanJa(tokyoDate(t, time.September, 3, 0, 0, 0), tokyoDate(t, time.September, 3, 23, 59, 59))
-				return wantScheduleNoticeJa(t, pollMessage, []string{mentionTitle + "（" + span + "）"}, false)
+			want: func(t *testing.T) string {
+				return wantScheduleSentenceJa(mentionName, tokyoDate(t, time.September, 3, 0, 0, 0))
 			},
 		},
 		{
@@ -106,11 +74,10 @@ func TestScheduleNotice_AnnouncesSetEventInCreatorsLocale(t *testing.T) {
 			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
 				return newEnglishVotingEvent(t, testEventID, pollMessageURL())
 			},
-			poll: scheduleNoticePoll(testPollMessageID, "Team dinner @everyone", newEnglishResultPoll(0, 3, 1, 0)),
+			poll: scheduleNoticePoll(testPollMessageID, "Schedule @everyone", newEnglishResultPoll(0, 3, 1, 0)),
 			now:  englishNow,
-			want: func(t *testing.T, pollMessage *discordgo.Message) string {
-				span := scheduleSpanEn(time.Date(2025, time.September, 2, 0, 0, 0, 0, time.UTC), time.Date(2025, time.September, 2, 23, 59, 59, 0, time.UTC))
-				return wantScheduleNoticeEn(t, pollMessage, []string{"Team dinner (" + span + ")"}, false)
+			want: func(t *testing.T) string {
+				return wantScheduleSentenceEn("Team dinner", time.Date(2025, time.September, 2, 0, 0, 0, 0, time.UTC))
 			},
 		},
 	}
@@ -124,7 +91,7 @@ func TestScheduleNotice_AnnouncesSetEventInCreatorsLocale(t *testing.T) {
 			}
 
 			sent := singleScheduleNotice(t, fake)
-			if want := tt.want(t, tt.poll); sent.data.Content != want {
+			if want := tt.want(t); sent.data.Content != want {
 				t.Errorf("notice = %q, want %q", sent.data.Content, want)
 			}
 			assertMentionsSuppressed(t, sent.data)
@@ -153,17 +120,16 @@ func TestScheduleNotice_TimesMatchTheSetEvent(t *testing.T) {
 		t.Fatalf("edits = %+v, want exactly one", fake.guildScheduledEventEdits)
 	}
 	params := fake.guildScheduledEventEdits[0].params
-	sent := singleScheduleNotice(t, fake)
-	span := scheduleSpanJa(*params.ScheduledStartTime, *params.ScheduledEndTime)
-	if !strings.Contains(sent.data.Content, span) {
-		t.Errorf("notice = %q, want the set times %q", sent.data.Content, span)
+	if want := tokyoDate(t, time.September, 3, 19, 0, 0); !params.ScheduledStartTime.Equal(want) {
+		t.Errorf("set start = %v, want %v", params.ScheduledStartTime, want)
 	}
-	if want := scheduleSpanJa(tokyoDate(t, time.September, 3, 19, 0, 0), tokyoDate(t, time.September, 3, 21, 30, 0)); span != want {
-		t.Errorf("set span = %q, want %q", span, want)
+	sent := singleScheduleNotice(t, fake)
+	if want := wantScheduleSentenceJa(params.Name, *params.ScheduledStartTime); sent.data.Content != want {
+		t.Errorf("notice = %q, want %q", sent.data.Content, want)
 	}
 }
 
-func TestScheduleNotice_TiedTopDays(t *testing.T) {
+func TestScheduleNotice_SameWordingWhateverDecidedTheDay(t *testing.T) {
 	englishNow := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC)
 
 	tests := []struct {
@@ -172,46 +138,30 @@ func TestScheduleNotice_TiedTopDays(t *testing.T) {
 		votes   []int
 		now     time.Time
 		start   time.Time
-		end     time.Time
-		tied    bool
 	}{
 		{
 			name:  "earliest tied day is still ahead",
 			votes: []int{3, 3, 1, 0},
 			now:   tokyoDate(t, time.September, 1, 12, 0, 0),
 			start: tokyoDate(t, time.September, 1, 12, 1, 0),
-			end:   tokyoDate(t, time.September, 1, 23, 59, 59),
-			tied:  true,
 		},
 		{
 			name:  "earliest tied day has passed",
 			votes: []int{3, 3, 1, 0},
 			now:   tokyoDate(t, time.September, 2, 12, 0, 0),
 			start: tokyoDate(t, time.September, 3, 0, 0, 0),
-			end:   tokyoDate(t, time.September, 3, 23, 59, 59),
-			tied:  true,
 		},
 		{
 			name:  "three-way tie",
 			votes: []int{2, 2, 2, 0},
 			now:   tokyoDate(t, time.September, 2, 12, 0, 0),
 			start: tokyoDate(t, time.September, 3, 0, 0, 0),
-			end:   tokyoDate(t, time.September, 3, 23, 59, 59),
-			tied:  true,
 		},
 		{
-			name:  "tie only below the top",
-			votes: []int{1, 3, 1, 0},
+			name:  "start moved to a minute from now on the confirmed day",
+			votes: []int{3, 1, 0, 0},
 			now:   tokyoDate(t, time.September, 1, 12, 0, 0),
-			start: tokyoDate(t, time.September, 3, 0, 0, 0),
-			end:   tokyoDate(t, time.September, 3, 23, 59, 59),
-		},
-		{
-			name:  "absence ties with the top day",
-			votes: []int{0, 3, 1, 3},
-			now:   tokyoDate(t, time.September, 1, 12, 0, 0),
-			start: tokyoDate(t, time.September, 3, 0, 0, 0),
-			end:   tokyoDate(t, time.September, 3, 23, 59, 59),
+			start: tokyoDate(t, time.September, 1, 12, 1, 0),
 		},
 		{
 			name:    "english tie",
@@ -219,8 +169,6 @@ func TestScheduleNotice_TiedTopDays(t *testing.T) {
 			votes:   []int{2, 2, 0, 0},
 			now:     englishNow,
 			start:   englishNow.Add(time.Minute),
-			end:     time.Date(2025, time.September, 1, 23, 59, 59, 0, time.UTC),
-			tied:    true,
 		},
 	}
 
@@ -240,11 +188,9 @@ func TestScheduleNotice_TiedTopDays(t *testing.T) {
 			}
 
 			sent := singleScheduleNotice(t, fake)
-			var want string
+			want := wantScheduleSentenceJa("懇親会", tt.start)
 			if tt.english {
-				want = wantScheduleNoticeEn(t, pollMessage, []string{"Team dinner (" + scheduleSpanEn(tt.start, tt.end) + ")"}, tt.tied)
-			} else {
-				want = wantScheduleNoticeJa(t, pollMessage, []string{"懇親会（" + scheduleSpanJa(tt.start, tt.end) + "）"}, tt.tied)
+				want = wantScheduleSentenceEn("Team dinner", tt.start)
 			}
 			if sent.data.Content != want {
 				t.Errorf("notice = %q, want %q", sent.data.Content, want)
@@ -265,8 +211,7 @@ func TestScheduleNotice_AnnouncedWhenScheduleIsUnchanged(t *testing.T) {
 	}
 
 	sent := singleScheduleNotice(t, fake)
-	span := scheduleSpanJa(tokyoDate(t, time.September, 3, 0, 0, 0), tokyoDate(t, time.September, 3, 23, 59, 59))
-	if want := wantScheduleNoticeJa(t, pollMessage, []string{"懇親会（" + span + "）"}, false); sent.data.Content != want {
+	if want := wantScheduleSentenceJa("懇親会", tokyoDate(t, time.September, 3, 0, 0, 0)); sent.data.Content != want {
 		t.Errorf("notice = %q, want %q", sent.data.Content, want)
 	}
 }
@@ -282,13 +227,13 @@ func TestScheduleNotice_EarlyEndedPollIsAnnounced(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	singleScheduleNotice(t, fake)
+	sent := singleScheduleNotice(t, fake)
+	if want := wantScheduleSentenceJa("懇親会", tokyoDate(t, time.September, 3, 0, 0, 0)); sent.data.Content != want {
+		t.Errorf("notice = %q, want %q", sent.data.Content, want)
+	}
 }
 
 func TestScheduleNotice_ListsOnlyEventsThatWereSet(t *testing.T) {
-	span := func(t *testing.T) string {
-		return scheduleSpanJa(tokyoDate(t, time.September, 3, 0, 0, 0), tokyoDate(t, time.September, 3, 23, 59, 59))
-	}
 	namedVotingEvent := func(t *testing.T, id, name string) *discordgo.GuildScheduledEvent {
 		e := newVotingEvent(t, id, pollMessageURL())
 		e.Name = "(🗳️投票期間中)" + name
@@ -340,11 +285,11 @@ func TestScheduleNotice_ListsOnlyEventsThatWereSet(t *testing.T) {
 			_ = correctEventsFromResultMessage(fake, newPollResultMessage(), testBotUserID, tokyoDate(t, time.September, 1, 12, 0, 0))
 
 			sent := singleScheduleNotice(t, fake)
-			var items []string
+			var sentences []string
 			for _, name := range tt.want {
-				items = append(items, name+"（"+span(t)+"）")
+				sentences = append(sentences, wantScheduleSentenceJa(name, tokyoDate(t, time.September, 3, 0, 0, 0)))
 			}
-			if want := wantScheduleNoticeJa(t, pollMessage, items, false); sent.data.Content != want {
+			if want := strings.Join(sentences, "\n"); sent.data.Content != want {
 				t.Errorf("notice = %q, want %q", sent.data.Content, want)
 			}
 		})
@@ -463,13 +408,12 @@ func TestScheduleNotice_StartupAnnouncesOncePerPollInItsChannel(t *testing.T) {
 	if len(notices) != 2 {
 		t.Fatalf("posted %d notices (%+v), want one per poll", len(notices), notices)
 	}
-	spanA := scheduleSpanJa(tokyoDate(t, time.September, 3, 0, 0, 0), tokyoDate(t, time.September, 3, 23, 59, 59))
-	wantA := wantScheduleNoticeJa(t, pollA, []string{"一次会（" + spanA + "）", "二次会（" + spanA + "）"}, false)
+	start := tokyoDate(t, time.September, 3, 0, 0, 0)
+	wantA := wantScheduleSentenceJa("一次会", start) + "\n" + wantScheduleSentenceJa("二次会", start)
 	if notices[0].channelID != testPollChannelID || notices[0].data.Content != wantA {
 		t.Errorf("first notice = %s %q, want %s %q", notices[0].channelID, notices[0].data.Content, testPollChannelID, wantA)
 	}
-	spanB := spanA
-	wantB := wantScheduleNoticeJa(t, pollB, []string{"定例会（" + spanB + "）"}, true)
+	wantB := wantScheduleSentenceJa("定例会", start)
 	if notices[1].channelID != otherChannelID || notices[1].data.Content != wantB {
 		t.Errorf("second notice = %s %q, want %s %q", notices[1].channelID, notices[1].data.Content, otherChannelID, wantB)
 	}
