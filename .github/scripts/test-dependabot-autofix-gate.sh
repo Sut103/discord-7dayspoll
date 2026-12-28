@@ -510,7 +510,11 @@ notice "$sha" launch_failed
 check "notice: exits 0" exit_is 0
 check "notice: launch failure body" body_has "修正用cloud scheduled taskの起動要求が失敗した"
 check "notice: launch failure sha" body_has "$sha"
+check "notice: common sentence" body_has "次の理由により、修正用cloud scheduled taskを起動せず、自動修正を実施しなかった。"
 check "notice: action" action_is notify
+
+notice "$sha" launch_not_configured
+check "notice: launch not configured body" body_has "修正用cloud scheduled taskの起動に要するシークレットが未登録である"
 
 notice "$sha" launch_not_configured head_mismatch
 check "notice: several reasons" out_jq '.body | contains("シークレット") and contains("一致しない")'
