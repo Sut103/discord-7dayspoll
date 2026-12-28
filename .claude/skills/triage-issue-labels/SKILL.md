@@ -10,7 +10,7 @@ CONTRIBUTING.md「分類（種別・対象）」に定める種別・対象ラ�
 ## 原則
 
 - GitHubへの書き込みは、欠けた軸（`type:*`・`area:*` のうちラベルが1つも付与されていない軸）へのラベルの追加と、根拠コメントの投稿に限る
-  - `ai:*`・`user-facing`・`discord:*`・Dependabot用のラベル（`dependencies`・`go`・`github_actions`・`docker` 等）、および付与済みの `type:*`・`area:*`（同一軸に複数付与されている場合を含む）の付与・変更・削除を行わない。付与前から付いていたラベルを1つも失わせない（`ai:ready` は人間のみが付与する自律実装の起動契機であり、`ai:*` の状態遷移と競合させないため）
+  - `ai:*`・`user-facing`・`discord:*`・Dependabot用のラベル（`dependencies`・`go`・`github_actions`・`docker` 等）、および付与済みの `type:*`・`area:*`（同一軸に複数付与されている場合を含む）の付与・変更・削除を行わない。付与前から付いていたラベルを1つも失わせない（`ai:ready` の付与は自律実装の起動契機であり、`ai:*` の状態遷移と競合させないため）
   - 書き込みの手段は次に限る。他のエンドポイントへの `POST`・`PATCH`・`PUT`・`DELETE`、他の `mcp__github__*` の書き込みツール、および `mcp__github__issue_write` によるラベル以外の項目の変更を行わない
     - 対象Issueの `issues/<N>/comments` への投稿（`mcp__github__add_issue_comment`、または `gh api` の `POST`）
     - 対象Issueの `issues/<N>/labels` への `POST`
