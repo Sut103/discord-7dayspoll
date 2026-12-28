@@ -47,7 +47,7 @@ git log --first-parent --reverse -p --remerge-diff <前回終了SHA>..HEAD
 
 ## 手順
 
-1. PR作成後の追加対応では、「入力」に従い起点の判定と再レビューの要否確認を行い、不要なら終了する
+1. PR作成後の追加対応では、「入力」に従い起点の判定と再レビューの要否確認を行い、不要なら終了する。再レビューが不要な場合も、AGENTS.md「通知関連項目の再確認」は省略しない（本スキルの対象外であり、AGENTS.md「PR作成後の追加対応」の「手順」に従う）
 2. 実装側と異なる系統で、3観点（アーキテクチャ・セキュリティ・パフォーマンス）のレビュアーを並列に起動する（AGENTS.md「ワーカーの系統」、CLAUDE.md「Geminiワーカーの起動」参照）
    - 実装・修正をGeminiで行った場合（通常）: `architecture-reviewer`・`security-reviewer`・`performance-reviewer` を1メッセージ内で並列に起動する
    - 実装・修正をClaudeで代替した場合
