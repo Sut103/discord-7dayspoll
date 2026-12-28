@@ -31,7 +31,7 @@
 
 `ai:ready` が付与されたIssueは、AIエージェントが [AGENTS.md](AGENTS.md)「Issue実装手順」に従い実装し、PRを作成する。
 
-- 起動は `ai:ready` の付与のみを契機に、GitHub Actionsのワークフロー（`.github/workflows/issue-implement-launch.yml`）がcloud scheduled task「Issue自律実装」のAPIトリガーを呼び出して行う。Cloud scheduled tasksのGitHubトリガーは用いない（`ai:ready` を持つIssueへの他のラベルの付与でも起動し、重複したPRが作成されうるため）
+- 起動は `ai:ready` の付与のみを契機に、GitHub Actionsのワークフロー（`.github/workflows/issue-implement-launch.yml`）がcloud scheduled task「Issue自律実装」のAPIトリガーを呼び出して行う。同cloud scheduled taskのGitHubトリガーは用いない（`ai:ready` を持つIssueへの他のラベルの付与でも起動し、重複したPRが作成されうるため）
 - ワークフローは、起動時点の状態をGitHubから取得し、PR・クローズ済みのIssue・`ai:ready` が外されたIssueでは何もしない。ステータスが In progress・In review のIssue（実装中・レビュー待ち。移行期間の旧ラベルの扱いは「進捗の表示」参照）では起動せず、その旨をIssueへコメントする。ステータスが無いIssue、および他のステータスのIssueは、実装中・レビュー待ちとして扱わない
 - 実装中・レビュー待ちとして起動しなかったIssueを改めて実装させる場合は、「起動の失敗と中断時の運用」の再開の手順に従う
 - ワークフローは付与者の権限を判定しない。着手の可否（`ai:ready` の有無と付与者）は、起動されたセッションが [AGENTS.md](AGENTS.md)「Issue実装手順」の「1. 着手」で確認する
@@ -246,7 +246,7 @@ Issueを種別（`type:*`）と対象（`area:*`）で分類する。
 - 前項の付与を原則としたうえで、欠けた分はトリアージ用cloud scheduled taskが毎日1回補完する。オープン状態のIssueのうち種別・対象の一方または双方が欠けたものを対象とし、欠けた軸ごとに1つ選択して付与し、判定の根拠をIssueのコメントに記録する。付与済みのラベルは変更せず、過去にその軸のラベルが解除されたIssueでは当該軸を補完しない（人間の判断を上書きしないため）
   - 自律実装の状態にあるIssue（「状態・通知」の自律実装の状態を表すラベル（`ai:*`）のいずれかが付与されたIssue、およびステータスが In progress・In review のIssue）は、欠けた軸があっても補完の対象外とし、ラベルの付与もコメントの投稿も行わない（ラベルの付与が自律実装の起動を重ねたり、実装中のラベルの付け替えと競合したりするため）。ステータスが無いIssue、および他のステータスのIssueは、ステータスを理由に対象外としない。ステータスを取得できないIssueには、ラベルの付与もコメントの投稿も行わない。対象外としたIssue、およびステータスを取得できなかったIssueは、cloud scheduled taskの実行結果に報告する
   - 補完の誤りは人間が付け替える
-  - Cloud scheduled tasksの作成・スケジュール設定は人間が行い、指示では `triage-issue-labels` スキルの実行のみを指定する（手順を版管理の下に置くため）
+  - トリアージ用cloud scheduled taskの作成・スケジュール設定は人間が行い、指示では `triage-issue-labels` スキルの実行のみを指定する（手順を版管理の下に置くため）
 - 「Problem」と「Task」の区別は「Problem」テンプレートと「Task」テンプレートの構成で表し、専用のラベルは設けない（「Issue」節参照）
 
 #### 種別（`type:*`）

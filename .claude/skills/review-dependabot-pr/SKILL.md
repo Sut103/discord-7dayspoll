@@ -1,6 +1,6 @@
 ---
 name: review-dependabot-pr
-description: Dependabotが作成したmain宛PRの影響を、外部文書を読み取り担当へ委任しながら調査してマージ可否を判定し、判定と根拠の要点をPRコメントとして投稿する（調査用cloud scheduled task）。更新後の依存コードの実行とpushは行わない。Cloud scheduled tasksの「Pull request」トリガー（opened・reopened）、または「Dependabot PR #N を判定して」等で起動。
+description: Dependabotが作成したmain宛PRの影響を、外部文書を読み取り担当へ委任しながら調査してマージ可否を判定し、判定と根拠の要点をPRコメントとして投稿する（調査用cloud scheduled task）。更新後の依存コードの実行とpushは行わない。調査用cloud scheduled taskの「Pull request」トリガー（opened・reopened）、または「Dependabot PR #N を判定して」等で起動。
 ---
 
 AGENTS.md「Dependabot PR対応手順」の調査の段（「1. 規約の取得」〜「8. PRコメント」）を、以下のClaude Code固有事項に従って実行する。セッション自身が判定担当となり、外部文書を読まない。外部文書の読み取りは `dependabot-doc-reader` サブエージェント（読み取り担当）へ委任する。
@@ -24,7 +24,7 @@ git -c core.hooksPath=/dev/null -c core.fsmonitor= diff --name-only --no-ext-dif
 
 ## 2. 対象PRと投稿アカウント
 
-- Cloud scheduled tasksから起動した場合はトリガーのイベント情報から、手動起動の場合は引数から、PR番号のみを取得する。`<N>` が `^[1-9][0-9]*$` に一致しない場合は終了する
+- 調査用cloud scheduled taskから起動した場合はトリガーのイベント情報から、手動起動の場合は引数から、PR番号のみを取得する。`<N>` が `^[1-9][0-9]*$` に一致しない場合は終了する
 - 起動時刻のエポック秒（`date +%s`）を記録する（「6. CIの完了待機」の上限に用いる）
 - 投稿に用いるアカウントのログイン名とIDを、`mcp__github__get_me`（利用できない場合は `gh api user`）で取得する
 

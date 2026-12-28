@@ -1,6 +1,6 @@
 ---
 name: triage-issue-labels
-description: オープン状態のIssueのうち種別（`type:*`）・対象（`area:*`）ラベルの欠けたものに、欠けた軸のラベルを補完し、判定の根拠をIssueコメントとして投稿する。自律実装の状態にあるIssueは対象外とし、実行結果に報告する（トリアージ用cloud scheduled task、毎日1回）。引数は不要。Cloud scheduled tasksの定期実行、または「Issueの分類ラベルを補完して」等で起動。
+description: オープン状態のIssueのうち種別（`type:*`）・対象（`area:*`）ラベルの欠けたものに、欠けた軸のラベルを補完し、判定の根拠をIssueコメントとして投稿する。自律実装の状態にあるIssueは対象外とし、実行結果に報告する（トリアージ用cloud scheduled task、毎日1回）。引数は不要。トリアージ用cloud scheduled taskの定期実行、または「Issueの分類ラベルを補完して」等で起動。
 ---
 
 CONTRIBUTING.md「分類（種別・対象）」に定める種別・対象ラベルのうち、起票者と `ai:ready` の付与者が付与しなかった分を補完する。セッション自身が判定担当となり、対象の抽出・投稿・付与を行う。自律実装の状態にあるIssue（「2. 準備」の「自律実装の状態」に該当するIssue）は、欠けた軸があっても補完の対象外とする。Issueのタイトル・本文は判定担当が読まず、その分類は `issue-label-classifier` サブエージェント（分類担当）へ委任する（AGENTS.md「Dependabot PR対応手順」の「担当と外部文書」と同じく、GitHubへの書き込みを持つ担当と信頼できない文章を読む担当を分けるため）。判定担当が読まないことは、本スキルの決まりに加え、リポジトリの `.claude/settings.json` が設定する `PreToolUse` フック（`.claude/hooks/triage-read-guard.sh`）が、判定担当による保存先の読み取りを実行前に拒否する仕組みでも担保する（「原則」参照）。

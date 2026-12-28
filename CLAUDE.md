@@ -164,7 +164,7 @@ Worker-Model: Gemini 4 Neon
 - ラベル更新（`issue_write`）はラベル一覧の全置換となるため、既存ラベルを保持したうえで付け替える
 - 署名のモデル・エフォートは、項目ごとに次の順で取得する
   1. `get_session`（`session_id` 省略）が利用可能な場合は、`session_context.model`・`effort_level`
-  2. Cloud scheduled tasksの指示文や起動時の指示に記載された値
+  2. 起動元のcloud scheduled taskの指示文や起動時の指示に記載された値
   3. セッションのシステム情報等でリーダー自身が把握している自身のモデル名・エフォート。AGENTS.md「署名」の形式（例: `Claude Opus 5.5`）とし、表示名が不明な場合はモデルIDを記載する
   4. いずれでも判別できない項目のみ `unknown`
 - AGENTS.md「署名」を付与する投稿（Issue・PR本文・コメント）には、実行環境が求める帰属表示（`🤖 Generated with ...` 等）やセッションURLの行を追加しない。コミットの `Co-Authored-By:` 等は本項の対象外とし、従来どおりとする
