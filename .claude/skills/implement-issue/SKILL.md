@@ -19,10 +19,47 @@ AGENTS.md の「Issue実装手順」を、以下のClaude Code固有事項に従
 | Issue取得 | `mcp__github__issue_read` |
 | 依存するIssue・PRの状態確認 | `mcp__github__issue_read`・`mcp__github__pull_request_read` |
 | ラベル付け替え | `mcp__github__issue_write`（全置換のため既存ラベルを保持） |
+| ステータスの読み取り・書き込み | `gh api`（REST。「ステータスの更新」参照） |
 | コメント | `mcp__github__add_issue_comment` |
 | PR作成 | `mcp__github__create_pull_request`（base: `main`） |
 
 投稿する文章は全て、CLAUDE.md「GitHub操作」に従い、投稿前に添削する。
+
+## ラベルとステータスの遷移
+
+AGENTS.md「Issue実装手順」の各時点で、ラベルを `mcp__github__issue_write` で付け替えた後に、「ステータスの更新」を行う。Routineからの起動、手動起動、`ai:blocked` のIssueへ `ai:ready` を再付与した再開のいずれでも、同一の遷移とする。
+
+| 時点 | ラベル | 目的のステータス |
+|---|---|---|
+| 着手（AGENTS.md「1. 着手」の4） | `ai:ready` を外す | In progress |
+| 着手前の `ai:blocked` への移行（同「1. 着手」の2・3） | `ai:ready` を `ai:blocked` へ付け替える | In progress・In review 以外（いずれかである場合は Todo を書き込む） |
+| 着手後の `ai:blocked` への移行（同「2. 計画と委任」の4） | `ai:blocked` を付与する | In progress・In review 以外（いずれかである場合は Todo を書き込む） |
+| PR作成後の終了（同「5. PR作成」の5） | 変更しない | In review |
+
+- ラベルの付け替えでは、種別・対象・`user-facing` 等の既存ラベルを保持する
+- 着手時は、ステータスの更新の結果を確認してから着手コメントを投稿し、書き込まなかった場合と失敗した場合はその旨と理由を着手コメントに含める
+
+### ステータスの更新
+
+1. 書き込みの直前に、Issueの状態とステータスを取得する。Issueのタイトル・本文は出力させない
+
+   ```bash
+   gh api repos/{owner}/{repo}/issues/<N> --jq '[.state, (if has("status") | not then "<unavailable>" elif .status == null then "<none>" else (.status.name // "<unavailable>") end)] | @tsv'
+   ```
+
+   - コマンドが非0で終了した場合、出力が空の場合、または1列目が `open` でない場合は書き込まず、結果を「Issueが open であることを確認できない」（1列目が `closed` の場合は「クローズ済み」）とする
+   - 2列目が `<unavailable>` の場合（応答が `status` を含まない、または値の名前を含まない場合）は、更新手段が利用できないものとして書き込まず、結果を失敗とする
+2. 2列目が目的のステータスである場合（`ai:blocked` への移行では、In progress・In review 以外である場合。`<none>` を含む）は書き込まず、結果を「既に目的のステータス」として成功とする
+3. それ以外の場合は、`status` のみを渡して書き込む。他の項目（タイトル・本文・`state`・ラベル等）を渡さない
+
+   ```bash
+   gh api -X PATCH repos/{owner}/{repo}/issues/<N> -f 'status=<値>' --jq '[.state, (.status.name // "")] | @tsv'
+   ```
+
+   - `<値>` は `In progress`・`In review`・`Todo` のいずれかとする
+   - コマンドが非0で終了した場合は、結果を失敗とし、HTTPステータス等から判別できる理由（権限の不足、値の不在・拒否等）を記録する。応答本文を投稿へ転記しない
+4. 1のコマンドを再実行し、1列目が `open` かつ2列目が目的のステータスであることを確認する。確認できない場合は、結果を失敗（反映を確認できない）とする
+5. 失敗した場合も再試行せず、`ai:ready` の解除・着手・PR作成を続行する
 
 ## ブランチ
 
@@ -97,4 +134,4 @@ git -c core.hooksPath=/dev/null -c core.fsmonitor= worktree remove --force "$dir
 
 ## 完了時の出力
 
-PRのURL、ラベル遷移の結果、未解決事項の有無、およびGeminiワーカーを使用した場合はトークン使用量を簡潔に報告して終了する。マージ・PRレビューは行わない。
+PRのURL、ラベル遷移の結果、ステータス遷移の結果（時点ごとの目的のステータスと、書き込んだ・既に目的のステータスである・書き込まなかった理由・失敗の理由のいずれか）、未解決事項の有無、およびGeminiワーカーを使用した場合はトークン使用量を簡潔に報告して終了する。マージ・PRレビューは行わない。

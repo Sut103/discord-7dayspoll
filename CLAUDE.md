@@ -149,6 +149,7 @@ Worker-Model: Gemini 4 Neon
 
 - クラウドセッションでは GitHub MCP ツール（`mcp__github__*`）を使う。ただし AGENTS.md「Dependabot PR対応手順」におけるPR・コミット・コメント・CI結果の取得は、外部文書を判定担当のコンテキストへ読み込まないよう、`gh api` の `--jq` で項目を抽出して行う（`.claude/skills/review-dependabot-pr/` 参照）
 - Issueの種別・対象ラベルの補完では、全件のページングと、既存ラベルを保持したままの追加のため、取得とラベルの付与に `gh api`（REST）を用いる（`.claude/skills/triage-issue-labels/` 参照）
+- Issueのステータスの読み取りと、AGENTS.md「ステータスの更新」における書き込みには、REST API（`gh api`）を用いる。Issueの応答の `status`（未設定の場合は `null`）を読み取り、書き込みは `PATCH repos/{owner}/{repo}/issues/{issue_number}` に `status` として値の名前を渡す。GraphQL はクラウド環境のGitHubプロキシが HTTP 403 で拒否するため用いない（`.claude/skills/implement-issue/` 参照）
 - AGENTS.md「1. 着手」「2. 計画と委任」における付与者・作成者・コメントの確認、および「スコープの判定」における要確認の対応決定のコメント（当該PRと対象Issueに投稿され、「Issue化候補」の該当項目を特定できるものに限る）の確認には REST API（`gh api`）を用いる。PRのコメントは、PR番号を `{issue_number}` に指定して取得する。認証ユーザーのログイン名とIDは「コミットの作成者の設定」の手順で取得する
   - 直近の `ai:ready` 付与者: `gh api repos/{owner}/{repo}/issues/{issue_number}/events --paginate` のうち、`event == "labeled"` かつ `label.name == "ai:ready"` の最新イベントの `actor`（`actor.type == "User"` であること）
   - コメントの投稿者: `gh api repos/{owner}/{repo}/issues/{issue_number}/comments --paginate` の各コメントの `user`
