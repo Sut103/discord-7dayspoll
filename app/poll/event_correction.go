@@ -37,7 +37,7 @@ func correctEventsFromResultMessage(session pollSession, message *discordgo.Mess
 		return err
 	}
 	settings, err := correctScheduledEvents(session, message.GuildID, events, pollMessage.Poll, now, map[string]bool{})
-	announceEventSettings(session, message.GuildID, pollMessage, settings)
+	announceEventSettings(session, pollMessage.ChannelID, settings)
 	return err
 }
 
@@ -96,15 +96,13 @@ func correctLinkedEventsOnce(session pollSession, guildID string, events []*disc
 		return err
 	}
 	settings, err := correctScheduledEvents(session, guildID, matched, pollMessage.Poll, now, corrected)
-	announceEventSettings(session, guildID, pollMessage, settings)
+	announceEventSettings(session, pollMessage.ChannelID, settings)
 	return err
 }
 
 type eventSetting struct {
 	name  string
 	start time.Time
-	end   time.Time
-	tied  bool
 	i18n  I18n
 }
 
@@ -165,8 +163,6 @@ func correctEvent(session pollSession, guildID string, event *discordgo.GuildSch
 			setting = &eventSetting{
 				name:  params.Name,
 				start: start,
-				end:   end,
-				tied:  hasTiedTopDays(p, parsed.I18n, event.ScheduledStartTime, parsed.Location),
 				i18n:  parsed.I18n,
 			}
 		}
