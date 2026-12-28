@@ -27,8 +27,8 @@
 | 文章レビュアー（Claude代替時） | `.claude/agents/japanese-writing-reviewer.md` |
 | Dependabot PR対応（判定担当の手順） | `.claude/skills/review-dependabot-pr/` |
 | Dependabot PR対応の読み取り担当 | `.claude/agents/dependabot-doc-reader.md` |
-| Dependabot PR対応の自動修正（修正用Routineの手順） | `.claude/skills/autofix-dependabot-pr/` |
-| Issueの種別・対象ラベルの補完（トリアージ用Routineの手順） | `.claude/skills/triage-issue-labels/` |
+| Dependabot PR対応の自動修正（修正用cloud scheduled taskの手順） | `.claude/skills/autofix-dependabot-pr/` |
+| Issueの種別・対象ラベルの補完（トリアージ用cloud scheduled taskの手順） | `.claude/skills/triage-issue-labels/` |
 | Issueの種別・対象ラベルの補完の分類担当 | `.claude/agents/issue-label-classifier.md` |
 | Issueの種別・対象ラベルの補完における、分類担当以外による保存先の読み取りの拒否（全セッションで有効な `PreToolUse` フック） | `.claude/settings.json`・`.claude/hooks/triage-read-guard.sh` |
 
@@ -157,14 +157,14 @@ Worker-Model: Gemini 4 Neon
     1. `repos/{owner}/{repo}` の `owner.type == "User"` であり、対象アカウントの `id` および `login` が `owner.id`・`owner.login` と一致する
     2. 対象アカウントの `id` および `login` が認証ユーザーと一致し、かつ `repos/{owner}/{repo}` の `permissions.push == true` である
     - API呼び出しの失敗時や上記のいずれにも該当しない場合は、書き込み権限を確認できないものとして扱う。「1. 着手」の付与者の確認では条件不成立として何もせず終了し、「1. 着手」の可否判定・依存の確認および「2. 計画と委任」では仕様の根拠から除き、「スコープの判定」では要確認の対応決定として扱わない
-- AGENTS.md「Dependabot PR対応手順」の「9. 起動前検証」における投稿元は、リポジトリ変数 `DEPENDABOT_AUTOFIX_AGENT_LOGIN`・`DEPENDABOT_AUTOFIX_AGENT_ID` が示すアカウントから、ClaudeのGitHub App経由（REST APIの `performed_via_github_app` の `slug` が `claude`、`id` が `1236702`）で投稿されたコメントとする。同アカウントによる直接の投稿は `performed_via_github_app` が `null` となり、対象外となる。このため、調査用Routineの判定コメントはクラウドセッションのGitHubツール（`mcp__github__add_issue_comment`）で投稿する
+- AGENTS.md「Dependabot PR対応手順」の「9. 起動前検証」における投稿元は、リポジトリ変数 `DEPENDABOT_AUTOFIX_AGENT_LOGIN`・`DEPENDABOT_AUTOFIX_AGENT_ID` が示すアカウントから、ClaudeのGitHub App経由（REST APIの `performed_via_github_app` の `slug` が `claude`、`id` が `1236702`）で投稿されたコメントとする。同アカウントによる直接の投稿は `performed_via_github_app` が `null` となり、対象外となる。このため、調査用cloud scheduled taskの判定コメントはクラウドセッションのGitHubツール（`mcp__github__add_issue_comment`）で投稿する
 - GitHubへ投稿する文章（Issueコメント・PR本文・PRコメント）は、投稿前に文章レビュアーで添削する
   - 通常: 「ラッパーの呼び出し」の手順で、役割 `writing` と標準階層のモデルを指定して起動する。プロンプトには `.claude/agents/japanese-writing-reviewer.md` の観点・出力形式を含める
   - 使用不可時: `japanese-writing-reviewer`
 - ラベル更新（`issue_write`）はラベル一覧の全置換となるため、既存ラベルを保持したうえで付け替える
 - 署名のモデル・エフォートは、項目ごとに次の順で取得する
   1. `get_session`（`session_id` 省略）が利用可能な場合は、`session_context.model`・`effort_level`
-  2. Routineの指示文や起動時の指示に記載された値
+  2. 起動元のcloud scheduled taskの指示文や起動時の指示に記載された値
   3. セッションのシステム情報等でリーダー自身が把握している自身のモデル名・エフォート。AGENTS.md「署名」の形式（例: `Claude Opus 5.5`）とし、表示名が不明な場合はモデルIDを記載する
   4. いずれでも判別できない項目のみ `unknown`
 - AGENTS.md「署名」を付与する投稿（Issue・PR本文・コメント）には、実行環境が求める帰属表示（`🤖 Generated with ...` 等）やセッションURLの行を追加しない。コミットの `Co-Authored-By:` 等は本項の対象外とし、従来どおりとする

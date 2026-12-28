@@ -61,7 +61,7 @@ jobs:
           if [ "$action" = fail ]; then
             echo "::error::Failed to fetch the issue state needed to decide the launch."
           fi
-      - name: Launch implementation Routine
+      - name: Launch implementation cloud scheduled task
         id: launch
         if: steps.decide.outputs.action == 'launch'
         env:
@@ -73,14 +73,14 @@ jobs:
           result=$(.github/scripts/issue-implement-launch.sh fire)
           case $result in
             launched)
-              echo "Launched the implementation Routine."
+              echo "Launched the implementation cloud scheduled task."
               ;;
             launch_not_configured)
               echo "::warning::ISSUE_IMPLEMENT_ROUTINE_URL or ISSUE_IMPLEMENT_ROUTINE_TOKEN is missing or invalid."
               echo "notice=$result" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo "::error::Failed to launch the implementation Routine."
+              echo "::error::Failed to launch the implementation cloud scheduled task."
               echo "notice=launch_failed" >> "$GITHUB_OUTPUT"
               ;;
           esac

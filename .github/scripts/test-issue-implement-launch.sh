@@ -274,20 +274,20 @@ notice busy
 check "notice busy: states in progress or in review" body_has "実装中またはレビュー待ち"
 check "notice busy: names the statuses" body_has "ステータスが In progress または In review"
 check "notice busy: names the legacy labels" out_jq '.body | contains("旧ラベル `ai:in-progress`・`ai:in-review`")'
-check "notice busy: tells how to resume" out_jq '.body | contains("中断している場合に限り") and contains("`ai:ready` を付け直す")'
+check "notice busy: tells how to resume" out_jq '.body | contains("cloud scheduled taskの実行一覧で実装セッションの状態を確認し、中断している場合に限り") and contains("`ai:ready` を付け直す")'
 check "notice busy: changes the status before resuming" body_has "ステータスを In progress・In review 以外の open の値（例: Todo）へ変更し"
 check "notice busy: removes remaining legacy labels" body_has '旧ラベル `ai:in-progress`・`ai:in-review` が残っていれば外した'
 
 notice state_unavailable
-check "notice state_unavailable: reason" body_has "Issueの状態を取得できなかった"
+check "notice state_unavailable: reason" body_has "Issueの状態を取得できなかったため、Issue自律実装のcloud scheduled taskを起動しなかった"
 check "notice state_unavailable: tells how to retry" body_has '`ai:ready` を外してから付け直す'
 
 notice launch_not_configured
-check "notice launch_not_configured: reason" body_has "シークレットが未登録、または形式が不正である"
+check "notice launch_not_configured: reason" body_has "cloud scheduled taskの起動に要するシークレットが未登録、または形式が不正である"
 
 notice launch_failed
-check "notice launch_failed: reason" body_has "起動要求が失敗した、または成否を確認できなかった"
-check "notice launch_failed: tells to check the runs first" body_has "起動していない場合に限り"
+check "notice launch_failed: reason" body_has "cloud scheduled taskの起動要求が失敗した、または成否を確認できなかった"
+check "notice launch_failed: tells to check the runs first" body_has "cloud scheduled taskの実行一覧で確認し、起動していない場合に限り"
 
 notice unknown_reason
 check "notice: unknown reason exits 2" exit_is 2

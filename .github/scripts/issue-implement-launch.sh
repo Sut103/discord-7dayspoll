@@ -92,20 +92,20 @@ notice() {
   jq -cn --arg reason "$reason" '
     {
       busy: [
-        "実装中またはレビュー待ち（ステータスが In progress または In review、もしくは旧ラベル `ai:in-progress`・`ai:in-review` が付与済み）のため、Issue自律実装のRoutineを起動しなかった。",
-        "再開する場合は、Routineの実行一覧で実装セッションの状態を確認し、中断している場合に限り、Issueのステータスを In progress・In review 以外の open の値（例: Todo）へ変更し、旧ラベル `ai:in-progress`・`ai:in-review` が残っていれば外したうえで、`ai:ready` を付け直す。"
+        "実装中またはレビュー待ち（ステータスが In progress または In review、もしくは旧ラベル `ai:in-progress`・`ai:in-review` が付与済み）のため、Issue自律実装のcloud scheduled taskを起動しなかった。",
+        "再開する場合は、cloud scheduled taskの実行一覧で実装セッションの状態を確認し、中断している場合に限り、Issueのステータスを In progress・In review 以外の open の値（例: Todo）へ変更し、旧ラベル `ai:in-progress`・`ai:in-review` が残っていれば外したうえで、`ai:ready` を付け直す。"
       ],
       state_unavailable: [
-        "起動の可否の判定に要するIssueの状態を取得できなかったため、Issue自律実装のRoutineを起動しなかった。",
+        "起動の可否の判定に要するIssueの状態を取得できなかったため、Issue自律実装のcloud scheduled taskを起動しなかった。",
         "ワークフローの実行結果を確認し、原因を解消した後、`ai:ready` を外してから付け直す。"
       ],
       launch_not_configured: [
-        "Routineの起動に要するシークレットが未登録、または形式が不正であるため、Issue自律実装のRoutineを起動しなかった。",
+        "Issue自律実装のcloud scheduled taskの起動に要するシークレットが未登録、または形式が不正であるため、起動しなかった。",
         "シークレットを登録・修正した後、`ai:ready` を外してから付け直す。"
       ],
       launch_failed: [
-        "Issue自律実装のRoutineの起動要求が失敗した、または成否を確認できなかった。",
-        "Routineの実行一覧で起動の有無を確認し、起動していない場合に限り、`ai:ready` を外してから付け直す。"
+        "Issue自律実装のcloud scheduled taskの起動要求が失敗した、または成否を確認できなかった。",
+        "起動の有無をcloud scheduled taskの実行一覧で確認し、起動していない場合に限り、`ai:ready` を外してから付け直す。"
       ]
     }[$reason] as $text
     | if $text == null then error("unknown reason") else
