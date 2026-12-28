@@ -22,10 +22,6 @@ func resolveConfirmedDay(p *discordgo.Poll, i18n I18n, eventStart time.Time, loc
 	return confirmed, found
 }
 
-func hasTiedTopDays(p *discordgo.Poll, i18n I18n, eventStart time.Time, location *time.Location) bool {
-	return len(topVotedDays(p, i18n, eventStart, location)) >= 2
-}
-
 func topVotedDays(p *discordgo.Poll, i18n I18n, eventStart time.Time, location *time.Location) []time.Time {
 	if p == nil || p.Results == nil {
 		return nil
