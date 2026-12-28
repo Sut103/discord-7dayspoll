@@ -14,6 +14,7 @@ The bot can create polls with 2-7 potential dates starting from a specified date
 
 ## Features
 - Create polls with 2-7 consecutive date options
+- Create a poll from the message menu, without typing a slash command
 - Customize the starting date
 - Add a title to your poll
 - Uses Discord's built-in poll feature for easy voting (multiple answers allowed)
@@ -45,6 +46,25 @@ You can combine these parameters as needed:
 - `/poll days:3 start-time:19:00 end-time:21:00` - Creates a poll with 3 days whose event runs from 19:00 to 21:00 on the final day
 
 `start-time` and `end-time` are interpreted in the time zone matching your Discord language setting: Asia/Tokyo for Japanese and UTC for every other language. The start must be before the end, and a range that crosses midnight is not accepted. Invalid times are rejected with a message only you can see, and no poll is created.
+
+### Creating a poll from a message
+You can also create a poll and its linked event without typing a slash command:
+
+- Right-click (long-press on mobile) any message in a server and choose **Apps → Create Poll** — a form opens with five optional fields. Submitting it posts the poll publicly in the channel you ran it from and creates the linked scheduled event, the same as `/poll` with the same values
+
+The message only serves as the place to open the menu: its content and other details are not used, the form always opens empty, and the poll is not posted as a reply to it. Like the other commands, `Create Poll` works only in servers.
+
+A field left blank, or containing only spaces, uses the default. Spaces before and after a value are ignored.
+
+- **Poll title** - Up to 300 characters. Defaults to the same title as `/poll`, in your Discord language
+- **First date option** - `MM/DD`, with a two-digit month and day. A date earlier than today is treated as next year's. A date that does not exist in the current year is rejected, as is `02/29` when moving it to next year would change the date. Defaults to today
+- **Number of date options** - A whole number from 2 to 7, in half-width digits. Defaults to 7
+- **Days the poll stays open** - A whole number from 1 to 32, in half-width digits. Defaults to 3
+- **Event start and end time** - The start and end times of the event on the final candidate day, in one of the forms `HH:MM-HH:MM` (both), `HH:MM-` (start only), or `-HH:MM` (end only). Times use the 24-hour format; the hour may be a single digit, and the minutes take two digits. Spaces around `-` are allowed. A time you leave out uses its default (start 00:00:00, end 23:59:59)
+
+Dates and times are interpreted in the same time zone as `/poll`: Asia/Tokyo for Japanese and UTC for every other language. The start must be before the end, including when one of them is a default, so a range that crosses midnight is not accepted.
+
+If any value is invalid, it is not replaced with a default or adjusted to fit the range: no poll or event is created, and only you see a message with the reason, naming an invalid field and its correct format. The form does not reopen, so choose **Create Poll** again to retry.
 
 ### Ending a poll early
 A poll normally closes when its duration runs out. To close it sooner, either:
