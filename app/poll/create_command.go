@@ -163,20 +163,13 @@ func parseCreateForm(submitted map[string]string, i18n I18n, now time.Time) (pol
 	return spec, rejections
 }
 
-// A date that already passed this year rolls over to next year as with /poll, but a leap day that
-// would roll over into March is rejected instead of moving silently to another date.
+// A leap day that would roll over into March is rejected instead of moving silently to another date.
 func parseCreateStartDate(value string, now time.Time) (time.Time, bool) {
 	if !createDatePattern.MatchString(value) {
 		return time.Time{}, false
 	}
-	date, err := time.ParseInLocation("2006/01/02", fmt.Sprintf("%d/%s", now.Year(), value), now.Location())
-	if err != nil {
-		return time.Time{}, false
-	}
-	if midnight(now).After(date) {
-		date = date.AddDate(1, 0, 0)
-	}
-	if date.Format("01/02") != value {
+	date, err := parseUpcomingDate(value, now)
+	if err != nil || date.Format("01/02") != value {
 		return time.Time{}, false
 	}
 	return date, true

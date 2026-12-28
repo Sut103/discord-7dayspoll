@@ -94,15 +94,10 @@ func parsePollOptions(interaction *discordgo.Interaction, i18n I18n, now time.Ti
 	}
 	// judgement start date
 	now = now.In(timezone)
-	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, timezone)
+	start := midnight(now)
 	if date, ok := optMap["start-date"]; ok {
-		yearDate := fmt.Sprintf("%d/%s", now.Year(), date.StringValue())
-		yd, err := time.ParseInLocation("2006/01/02", yearDate, timezone)
-		if err == nil {
-			if start.After(yd) {
-				yd = yd.AddDate(1, 0, 0)
-			}
-			start = yd
+		if upcoming, err := parseUpcomingDate(date.StringValue(), now); err == nil {
+			start = upcoming
 		}
 	}
 	return &pollOptions{
@@ -111,6 +106,17 @@ func parsePollOptions(interaction *discordgo.Interaction, i18n I18n, now time.Ti
 		NumDays: numDays,
 		OptMap:  optMap,
 	}, nil
+}
+
+func parseUpcomingDate(monthDay string, now time.Time) (time.Time, error) {
+	date, err := time.ParseInLocation("2006/01/02", fmt.Sprintf("%d/%s", now.Year(), monthDay), now.Location())
+	if err != nil {
+		return time.Time{}, err
+	}
+	if midnight(now).After(date) {
+		date = date.AddDate(1, 0, 0)
+	}
+	return date, nil
 }
 
 func buildMessageURL(guildID, channelID, messageID string) string {
