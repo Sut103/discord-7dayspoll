@@ -508,7 +508,7 @@ notice() {
 
 notice "$sha" launch_failed
 check "notice: exits 0" exit_is 0
-check "notice: launch failure body" body_has "修正用Routineの起動要求が失敗した"
+check "notice: launch failure body" body_has "修正用cloud scheduled taskの起動要求が失敗した"
 check "notice: launch failure sha" body_has "$sha"
 check "notice: action" action_is notify
 
