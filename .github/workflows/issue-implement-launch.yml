@@ -44,7 +44,7 @@ jobs:
                   repository(owner: $owner, name: $name) {
                     issueOrPullRequest(number: $number) {
                       __typename
-                      ... on Issue { number state labels(first: 100) { totalCount nodes { name } } }
+                      ... on Issue { number state status { name } labels(first: 100) { totalCount nodes { name } } }
                       ... on PullRequest { number state }
                     }
                   }

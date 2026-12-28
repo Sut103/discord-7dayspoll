@@ -40,12 +40,13 @@ body_lacks() { out_jq --arg s "$1" '(.body // "") | contains($s) | not'; }
 state="$work/state.json"
 
 set_state() {
-  local typename=$1 state_value=$2 labels=$3
-  jq -n --arg t "$typename" --arg s "$state_value" --argjson labels "$labels" --argjson n "$issue" \
+  local typename=$1 state_value=$2 labels=$3 status_name=${4-}
+  jq -n --arg t "$typename" --arg s "$state_value" --argjson labels "$labels" --argjson n "$issue" --arg status "$status_name" \
     '{data: {repository: {issueOrPullRequest: (
         {__typename: $t, number: $n, state: $s}
         + (if $t == "Issue"
-           then {labels: {totalCount: ($labels | length), nodes: [$labels[] | {name: .}]}}
+           then {status: (if $status == "" then null else {name: $status} end),
+                 labels: {totalCount: ($labels | length), nodes: [$labels[] | {name: .}]}}
            else {} end)
       )}}}' > "$state"
 }
@@ -104,22 +105,52 @@ set_state Issue OPEN '["ai:in-progress"]'
 decide
 check "skip: ai:ready removed while in progress is not notified" decision_is skip not_ready
 
-set_state Issue OPEN '["ai:ready", "ai:in-progress"]'
+set_state Issue OPEN '["ai:ready"]' 'In progress'
 decide
-check "notify: in progress exits 0" exit_is 0
-check "notify: in progress" decision_is notify busy
+check "notify: status In progress exits 0" exit_is 0
+check "notify: status In progress" decision_is notify busy
 
-set_state Issue OPEN '["ai:ready", "ai:in-review"]'
+set_state Issue OPEN '["ai:ready"]' 'In review'
 decide
-check "notify: in review" decision_is notify busy
+check "notify: status In review" decision_is notify busy
 
-set_state Issue OPEN '["ai:ready", "ai:in-progress", "ai:in-review"]'
+for status_name in Backlog Todo '' Draft 'In progress (old)' 'Not In review'; do
+  set_state Issue OPEN '["ai:ready"]' "$status_name"
+  decide
+  check "launch: status '${status_name:-none}'" decision_is launch ready
+done
+
+set_state Issue CLOSED '["ai:ready"]' 'In review'
 decide
-check "notify: in progress and in review" decision_is notify busy
+check "skip: closed issue with status In review is not notified" decision_is skip closed
+
+set_state Issue OPEN '["type:feature"]' 'In progress'
+decide
+check "skip: ai:ready removed with status In progress is not notified" decision_is skip not_ready
+
+# Transition from the label-based procedure.
+for status_name in '' Backlog Todo; do
+  set_state Issue OPEN '["ai:ready", "ai:in-progress"]' "$status_name"
+  decide
+  check "notify: legacy label in progress, status '${status_name:-none}'" decision_is notify busy
+
+  set_state Issue OPEN '["ai:ready", "ai:in-review"]' "$status_name"
+  decide
+  check "notify: legacy label in review, status '${status_name:-none}'" decision_is notify busy
+done
+
+set_state Issue OPEN '["ai:ready", "ai:in-progress", "ai:in-review"]' 'In progress'
+decide
+check "notify: legacy labels and status" decision_is notify busy
 
 set_state Issue OPEN '["ai:ready", "ai:in-progress-old", "x-ai:in-review"]'
 decide
 check "launch: similar label names do not count as busy" decision_is launch ready
+
+set_state Issue OPEN '["ai:ready"]' 'INJECTED_STATUS_$(touch INJECTED_FILE)'
+(cd "$work" && ISSUE_NUMBER="$issue" LABEL_NAME='ai:ready' "$launcher" decide "$state" > "$out" 2> "$err")
+check "launch: status name is not executed" test ! -e "$work/INJECTED_FILE"
+check "launch: status name is not printed" output_lacks "INJECTED_STATUS"
 
 set_state Issue OPEN '["ai:ready", "INJECTED_LABEL_$(touch INJECTED_FILE)"]'
 (cd "$work" && ISSUE_NUMBER="$issue" LABEL_NAME='ai:ready' "$launcher" decide "$state" > "$out" 2> "$err")
@@ -188,6 +219,16 @@ edit_state '.data.repository.issueOrPullRequest.labels.nodes = "x"'
 unavailable "label nodes not an array"
 
 set_state Issue OPEN '["ai:ready"]'
+edit_state 'del(.data.repository.issueOrPullRequest.status)'
+unavailable "status missing"
+
+for value in '"In progress"' 'false' '1' '[]' '{}' '{"name": null}' '{"name": 1}'; do
+  set_state Issue OPEN '["ai:ready"]'
+  edit_state --argjson v "$value" '.data.repository.issueOrPullRequest.status = $v'
+  unavailable "status $value"
+done
+
+set_state Issue OPEN '["ai:ready"]'
 edit_state '.data.repository.issueOrPullRequest = "x"'
 unavailable "issue not an object"
 
@@ -231,8 +272,11 @@ done
 
 notice busy
 check "notice busy: states in progress or in review" body_has "実装中またはレビュー待ち"
-check "notice busy: names the labels" out_jq '.body | contains("`ai:in-progress`") and contains("`ai:in-review`")'
+check "notice busy: names the statuses" body_has "ステータスが In progress または In review"
+check "notice busy: names the legacy labels" out_jq '.body | contains("旧ラベル `ai:in-progress`・`ai:in-review`")'
 check "notice busy: tells how to resume" out_jq '.body | contains("中断している場合に限り") and contains("`ai:ready` を付け直す")'
+check "notice busy: changes the status before resuming" body_has "ステータスを In progress・In review 以外の open の値（例: Todo）へ変更し"
+check "notice busy: removes remaining legacy labels" body_has '旧ラベル `ai:in-progress`・`ai:in-review` が残っていれば外した'
 
 notice state_unavailable
 check "notice state_unavailable: reason" body_has "Issueの状態を取得できなかった"

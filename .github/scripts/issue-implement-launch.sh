@@ -33,17 +33,24 @@ decide() {
       | $l != null and ($l.nodes | type) == "array"
         and $l.totalCount == ($l.nodes | length)
         and all($l.nodes[]; (.name | type) == "string");
+    # A null status means the issue has none, while a missing key means it was not fetched.
+    def known_status:
+      has("status") and (.status == null or (.status.name | type) == "string");
     try (
       (try (if .errors == null then .data.repository.issueOrPullRequest else null end) catch null) as $t
       | if ($t | type) != "object" or $t.number != $number then result("fail"; "state_unavailable")
         elif $t.__typename == "PullRequest" then result("skip"; "pull_request")
-        elif $t.__typename != "Issue" or ($t.state | IN("OPEN", "CLOSED") | not) or ($t | known_labels | not)
+        elif $t.__typename != "Issue" or ($t.state | IN("OPEN", "CLOSED") | not)
+            or ($t | known_status and known_labels | not)
           then result("fail"; "state_unavailable")
         else
           [$t.labels.nodes[].name] as $names
           | if $t.state == "CLOSED" then result("skip"; "closed")
             elif ($names | index("ai:ready")) == null then result("skip"; "not_ready")
-            elif any($names[]; IN("ai:in-progress", "ai:in-review")) then result("notify"; "busy")
+            elif ($t.status.name | IN("In progress", "In review"))
+              # Work started before the move to statuses is marked only by these labels.
+              or any($names[]; IN("ai:in-progress", "ai:in-review"))
+              then result("notify"; "busy")
             else result("launch"; "ready") end
         end
     ) catch result("fail"; "state_unavailable")
@@ -85,8 +92,8 @@ notice() {
   jq -cn --arg reason "$reason" '
     {
       busy: [
-        "実装中またはレビュー待ち（`ai:in-progress` または `ai:in-review` が付与済み）のため、Issue自律実装のRoutineを起動しなかった。",
-        "再開する場合は、Routineの実行一覧で実装セッションの状態を確認し、中断している場合に限り、`ai:in-progress`・`ai:in-review` を外してから `ai:ready` を付け直す。"
+        "実装中またはレビュー待ち（ステータスが In progress または In review、もしくは旧ラベル `ai:in-progress`・`ai:in-review` が付与済み）のため、Issue自律実装のRoutineを起動しなかった。",
+        "再開する場合は、Routineの実行一覧で実装セッションの状態を確認し、中断している場合に限り、Issueのステータスを In progress・In review 以外の open の値（例: Todo）へ変更し、旧ラベル `ai:in-progress`・`ai:in-review` が残っていれば外したうえで、`ai:ready` を付け直す。"
       ],
       state_unavailable: [
         "起動の可否の判定に要するIssueの状態を取得できなかったため、Issue自律実装のRoutineを起動しなかった。",
