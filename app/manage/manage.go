@@ -12,6 +12,7 @@ func Register(session commandSession, appID string) error {
 	log.Printf("Registering commands...\n")
 	commands := []*discordgo.ApplicationCommand{
 		poll.GetNativePollCommand(),
+		poll.CreateMessageCommand(),
 		poll.EndMessageCommand(),
 		poll.EndSlashCommand(),
 		poll.DeleteMessageCommand(),

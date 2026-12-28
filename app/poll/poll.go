@@ -83,27 +83,21 @@ func parsePollOptions(interaction *discordgo.Interaction, i18n I18n, now time.Ti
 	if title == "" {
 		title = i18n.DefaultTitle
 	}
-	// Get number of days (default: 7)
-	numDays := 7
+	numDays := defaultNumDays
 	if d, ok := optMap["days"]; ok {
 		numDays = int(d.IntValue())
-		if numDays < 2 {
-			numDays = 2
-		} else if numDays > 7 {
-			numDays = 7
+		if numDays < minNumDays {
+			numDays = minNumDays
+		} else if numDays > maxNumDays {
+			numDays = maxNumDays
 		}
 	}
 	// judgement start date
 	now = now.In(timezone)
-	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, timezone)
+	start := midnight(now)
 	if date, ok := optMap["start-date"]; ok {
-		yearDate := fmt.Sprintf("%d/%s", now.Year(), date.StringValue())
-		yd, err := time.ParseInLocation("2006/01/02", yearDate, timezone)
-		if err == nil {
-			if start.After(yd) {
-				yd = yd.AddDate(1, 0, 0)
-			}
-			start = yd
+		if upcoming, err := parseUpcomingDate(date.StringValue(), now); err == nil {
+			start = upcoming
 		}
 	}
 	return &pollOptions{
@@ -112,6 +106,17 @@ func parsePollOptions(interaction *discordgo.Interaction, i18n I18n, now time.Ti
 		NumDays: numDays,
 		OptMap:  optMap,
 	}, nil
+}
+
+func parseUpcomingDate(monthDay string, now time.Time) (time.Time, error) {
+	date, err := time.ParseInLocation("2006/01/02", fmt.Sprintf("%d/%s", now.Year(), monthDay), now.Location())
+	if err != nil {
+		return time.Time{}, err
+	}
+	if midnight(now).After(date) {
+		date = date.AddDate(1, 0, 0)
+	}
+	return date, nil
 }
 
 func buildMessageURL(guildID, channelID, messageID string) string {
@@ -134,12 +139,15 @@ func finalCandidateDay(start time.Time, numDays int) time.Time {
 }
 
 func resolvePollEventSchedule(opts *pollOptions) (start, end time.Time, err error) {
-	finalDay := finalCandidateDay(opts.Start, opts.NumDays)
+	return resolveEventWindow(finalCandidateDay(opts.Start, opts.NumDays), pollTimeOption(opts, "start-time"), pollTimeOption(opts, "end-time"))
+}
+
+func resolveEventWindow(finalDay time.Time, startTime, endTime string) (start, end time.Time, err error) {
 	endOfDay := time.Date(finalDay.Year(), finalDay.Month(), finalDay.Day(), 23, 59, 59, 0, finalDay.Location())
-	if start, err = atClock(finalDay, pollTimeOption(opts, "start-time"), finalDay); err != nil {
+	if start, err = atClock(finalDay, startTime, finalDay); err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	if end, err = atClock(finalDay, pollTimeOption(opts, "end-time"), endOfDay); err != nil {
+	if end, err = atClock(finalDay, endTime, endOfDay); err != nil {
 		return time.Time{}, time.Time{}, err
 	}
 	if !start.Before(end) {

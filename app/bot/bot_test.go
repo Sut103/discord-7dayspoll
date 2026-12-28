@@ -143,6 +143,19 @@ func TestResolveCommandKind_PollEdit(t *testing.T) {
 	}
 }
 
+func TestResolveCommandKind_PollCreate(t *testing.T) {
+	gotKind, gotOk := resolveCommandKind("Create Poll")
+	if !gotOk {
+		t.Fatalf("resolveCommandKind(%q) ok = false, want true", "Create Poll")
+	}
+	if gotKind != commandKindCreatePollMessage {
+		t.Fatalf("resolveCommandKind(%q) kind = %q, want %q", "Create Poll", gotKind, commandKindCreatePollMessage)
+	}
+	if kind, ok := resolveAutocompleteKind("Create Poll"); ok {
+		t.Errorf("resolveAutocompleteKind(%q) = %q, want no match", "Create Poll", kind)
+	}
+}
+
 func TestResolveAutocompleteKind(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -223,6 +236,8 @@ func TestResolveModalKind(t *testing.T) {
 		wantOk   bool
 	}{
 		{name: "edit event modal", customID: "poll-edit:222222222222222222", wantKind: modalKindEditEvent, wantOk: true},
+		{name: "current edit event modal", customID: "poll-edit:v3:222222222222222222:0123456789abcdef0123456789abcdef01234567", wantKind: modalKindEditEvent, wantOk: true},
+		{name: "create poll modal", customID: "poll-create", wantKind: modalKindCreatePoll, wantOk: true},
 		{name: "unrelated modal is not ok", customID: "other:modal:1", wantOk: false},
 		{name: "empty custom ID is not ok", customID: "", wantOk: false},
 	}

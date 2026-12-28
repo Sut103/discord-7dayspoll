@@ -23,7 +23,9 @@ func NewBot(token string) *Bot {
 }
 
 const (
-	commandKindNative         = "native"
+	commandKindNative            = "native"
+	commandKindCreatePollMessage = "create-poll-message"
+
 	commandKindEndPollMessage = "end-poll-message"
 	commandKindEndPollSlash   = "end-poll-slash"
 
@@ -39,7 +41,8 @@ const (
 
 	componentKindDeletePoll = "delete-poll"
 
-	modalKindEditEvent = "edit-event"
+	modalKindEditEvent  = "edit-event"
+	modalKindCreatePoll = "create-poll"
 )
 
 // resolveCommandKind is pure: no discordgo dependency.
@@ -47,6 +50,8 @@ func resolveCommandKind(name string) (kind string, ok bool) {
 	switch name {
 	case "poll":
 		return commandKindNative, true
+	case "Create Poll":
+		return commandKindCreatePollMessage, true
 	case "End Poll":
 		return commandKindEndPollMessage, true
 	case "poll-end":
@@ -88,6 +93,9 @@ func resolveModalKind(customID string) (kind string, ok bool) {
 	if poll.IsEditModal(customID) {
 		return modalKindEditEvent, true
 	}
+	if poll.IsCreateModal(customID) {
+		return modalKindCreatePoll, true
+	}
 	return "", false
 }
 
@@ -127,6 +135,8 @@ func handleModal(s *discordgo.Session, i *discordgo.InteractionCreate) error {
 	switch kind {
 	case modalKindEditEvent:
 		return poll.HandleEditModal(s, i.Interaction, s.State.User.ID)
+	case modalKindCreatePoll:
+		return poll.HandleCreateModal(s, i.Interaction)
 	}
 	return nil
 }
@@ -161,6 +171,8 @@ func botHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	switch kind {
 	case commandKindNative:
 		err = poll.NativePoll(s, i.Interaction)
+	case commandKindCreatePollMessage:
+		err = poll.CreateFromMessage(s, i.Interaction)
 	case commandKindEndPollMessage:
 		err = poll.EndFromMessage(s, i.Interaction)
 	case commandKindEndPollSlash:
