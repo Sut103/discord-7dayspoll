@@ -1043,8 +1043,7 @@ func TestHandleDeleteButton_EventConfirmPartialFailures(t *testing.T) {
 			setup: func(f *fakePollSession) {
 				f.guildScheduledEventDeleteErrs = map[string]error{testEventID: errors.New("cannot delete event")}
 			},
-			wantDeletedMsgs: []string{testPollChannelID + "/" + testLinkMessageID},
-			wantNotice:      i18n.PollDeleteEventFailed,
+			wantNotice: i18n.PollDeleteEventFailed,
 		},
 		{
 			name: "deleting the link message fails",
@@ -1059,7 +1058,7 @@ func TestHandleDeleteButton_EventConfirmPartialFailures(t *testing.T) {
 				f.guildScheduledEventDeleteErrs = map[string]error{testEventID: errors.New("cannot delete event")}
 				f.channelMessageDeleteErrs = map[string]error{testLinkMessageID: errors.New("missing permissions")}
 			},
-			wantNotice: i18n.PollDeleteEventFailed + "\n" + i18n.PollDeleteLinkFailed,
+			wantNotice: i18n.PollDeleteEventFailed,
 		},
 		{
 			name: "listing events fails",

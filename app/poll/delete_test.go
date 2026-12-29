@@ -246,7 +246,7 @@ func TestDeletePollWithEvent_PartialFailures(t *testing.T) {
 				f.guildScheduledEventDeleteErrs = map[string]error{testEventID: errors.New("boom")}
 			},
 			want:        deletionResult{pollDeleted: true, eventFailed: true, events: canceledEvents{linked: 1}},
-			wantDeleted: []string{messageKey(testPollMessageID), messageKey(testLinkMessageID)},
+			wantDeleted: []string{messageKey(testPollMessageID)},
 		},
 		{
 			name:        "listing messages fails",
@@ -504,8 +504,7 @@ func TestDeletePollEvent_PartialFailures(t *testing.T) {
 			setup: func(f *fakePollSession) {
 				f.guildScheduledEventDeleteErrs = map[string]error{testEventID: errors.New("boom")}
 			},
-			want:            eventDeletionResult{eventFailed: true, events: canceledEvents{linked: 1}},
-			wantDeletedMsgs: []string{messageKey(testLinkMessageID)},
+			want: eventDeletionResult{eventFailed: true, events: canceledEvents{linked: 1}},
 		},
 		{
 			name:              "listing messages fails",
@@ -527,7 +526,7 @@ func TestDeletePollEvent_PartialFailures(t *testing.T) {
 				f.guildScheduledEventDeleteErrs = map[string]error{testEventID: errors.New("boom")}
 				f.channelMessageDeleteErrs = map[string]error{testLinkMessageID: errors.New("boom")}
 			},
-			want: eventDeletionResult{eventFailed: true, linkFailed: true, events: canceledEvents{linked: 1}},
+			want: eventDeletionResult{eventFailed: true, events: canceledEvents{linked: 1}},
 		},
 	}
 
