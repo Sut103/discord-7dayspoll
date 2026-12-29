@@ -91,6 +91,8 @@ While the poll is still open, pressing the confirmation button deletes the poll 
 
 After the poll has ended, pressing the confirmation button deletes only the linked scheduled event and the message that links to the event; the poll message and its results remain. If the ended poll has no linked event, nothing is deleted.
 
+If a linked event cannot be deleted, the message that links to that event remains so that the event can still be reached from the channel, and the reply asks you to delete the event manually. The same applies when, before the poll ends, the linked event cannot be looked up after the poll message is deleted. If you cancel again after the poll has ended and the event is deleted, the remaining message is deleted too.
+
 Whenever the confirmation button deletes the poll message or a linked event, the bot posts an announcement in the poll's channel. It names the poll's title, when the poll was posted, and the member who canceled it. Before the poll ends, it also says the poll was withdrawn; after the poll has ended, it links to the poll message, which remains with its results. If the poll message was deleted but no linked event was, the announcement only says the poll was withdrawn. The announcement never notifies anyone through mentions. If it cannot be posted (for example, because the bot cannot send messages in the channel), the deletion still stands and the reply to the member who canceled says the announcement was not posted.
 
 Only the member who created the poll can cancel its event. Unlike ending a poll, the "Manage Messages" permission does not allow canceling someone else's event. `/poll-cancel` only accepts a message in the channel you run it from.
