@@ -58,13 +58,13 @@ func deletePollEvent(session pollSession, guildID string, pollMessage *discordgo
 	}
 
 	var result eventDeletionResult
-	eventIDs, canceled, err := deleteEvents(session, guildID, events)
-	result.events = canceled
+	deletion, err := deleteEvents(session, guildID, events)
+	result.events = deletion.canceled
 	if err != nil {
 		log.Println("Failed to delete the poll's scheduled event:", err)
 		result.eventFailed = true
 	}
-	if err := deleteEventLinks(session, guildID, pollMessage, botUserID, eventIDs); err != nil {
+	if err := deleteEventLinks(session, guildID, pollMessage, botUserID, deletion); err != nil {
 		log.Println("Failed to delete the poll's event link message:", err)
 		result.linkFailed = true
 	}
@@ -92,50 +92,92 @@ func deletePollWithEvent(session pollSession, guildID string, pollMessage *disco
 	}
 	result := deletionResult{pollDeleted: true}
 
-	eventIDs, canceled, err := deleteLinkedEvents(session, guildID, pollMessage, botUserID)
-	result.events = canceled
+	deletion, err := deleteLinkedEvents(session, guildID, pollMessage, botUserID)
+	result.events = deletion.canceled
 	if err != nil {
 		log.Println("Failed to delete the poll's scheduled event:", err)
 		result.eventFailed = true
 	}
-	if err := deleteEventLinks(session, guildID, pollMessage, botUserID, eventIDs); err != nil {
+	if err := deleteEventLinks(session, guildID, pollMessage, botUserID, deletion); err != nil {
 		log.Println("Failed to delete the poll's event link message:", err)
 		result.linkFailed = true
 	}
 	return result
 }
 
-func deleteLinkedEvents(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string) ([]string, canceledEvents, error) {
+// Links to events that may still exist are kept so the organizer and participants can still
+// reach those events from the channel.
+type eventDeletion struct {
+	eventIDs      []string
+	canceled      canceledEvents
+	remaining     map[string]bool
+	eventsUnknown bool
+}
+
+func (d eventDeletion) keepsLink(message *discordgo.Message, guildID string) bool {
+	eventID, ok := parseEventURL(message.Content, guildID)
+	return ok && (d.eventsUnknown || d.remaining[eventID])
+}
+
+func (d eventDeletion) keepsEveryLink() bool {
+	if d.eventsUnknown {
+		return true
+	}
+	if len(d.eventIDs) == 0 {
+		return false
+	}
+	for _, id := range d.eventIDs {
+		if !d.remaining[id] {
+			return false
+		}
+	}
+	return true
+}
+
+func deleteLinkedEvents(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string) (eventDeletion, error) {
 	events, err := linkedEvents(session, guildID, pollMessage, botUserID)
 	if err != nil {
-		return nil, canceledEvents{}, err
+		return eventDeletion{eventsUnknown: true}, err
 	}
 	return deleteEvents(session, guildID, events)
 }
 
-func deleteEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent) ([]string, canceledEvents, error) {
-	eventIDs := make([]string, 0, len(events))
-	canceled := canceledEvents{linked: len(events)}
+func deleteEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent) (eventDeletion, error) {
+	deletion := eventDeletion{
+		eventIDs:  make([]string, 0, len(events)),
+		canceled:  canceledEvents{linked: len(events)},
+		remaining: make(map[string]bool),
+	}
 	var errs []error
 	for _, event := range events {
-		eventIDs = append(eventIDs, event.ID)
+		deletion.eventIDs = append(deletion.eventIDs, event.ID)
 		if err := session.GuildScheduledEventDelete(guildID, event.ID); err != nil {
 			errs = append(errs, err)
+			if !isDiscordNotFoundError(err, unknownScheduledEventErrorCode) {
+				deletion.remaining[event.ID] = true
+			}
 			continue
 		}
-		canceled.deleted = append(canceled.deleted, event)
+		deletion.canceled.deleted = append(deletion.canceled.deleted, event)
 	}
-	return eventIDs, canceled, errors.Join(errs...)
+	return deletion, errors.Join(errs...)
 }
 
-func deleteEventLinks(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string, eventIDs []string) error {
+func deleteEventLinks(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string, deletion eventDeletion) error {
 	messages, err := session.ChannelMessages(pollMessage.ChannelID, scanLimit, "", "", pollMessage.ID)
 	if err != nil {
+		if deletion.keepsEveryLink() {
+			log.Println("Failed to fetch messages around the poll; every event link is kept anyway:", err)
+			return nil
+		}
 		return err
 	}
 
 	var errs []error
-	for _, link := range eventLinks(messages, guildID, pollMessage, botUserID, eventIDs) {
+	for _, link := range eventLinks(messages, guildID, pollMessage, botUserID, deletion.eventIDs) {
+		if deletion.keepsLink(link, guildID) {
+			continue
+		}
 		if err := session.ChannelMessageDelete(pollMessage.ChannelID, link.ID); err != nil {
 			errs = append(errs, err)
 		}
