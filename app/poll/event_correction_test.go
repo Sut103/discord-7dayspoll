@@ -3,6 +3,7 @@ package poll
 import (
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,7 @@ func newEnglishResultPoll(votes ...int) *discordgo.Poll {
 func newFinalizedPollMessage(id string) *discordgo.Message {
 	message := newDeletablePollMessage()
 	message.ID = id
+	message.Timestamp = time.Date(2025, time.August, 31, 11, 0, 0, 0, time.UTC)
 	message.Poll = newResultPoll(0, 3, 1, 5)
 	return message
 }
@@ -1352,5 +1354,126 @@ func TestCorrectEventsOnStartup_LinkFetchErrorIsReturnedWithoutLocationFallback(
 	}
 	if want := []string{healthyEventID}; !reflect.DeepEqual(gotEdited, want) {
 		t.Fatalf("edited events = %v, want only %v", gotEdited, want)
+	}
+}
+
+func snowflakeAt(createdAt time.Time) string {
+	const discordEpochMillis = 1420070400000
+	return strconv.FormatInt((createdAt.UnixMilli()-discordEpochMillis)<<22, 10)
+}
+
+func TestCorrectEvents_ConfirmsCandidateDayAsCreatedAfterEventDateChange(t *testing.T) {
+	tokyo := mustLoadLocation(t, "Asia/Tokyo")
+	inTokyo := func(y int, m time.Month, d, hour, min, sec int) time.Time {
+		return time.Date(y, m, d, hour, min, sec, 0, tokyo)
+	}
+	inUTC := func(y int, m time.Month, d, hour, min, sec int) time.Time {
+		return time.Date(y, m, d, hour, min, sec, 0, time.UTC)
+	}
+
+	tests := []struct {
+		name       string
+		english    bool
+		idOnly     bool
+		createdAt  time.Time
+		firstDay   time.Time
+		numDays    int
+		votedDay   int
+		eventStart time.Time
+		eventEnd   time.Time
+		now        time.Time
+		wantStart  time.Time
+		wantEnd    time.Time
+	}{
+		{name: "year-crossing poll moved within the old year",
+			createdAt: inTokyo(2026, 12, 28, 10, 0, 0), firstDay: inTokyo(2026, 12, 28, 0, 0, 0), numDays: 7, votedDay: 4,
+			eventStart: inTokyo(2026, 12, 31, 19, 0, 0), eventEnd: inTokyo(2026, 12, 31, 21, 0, 0), now: inTokyo(2026, 12, 30, 12, 0, 0),
+			wantStart: inTokyo(2027, 1, 1, 19, 0, 0), wantEnd: inTokyo(2027, 1, 1, 21, 0, 0)},
+		{name: "poll moved to the following year",
+			createdAt: inTokyo(2026, 5, 28, 10, 0, 0), firstDay: inTokyo(2026, 5, 28, 0, 0, 0), numDays: 7, votedDay: 3,
+			eventStart: inTokyo(2027, 5, 20, 0, 0, 0), eventEnd: inTokyo(2027, 5, 20, 23, 59, 59), now: inTokyo(2026, 5, 30, 12, 0, 0),
+			wantStart: inTokyo(2026, 5, 31, 0, 0, 0), wantEnd: inTokyo(2026, 5, 31, 23, 59, 59)},
+		{name: "english poll moved to a month before the candidates", english: true,
+			createdAt: inUTC(2026, 12, 28, 10, 0, 0), firstDay: inUTC(2026, 12, 28, 0, 0, 0), numDays: 7, votedDay: 5,
+			eventStart: inUTC(2026, 11, 15, 18, 0, 0), eventEnd: inUTC(2026, 11, 15, 20, 0, 0), now: inUTC(2026, 12, 30, 12, 0, 0),
+			wantStart: inUTC(2027, 1, 2, 18, 0, 0), wantEnd: inUTC(2027, 1, 2, 20, 0, 0)},
+		{name: "poll starting about a year ahead moved before its candidates",
+			createdAt: inTokyo(2026, 12, 29, 10, 0, 0), firstDay: inTokyo(2027, 12, 28, 0, 0, 0), numDays: 7, votedDay: 0,
+			eventStart: inTokyo(2027, 3, 1, 19, 0, 0), eventEnd: inTokyo(2027, 3, 1, 21, 0, 0), now: inTokyo(2026, 12, 30, 12, 0, 0),
+			wantStart: inTokyo(2027, 12, 28, 19, 0, 0), wantEnd: inTokyo(2027, 12, 28, 21, 0, 0)},
+		{name: "today's poll posted after midnight and moved later",
+			createdAt: inTokyo(2027, 1, 1, 0, 0, 1), firstDay: inTokyo(2026, 12, 31, 0, 0, 0), numDays: 7, votedDay: 1,
+			eventStart: inTokyo(2027, 2, 10, 19, 0, 0), eventEnd: inTokyo(2027, 2, 10, 21, 0, 0), now: inTokyo(2027, 1, 1, 8, 0, 0),
+			wantStart: inTokyo(2027, 1, 1, 19, 0, 0), wantEnd: inTokyo(2027, 1, 1, 21, 0, 0)},
+		{name: "english leap day poll moved to the next year", english: true,
+			createdAt: inUTC(2027, 3, 1, 10, 0, 0), firstDay: inUTC(2028, 2, 26, 0, 0, 0), numDays: 7, votedDay: 3,
+			eventStart: inUTC(2029, 1, 10, 19, 0, 0), eventEnd: inUTC(2029, 1, 10, 21, 0, 0), now: inUTC(2027, 3, 5, 12, 0, 0),
+			wantStart: inUTC(2028, 2, 29, 19, 0, 0), wantEnd: inUTC(2028, 2, 29, 21, 0, 0)},
+		{name: "japanese poll created when UTC is still in the old year",
+			createdAt: inUTC(2026, 12, 31, 15, 30, 0), firstDay: inTokyo(2027, 12, 31, 0, 0, 0), numDays: 7, votedDay: 0,
+			eventStart: inTokyo(2027, 6, 1, 19, 0, 0), eventEnd: inTokyo(2027, 6, 1, 21, 0, 0), now: inTokyo(2027, 1, 1, 1, 0, 0),
+			wantStart: inTokyo(2027, 12, 31, 19, 0, 0), wantEnd: inTokyo(2027, 12, 31, 21, 0, 0)},
+		{name: "english poll created when Tokyo is already in the new year", english: true,
+			createdAt: inUTC(2026, 12, 31, 20, 0, 0), firstDay: inUTC(2026, 12, 31, 0, 0, 0), numDays: 7, votedDay: 0,
+			eventStart: inUTC(2027, 1, 20, 19, 0, 0), eventEnd: inUTC(2027, 1, 20, 23, 0, 0), now: inUTC(2026, 12, 31, 21, 0, 0),
+			wantStart: inUTC(2026, 12, 31, 21, 1, 0), wantEnd: inUTC(2026, 12, 31, 23, 0, 0)},
+		{name: "creation time is taken from the message ID when the timestamp is missing", idOnly: true,
+			createdAt: inTokyo(2026, 12, 28, 10, 0, 0), firstDay: inTokyo(2026, 12, 28, 0, 0, 0), numDays: 7, votedDay: 4,
+			eventStart: inTokyo(2026, 12, 31, 19, 0, 0), eventEnd: inTokyo(2026, 12, 31, 21, 0, 0), now: inTokyo(2026, 12, 30, 12, 0, 0),
+			wantStart: inTokyo(2027, 1, 1, 19, 0, 0), wantEnd: inTokyo(2027, 1, 1, 21, 0, 0)},
+	}
+
+	paths := []struct {
+		name    string
+		correct func(fake *fakePollSession, now time.Time) error
+	}{
+		{"result message", func(fake *fakePollSession, now time.Time) error {
+			return correctEventsFromResultMessage(fake, newPollResultMessage(), testBotUserID, now)
+		}},
+		{"startup scan", func(fake *fakePollSession, now time.Time) error {
+			return correctEventsOnStartup(fake, []string{testGuildID}, testBotUserID, now)
+		}},
+	}
+
+	for _, tt := range tests {
+		for _, path := range paths {
+			t.Run(tt.name+"/"+path.name, func(t *testing.T) {
+				i18n, wantName := GetI18n(discordgo.Japanese), "懇親会"
+				if tt.english {
+					i18n, wantName = GetI18n(discordgo.EnglishUS), "Team dinner"
+				}
+				pollMessage := newFinalizedPollMessage(testPollMessageID)
+				pollMessage.Timestamp = tt.createdAt
+				if tt.idOnly {
+					pollMessage.ID = snowflakeAt(tt.createdAt)
+					pollMessage.Timestamp = time.Time{}
+				}
+				pollMessage.Poll = newCandidatePoll(i18n, tt.firstDay, tt.numDays, tt.votedDay)
+				pollMessage.Poll.Results.Finalized = true
+
+				messageURL := buildMessageURL(testGuildID, testPollChannelID, pollMessage.ID)
+				event := newVotingEvent(t, testEventID, messageURL)
+				if tt.english {
+					event = newEnglishVotingEvent(t, testEventID, messageURL)
+				}
+				event.ScheduledStartTime, event.ScheduledEndTime = tt.eventStart, ptrTime(tt.eventEnd)
+				fake := &fakePollSession{
+					channelMessageResult:       pollMessage,
+					guildScheduledEventsResult: []*discordgo.GuildScheduledEvent{event},
+				}
+
+				if err := path.correct(fake, tt.now); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+
+				if len(fake.guildScheduledEventEdits) != 1 {
+					t.Fatalf("edits = %+v, want exactly one", fake.guildScheduledEventEdits)
+				}
+				assertEdit(t, fake.guildScheduledEventEdits[0], testGuildID, testEventID, wantName, tt.wantStart, tt.wantEnd)
+				if len(fake.channelMessageSendComplexArgs) != 1 {
+					t.Errorf("posted %d channel messages, want exactly 1 schedule notice", len(fake.channelMessageSendComplexArgs))
+				}
+			})
+		}
 	}
 }
