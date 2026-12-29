@@ -41,9 +41,9 @@ func TestResolveConfirmedDay(t *testing.T) {
 	}
 
 	tests := []struct {
-		name       string
-		poll       *discordgo.Poll
-		i18n       I18n
+		name      string
+		poll      *discordgo.Poll
+		i18n      I18n
 		createdAt time.Time
 		now       time.Time
 		want      time.Time
@@ -94,7 +94,7 @@ func TestResolveConfirmedDay(t *testing.T) {
 			{"02/28 (Sat)", 1}, {"02/29 (Sun)", 5}, {"03/01 (Sun)", 0},
 		}), en, day(2026, 2, 20), day(2026, 2, 20), day(2026, 2, 28), true},
 		{"choice whose weekday does not match its date is excluded", newPollWithVotes([]answerVotes{
-			{"08/28 (Thu)", 1}, {"08/29 (Sat)", 5},
+			{"08/28 (Thu)", 1}, {"08/29 (Sun)", 5},
 		}), en, createdAt, day(2025, 8, 25), day(2025, 8, 28), true},
 	}
 
