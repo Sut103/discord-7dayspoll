@@ -36,7 +36,7 @@ func correctEventsFromResultMessage(session pollSession, message *discordgo.Mess
 	if err != nil {
 		return err
 	}
-	settings, err := correctScheduledEvents(session, message.GuildID, events, pollMessage.Poll, now, map[string]bool{})
+	settings, err := correctScheduledEvents(session, message.GuildID, events, pollMessage, now, map[string]bool{})
 	announceEventSettings(session, pollMessage.ChannelID, settings)
 	return err
 }
@@ -95,7 +95,7 @@ func correctLinkedEventsOnce(session pollSession, guildID string, events []*disc
 	if err != nil {
 		return err
 	}
-	settings, err := correctScheduledEvents(session, guildID, matched, pollMessage.Poll, now, corrected)
+	settings, err := correctScheduledEvents(session, guildID, matched, pollMessage, now, corrected)
 	announceEventSettings(session, pollMessage.ChannelID, settings)
 	return err
 }
@@ -106,7 +106,7 @@ type eventSetting struct {
 	i18n  I18n
 }
 
-func correctScheduledEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, p *discordgo.Poll, now time.Time, corrected map[string]bool) ([]eventSetting, error) {
+func correctScheduledEvents(session pollSession, guildID string, events []*discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, now time.Time, corrected map[string]bool) ([]eventSetting, error) {
 	if corrected == nil {
 		corrected = map[string]bool{}
 	}
@@ -116,7 +116,7 @@ func correctScheduledEvents(session pollSession, guildID string, events []*disco
 		if event == nil || event.Status != discordgo.GuildScheduledEventStatusScheduled || corrected[event.ID] {
 			continue
 		}
-		setting, err := correctLatestEvent(session, guildID, event.ID, p, now)
+		setting, err := correctLatestEvent(session, guildID, event.ID, pollMessage, now)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -129,7 +129,7 @@ func correctScheduledEvents(session pollSession, guildID string, events []*disco
 	return settings, errors.Join(errs...)
 }
 
-func correctLatestEvent(session pollSession, guildID, eventID string, p *discordgo.Poll, now time.Time) (*eventSetting, error) {
+func correctLatestEvent(session pollSession, guildID, eventID string, pollMessage *discordgo.Message, now time.Time) (*eventSetting, error) {
 	unlock := scheduledEventLocks.lock(eventID)
 	defer unlock()
 	event, err := session.GuildScheduledEvent(guildID, eventID, false)
@@ -142,10 +142,10 @@ func correctLatestEvent(session pollSession, guildID, eventID string, p *discord
 	if event == nil || event.Status != discordgo.GuildScheduledEventStatusScheduled {
 		return nil, nil
 	}
-	return correctEvent(session, guildID, event, p, now)
+	return correctEvent(session, guildID, event, pollMessage, now)
 }
 
-func correctEvent(session pollSession, guildID string, event *discordgo.GuildScheduledEvent, p *discordgo.Poll, now time.Time) (*eventSetting, error) {
+func correctEvent(session pollSession, guildID string, event *discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, now time.Time) (*eventSetting, error) {
 	parsed, ok, err := parseVotingEventTitle(event.Name)
 	if err != nil || !ok {
 		return nil, err
@@ -154,7 +154,7 @@ func correctEvent(session pollSession, guildID string, event *discordgo.GuildSch
 		Name: correctedEventName(parsed),
 	}
 	var setting *eventSetting
-	if confirmedDay, ok := resolveConfirmedDay(p, parsed.I18n, event.ScheduledStartTime, parsed.Location, now); ok {
+	if confirmedDay, ok := resolvePollConfirmedDay(pollMessage, parsed, now); ok {
 		start, end := resolveCorrectedEventTimes(confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime, now)
 		// Discord rejects an event whose start is not before its end.
 		if start.Before(end) {
@@ -172,6 +172,24 @@ func correctEvent(session pollSession, guildID string, event *discordgo.GuildSch
 		return nil, err
 	}
 	return setting, nil
+}
+
+// The event's start may have been moved during voting, so only the poll message's
+// creation time, which never changes, can anchor the candidates' years.
+func resolvePollConfirmedDay(pollMessage *discordgo.Message, parsed votingEventTitle, now time.Time) (time.Time, bool) {
+	createdAt, ok := pollMessageCreatedAt(pollMessage)
+	if !ok {
+		return time.Time{}, false
+	}
+	return resolveConfirmedDay(pollMessage.Poll, parsed.I18n, createdAt, parsed.Location, now)
+}
+
+func pollMessageCreatedAt(pollMessage *discordgo.Message) (time.Time, bool) {
+	if !pollMessage.Timestamp.IsZero() {
+		return pollMessage.Timestamp, true
+	}
+	createdAt, err := discordgo.SnowflakeTimestamp(pollMessage.ID)
+	return createdAt, err == nil
 }
 
 // Discord requires a non-blank name, and an empty Name is omitted from the edit, leaving the prefix.

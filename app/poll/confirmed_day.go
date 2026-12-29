@@ -2,15 +2,17 @@ package poll
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-func resolveConfirmedDay(p *discordgo.Poll, i18n I18n, eventStart time.Time, location *time.Location, now time.Time) (time.Time, bool) {
+func resolveConfirmedDay(p *discordgo.Poll, i18n I18n, createdAt time.Time, location *time.Location, now time.Time) (time.Time, bool) {
 	var confirmed time.Time
 	found := false
-	for _, day := range topVotedDays(p, i18n, eventStart, location) {
+	for _, day := range topVotedDays(p, i18n, createdAt, location) {
 		if endOfDay(day).Before(now) {
 			continue
 		}
@@ -22,7 +24,7 @@ func resolveConfirmedDay(p *discordgo.Poll, i18n I18n, eventStart time.Time, loc
 	return confirmed, found
 }
 
-func topVotedDays(p *discordgo.Poll, i18n I18n, eventStart time.Time, location *time.Location) []time.Time {
+func topVotedDays(p *discordgo.Poll, i18n I18n, createdAt time.Time, location *time.Location) []time.Time {
 	if p == nil || p.Results == nil {
 		return nil
 	}
@@ -34,7 +36,6 @@ func topVotedDays(p *discordgo.Poll, i18n I18n, eventStart time.Time, location *
 		}
 	}
 
-	startInLocation := eventStart.In(location)
 	var days []time.Time
 	var counts []int
 	maxVotes := 0
@@ -42,7 +43,7 @@ func topVotedDays(p *discordgo.Poll, i18n I18n, eventStart time.Time, location *
 		if answer.Media == nil || answer.Media.Text == i18n.Absence {
 			continue
 		}
-		day, ok := parseChoiceDay(answer.Media.Text, startInLocation, location)
+		day, ok := parseChoiceDay(answer.Media.Text, i18n, createdAt, location)
 		if !ok {
 			continue
 		}
@@ -66,20 +67,32 @@ func topVotedDays(p *discordgo.Poll, i18n I18n, eventStart time.Time, location *
 	return top
 }
 
-func parseChoiceDay(choice string, eventStart time.Time, location *time.Location) (time.Time, bool) {
+// Every candidate lies between the day before the poll was posted and a year and
+// a week after it. Within that range a month and day occurs at most twice, a year
+// apart and on different weekdays, so the weekday tells the candidate's year apart.
+func parseChoiceDay(choice string, i18n I18n, createdAt time.Time, location *time.Location) (time.Time, bool) {
+	monthDay, rest, found := strings.Cut(choice, " (")
+	label, closed := strings.CutSuffix(rest, ")")
+	weekday := slices.Index(i18n.Weekdays, label)
+	if !found || !closed || weekday < 0 {
+		return time.Time{}, false
+	}
 	var month, day int
-	if _, err := fmt.Sscanf(choice, "%d/%d", &month, &day); err != nil {
+	if _, err := fmt.Sscanf(monthDay, "%d/%d", &month, &day); err != nil {
 		return time.Time{}, false
 	}
-	year := eventStart.Year()
-	if time.Month(month) > eventStart.Month() {
-		year--
+	creationDay := midnight(createdAt.In(location))
+	earliest, latest := creationDay.AddDate(0, 0, -1), creationDay.AddDate(1, 0, 6)
+	for year := earliest.Year(); year <= latest.Year(); year++ {
+		parsed := time.Date(year, time.Month(month), day, 0, 0, 0, 0, location)
+		if int(parsed.Month()) != month || parsed.Day() != day || int(parsed.Weekday()) != weekday {
+			continue
+		}
+		if !parsed.Before(earliest) && !parsed.After(latest) {
+			return parsed, true
+		}
 	}
-	parsed := time.Date(year, time.Month(month), day, 0, 0, 0, 0, location)
-	if int(parsed.Month()) != month || parsed.Day() != day {
-		return time.Time{}, false
-	}
-	return parsed, true
+	return time.Time{}, false
 }
 
 func endOfDay(day time.Time) time.Time {
