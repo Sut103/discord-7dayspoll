@@ -401,33 +401,6 @@ func TestHandleEditModal_NoNoticeOutsideItsConditions(t *testing.T) {
 }
 
 func TestEditNotice_FitsDiscordLimits(t *testing.T) {
-	assertWithinLimits := func(t *testing.T, message noticeMessage) {
-		t.Helper()
-		if !withinDiscordLength(message.content, discordContentMaxLength) {
-			t.Errorf("content is %d UTF-16 units, over %d", utf16Length(message.content), discordContentMaxLength)
-		}
-		total := 0
-		for _, embed := range message.embeds {
-			if !withinDiscordLength(embed.Title, 256) || !withinDiscordLength(embed.Description, 4096) || len(embed.Fields) > 25 {
-				t.Errorf("embed %q is over Discord's limits", embed.Title)
-			}
-			total += utf16Length(embed.Title) + utf16Length(embed.Description)
-			for _, field := range embed.Fields {
-				if field.Name == "" || field.Value == "" || !withinDiscordLength(field.Name, 256) || !withinDiscordLength(field.Value, 1024) {
-					t.Errorf("field %q = %q is empty or over Discord's limits", field.Name, field.Value)
-				}
-				total += utf16Length(field.Name) + utf16Length(field.Value)
-			}
-		}
-		if total > 6000 || len(message.embeds) > 10 {
-			t.Errorf("embeds hold %d UTF-16 units in %d embeds, over Discord's limits", total, len(message.embeds))
-		}
-		for _, button := range messageButtons(t, message.components) {
-			if !withinDiscordLength(button.Label, 80) || len(button.CustomID) > 100 {
-				t.Errorf("button %+v is over Discord's limits", button)
-			}
-		}
-	}
 	longestValues := map[string]string{
 		"date":          strings.Repeat("_", scheduleInputMaxLength),
 		"start-time":    strings.Repeat("😀", scheduleInputMaxLength),
@@ -456,7 +429,7 @@ func TestEditNotice_FitsDiscordLimits(t *testing.T) {
 			if !isNotice {
 				t.Fatal("the notice was replaced by plain reasons")
 			}
-			assertWithinLimits(t, message)
+			assertNoticeWithinDiscordLimits(t, message)
 		})
 
 		t.Run("the longest input of the form/"+string(locale), func(t *testing.T) {
@@ -472,7 +445,7 @@ func TestEditNotice_FitsDiscordLimits(t *testing.T) {
 			assertEditNotice(t, fake, i18n.PollEditDateInvalid, i18n.PollEditStartTimeInvalid, i18n.PollEditEndTimeInvalid,
 				fmt.Sprintf(i18n.PollEditDescriptionTooLong, descriptionTextMaxLength(enFooter())))
 			edit := fake.interactionResponseEditData
-			assertWithinLimits(t, noticeMessage{content: *edit.Content, embeds: *edit.Embeds, components: *edit.Components})
+			assertNoticeWithinDiscordLimits(t, noticeMessage{content: *edit.Content, embeds: *edit.Embeds, components: *edit.Components})
 		})
 	}
 }

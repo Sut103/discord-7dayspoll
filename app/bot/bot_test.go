@@ -197,6 +197,7 @@ func TestResolveComponentKind(t *testing.T) {
 		{name: "delete event cancel button", customID: "poll-delete:event:cancel:222222222222222222", wantKind: componentKindDeletePoll, wantOk: true},
 		{name: "edit event retry button", customID: "poll-retry:edit:v3:222222222222222222:0123456789abcdef0123456789abcdef01234567", wantKind: componentKindFormRetry, wantOk: true},
 		{name: "retry button of another form", customID: "poll-retry:create:", wantKind: componentKindFormRetry, wantOk: true},
+		{name: "create poll retry button", customID: "poll-retry:create:v1", wantKind: componentKindFormRetry, wantOk: true},
 		{name: "unrelated component is not ok", customID: "other:confirm:1", wantOk: false},
 		{name: "empty custom ID is not ok", customID: "", wantOk: false},
 	}
@@ -242,6 +243,8 @@ func TestResolveModalKind(t *testing.T) {
 		{name: "reopened edit event modal", customID: "poll-edit:v3:222222222222222222:0123456789abcdef0123456789abcdef01234567:89abcdef", wantKind: modalKindEditEvent, wantOk: true},
 		{name: "a retry button is not a modal", customID: "poll-retry:edit:v3:222222222222222222:0123456789abcdef0123456789abcdef01234567", wantOk: false},
 		{name: "create poll modal", customID: "poll-create", wantKind: modalKindCreatePoll, wantOk: true},
+		{name: "reopened create poll modal", customID: "poll-create:89abcdef", wantKind: modalKindCreatePoll, wantOk: true},
+		{name: "a create poll retry button is not a modal", customID: "poll-retry:create:v1", wantOk: false},
 		{name: "unrelated modal is not ok", customID: "other:modal:1", wantOk: false},
 		{name: "empty custom ID is not ok", customID: "", wantOk: false},
 	}
