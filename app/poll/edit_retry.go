@@ -9,7 +9,11 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-const editRetryKind = "edit:"
+const (
+	editRetryKind = "edit:"
+	// Changed whenever the notice's layout changes, so a notice of another layout is never misread.
+	editNoticeVersion = "v1:"
+)
 
 var editNoticeSlots = []noticeSlot{
 	{id: editDateField},
@@ -34,7 +38,7 @@ func editRetryButtonID(messageID string, shownDigests map[string]string) string 
 	if shownDigests == nil {
 		return ""
 	}
-	return formRetryCustomIDPrefix + editRetryKind + editFormKey(messageID, shownDigests)
+	return formRetryCustomIDPrefix + editRetryKind + editNoticeVersion + editFormKey(messageID, shownDigests)
 }
 
 type editFormSubmission struct {
@@ -104,9 +108,10 @@ func editFormReply(outcome eventEditOutcome, form editFormSubmission, i18n I18n)
 // opens within Discord's 3-second response window even after the poll or its event is gone.
 func reopenEditForm(session pollSession, interaction *discordgo.Interaction, key string, voiceCheckDeadline time.Time) error {
 	i18n := GetI18n(interaction.Locale)
+	key, currentNotice := strings.CutPrefix(key, editNoticeVersion)
 	messageID, shownDigests, ok := parseEditModalCustomID(editCustomIDPrefix + key)
 	values, restored := restoreNoticeValues(interaction.Message, editNoticeSlots)
-	if !ok || shownDigests == nil || !restored || !fitsEditForm(values) {
+	if !currentNotice || !ok || shownDigests == nil || !restored || !fitsEditForm(values) {
 		return respondEphemeral(session, interaction, i18n.PollFormRestoreFailed)
 	}
 
