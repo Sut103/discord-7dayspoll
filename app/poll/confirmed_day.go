@@ -40,7 +40,7 @@ func topVotedDays(p *discordgo.Poll, i18n I18n, createdAt time.Time, location *t
 	var counts []int
 	maxVotes := 0
 	for _, answer := range p.Answers {
-		if answer.Media == nil || answer.Media.Text == i18n.Absence {
+		if answer.Media == nil {
 			continue
 		}
 		day, ok := parseChoiceDay(answer.Media.Text, i18n, createdAt, location)
