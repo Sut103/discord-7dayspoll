@@ -709,7 +709,7 @@ func TestHandleEditModal_VoiceChannel(t *testing.T) {
 		submit(t, fake, customID, values)
 
 		assertNotEdited(t, fake)
-		assertDeferredRejection(t, fake, i18n.PollEditVoiceChannelNoAccess)
+		assertEditNotice(t, fake, i18n.PollEditVoiceChannelNoAccess)
 	})
 
 	t.Run("a deleted voice channel can be replaced", func(t *testing.T) {
@@ -738,7 +738,7 @@ func TestHandleEditModal_VoiceChannel(t *testing.T) {
 				t.Errorf("calls = %v, want no channel lookup for a malformed ID", fake.calls)
 			}
 		}
-		assertDeferredRejection(t, fake, i18n.PollEditVoiceChannelUnavailable)
+		assertEditNotice(t, fake, i18n.PollEditVoiceChannelUnavailable)
 	})
 
 	t.Run("a bystander submitting a crafted voice channel", func(t *testing.T) {
@@ -790,6 +790,9 @@ func TestHandleEditModal_VoiceChannelChecksMatchPollEdit(t *testing.T) {
 		content := editedContent(t, fake)
 		if len(fake.guildScheduledEventEdits) == 1 && fake.guildScheduledEventEdits[0].params.ChannelID == testOtherVoiceChannelID {
 			return "edited"
+		}
+		if reasons := noticeReasons(content); len(reasons) == 1 {
+			return reasons[0]
 		}
 		return content
 	}
@@ -934,8 +937,18 @@ func TestHandleEditModal_ScheduleMatchesPollEdit(t *testing.T) {
 		{name: "a start in the past", date: "12/01", start: "11:00", end: "13:00"},
 		{name: "a start right now", date: "12/01", start: "12:00", end: "13:00"},
 	}
+	i18n := GetI18n(discordgo.EnglishUS)
+	// The form names the field of a malformed value, where /poll-edit gives one message for any of them.
+	asPollEditReason := strings.NewReplacer(
+		i18n.PollEditDateInvalid, i18n.PollEditInvalidFormat,
+		i18n.PollEditStartTimeInvalid, i18n.PollEditInvalidFormat,
+		i18n.PollEditEndTimeInvalid, i18n.PollEditInvalidFormat,
+	)
 	outcome := func(fake *fakePollSession) string {
 		content := *fake.interactionResponseEditData.Content
+		if reasons := noticeReasons(content); len(reasons) > 0 {
+			return asPollEditReason.Replace(reasons[0])
+		}
 		if len(fake.guildScheduledEventEdits) != 1 {
 			return content
 		}
@@ -983,7 +996,7 @@ func TestHandleEditModal_DescriptionLengthIncludesThePollLink(t *testing.T) {
 
 			if !tt.edited {
 				assertNotEdited(t, fake)
-				assertDeferredRejection(t, fake, fmt.Sprintf(i18n.PollEditDescriptionTooLong, limit))
+				assertEditNotice(t, fake, fmt.Sprintf(i18n.PollEditDescriptionTooLong, limit))
 				return
 			}
 			if got := onlyEditParams(t, fake).Description; got != values["description"]+"\n\n"+enFooter() {
@@ -1043,9 +1056,7 @@ func TestHandleEditModal_SendsEveryChangeInOneRequest(t *testing.T) {
 		if edits != 1 {
 			t.Errorf("calls = %v, want exactly one edit request", fake.calls)
 		}
-		if got := editedContent(t, fake); got != i18n.PollEditFailed {
-			t.Errorf("content = %q, want %q", got, i18n.PollEditFailed)
-		}
+		assertEditNotice(t, fake, i18n.PollEditFailed)
 	})
 }
 

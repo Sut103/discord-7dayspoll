@@ -805,7 +805,7 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
 		assertNotEdited(t, fake)
-		assertDeferredRejection(t, fake, i18n.PollEditBlankText)
+		assertEditNotice(t, fake, i18n.PollEditBlankText)
 	})
 
 	t.Run("an end time the event did not have", func(t *testing.T) {

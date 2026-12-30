@@ -494,30 +494,30 @@ func TestHandleEditModal_UnchangedPartsKeepCurrentValues(t *testing.T) {
 
 func TestHandleEditModal_InputRejections(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
-	const invalidFormat = "Enter the date as MM/DD and the times as HH:MM (24-hour)."
+	date, start, end := i18n.PollEditDateInvalid, i18n.PollEditStartTimeInvalid, i18n.PollEditEndTimeInvalid
 
 	tests := []struct {
 		name             string
 		date, start, end string
-		want             string
+		want             []string
 	}{
-		{name: "a date with dashes", date: "12-20", want: invalidFormat},
-		{name: "a month out of range", date: "13/01", want: invalidFormat},
-		{name: "a day out of range", date: "12/32", want: invalidFormat},
-		{name: "a date that does not exist", date: "11/31", want: invalidFormat},
-		{name: "a date with a year", date: "2026/12/20", want: invalidFormat},
-		{name: "a date with a time", date: "12/20 19:00", want: invalidFormat},
-		{name: "full-width digits", date: "１２/２０", want: invalidFormat},
-		{name: "an hour out of range", start: "24:00", want: invalidFormat},
-		{name: "a 12-hour time", start: "7pm", want: invalidFormat},
-		{name: "a time with seconds", start: "19:00:00", want: invalidFormat},
-		{name: "a date in the time field", start: "12/20", want: invalidFormat},
-		{name: "a minute out of range", end: "21:60", want: invalidFormat},
-		{name: "a start after the end", date: "12/20", start: "21:00", end: "19:00", want: i18n.PollEditInvalidRange},
-		{name: "a start equal to the end", date: "12/20", start: "19:00", end: "19:00", want: i18n.PollEditInvalidRange},
-		{name: "a start after the kept end", end: "00:00", want: i18n.PollEditInvalidRange},
-		{name: "a start earlier today", date: "12/01", start: "11:00", end: "13:00", want: i18n.PollEditStartInPast},
-		{name: "a start right now", date: "12/01", start: "12:00", end: "13:00", want: i18n.PollEditStartInPast},
+		{name: "a date with dashes", date: "12-20", want: []string{date}},
+		{name: "a month out of range", date: "13/01", want: []string{date}},
+		{name: "a day out of range", date: "12/32", want: []string{date}},
+		{name: "a date that does not exist", date: "11/31", want: []string{date}},
+		{name: "a date with a year", date: "2026/12/20", want: []string{date}},
+		{name: "a date with a time", date: "12/20 19:00", want: []string{date}},
+		{name: "full-width digits", date: "１２/２０", want: []string{date}},
+		{name: "an hour out of range", start: "24:00", want: []string{start}},
+		{name: "a 12-hour time", start: "7pm", want: []string{start}},
+		{name: "a time with seconds", start: "19:00:00", want: []string{start}},
+		{name: "a date in the time field", start: "12/20", want: []string{start}},
+		{name: "a minute out of range", end: "21:60", want: []string{end}},
+		{name: "a start after the end", date: "12/20", start: "21:00", end: "19:00", want: []string{i18n.PollEditInvalidRange}},
+		{name: "a start equal to the end", date: "12/20", start: "19:00", end: "19:00", want: []string{i18n.PollEditInvalidRange}},
+		{name: "a start after the kept end", end: "00:00", want: []string{i18n.PollEditInvalidRange}},
+		{name: "a start earlier today", date: "12/01", start: "11:00", end: "13:00", want: []string{i18n.PollEditStartInPast}},
+		{name: "a start right now", date: "12/01", start: "12:00", end: "13:00", want: []string{i18n.PollEditStartInPast}},
 	}
 
 	for _, tt := range tests {
@@ -529,21 +529,26 @@ func TestHandleEditModal_InputRejections(t *testing.T) {
 			}
 
 			assertNotEdited(t, fake)
-			assertDeferredRejection(t, fake, tt.want)
+			assertEditNotice(t, fake, tt.want...)
 		})
 	}
 }
 
 func TestHandleEditModal_InvalidFormatInJapanese(t *testing.T) {
-	const want = "開催日はMM/DD、時刻はHH:MM（24時間制）の形式で入力してください。"
+	const (
+		date  = "日付: 本日以降の実在する日付を、MM/DD（例: 08/31）の形式で入力してください。"
+		start = "開始時刻: 24時間制のHH:MM（例: 19:00）の形式で入力してください。"
+		end   = "終了時刻: 24時間制のHH:MM（例: 21:00）の形式で入力してください。"
+	)
 	for _, tt := range []struct {
 		name             string
 		date, start, end string
+		want             string
 	}{
-		{name: "a date with a time", date: "12/20 19:00"},
-		{name: "a date that does not exist", date: "13/01"},
-		{name: "a start that is not a time", start: "7pm"},
-		{name: "an end that is not a time", end: "21:60"},
+		{name: "a date with a time", date: "12/20 19:00", want: date},
+		{name: "a date that does not exist", date: "13/01", want: date},
+		{name: "a start that is not a time", start: "7pm", want: start},
+		{name: "an end that is not a time", end: "21:60", want: end},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := newEditSession()
@@ -555,7 +560,7 @@ func TestHandleEditModal_InvalidFormatInJapanese(t *testing.T) {
 			}
 
 			assertNotEdited(t, fake)
-			assertDeferredRejection(t, fake, want)
+			assertEditNotice(t, fake, tt.want)
 		})
 	}
 }
@@ -570,6 +575,7 @@ func TestHandleEditModal_RevalidatesOnSubmit(t *testing.T) {
 		interaction *discordgo.Interaction
 		wantCalls   []string
 		deferred    bool
+		notice      bool
 		want        string
 	}{
 		{
@@ -623,6 +629,7 @@ func TestHandleEditModal_RevalidatesOnSubmit(t *testing.T) {
 			interaction: editModalSubmission(t, "12/20", "", ""),
 			wantCalls:   editEventRejectedCalls,
 			deferred:    true,
+			notice:      true,
 			want:        i18n.PollEditFailed,
 		},
 	}
@@ -635,7 +642,14 @@ func TestHandleEditModal_RevalidatesOnSubmit(t *testing.T) {
 			if !reflect.DeepEqual(tt.fake.calls, tt.wantCalls) {
 				t.Fatalf("calls = %v, want %v", tt.fake.calls, tt.wantCalls)
 			}
-			assertRejection(t, tt.fake, tt.deferred, tt.want)
+			switch {
+			case tt.notice:
+				assertEditNotice(t, tt.fake, tt.want)
+			case tt.deferred:
+				assertPlainEditReply(t, tt.fake, tt.want)
+			default:
+				assertEphemeralRejection(t, tt.fake, tt.want)
+			}
 		})
 	}
 }
@@ -652,9 +666,7 @@ func TestHandleEditModal_EditFailure(t *testing.T) {
 	if !reflect.DeepEqual(fake.calls, editSucceededCalls) {
 		t.Fatalf("calls = %v, want %v", fake.calls, editSucceededCalls)
 	}
-	if got := editedContent(t, fake); got != i18n.PollEditFailed {
-		t.Errorf("content = %q, want %q", got, i18n.PollEditFailed)
-	}
+	assertEditNotice(t, fake, i18n.PollEditFailed)
 }
 
 func TestHandleEditModal_DeferFailureStops(t *testing.T) {
@@ -1034,7 +1046,7 @@ func TestEditEvent_LinkResolutionAPIFailuresReportEditFailed(t *testing.T) {
 			if err := handleEditModal(fake, editModalSubmission(t, "12/20", "", ""), testBotUserID, editNow); err != nil {
 				t.Fatalf("handleEditModal returned unexpected error: %v", err)
 			}
-			assertDeferredRejection(t, fake, i18n.PollEditFailed)
+			assertEditNotice(t, fake, i18n.PollEditFailed)
 		})
 	}
 }
