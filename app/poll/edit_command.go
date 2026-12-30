@@ -47,11 +47,15 @@ type eventEditInput struct {
 	fromForm bool
 }
 
+func (in eventEditInput) changesNothing() bool {
+	return in.description == nil && in.location == nil && in.voiceChannel == nil && !in.schedule.specified()
+}
+
 func (in eventEditInput) rejection(i18n I18n) string {
 	if in.outdatedForm {
 		return i18n.PollEditFormOutdated
 	}
-	if in.description == nil && in.location == nil && in.voiceChannel == nil && !in.schedule.specified() {
+	if in.changesNothing() {
 		return i18n.PollEditNothingToChange
 	}
 	if in.fromForm {
@@ -239,9 +243,6 @@ func modalEditInput(submitted, shownDigests map[string]string) eventEditInput {
 		return value != "" && shownValueDigest(value) != shownDigests[field]
 	}
 	input := eventEditInput{fromForm: true}
-	if value := submitted[editDescriptionField]; changed(editDescriptionField, value) {
-		input.description = &value
-	}
 	if value := submitted[editVoiceChannelField]; changed(editVoiceChannelField, value) {
 		input.voiceChannel = &value
 	}
@@ -253,6 +254,15 @@ func modalEditInput(submitted, shownDigests map[string]string) eventEditInput {
 	}
 	if end := strings.TrimSpace(submitted[editEndTimeField]); changed(editEndTimeField, normalizeClock(end)) {
 		input.schedule.endTime = end
+	}
+	// A description of only spaces is reported as a problem only beside another change, since alone
+	// it changes nothing, as a blank one does.
+	description := submitted[editDescriptionField]
+	switch trimmed := strings.TrimSpace(description); {
+	case trimmed == "" && description != "" && !input.changesNothing():
+		input.description = &description
+	case changed(editDescriptionField, trimmed):
+		input.description = &description
 	}
 	return input
 }
