@@ -68,6 +68,12 @@ func newEnglishResultPoll(votes ...int) *discordgo.Poll {
 	return p
 }
 
+func newDateOnlyResultPoll(i18n I18n) *discordgo.Poll {
+	p := newCandidatePoll(i18n, time.Date(2025, time.September, 1, 0, 0, 0, 0, time.UTC), 3)
+	p.Results.Finalized = true
+	return p
+}
+
 func newFinalizedPollMessage(id string) *discordgo.Message {
 	message := newDeletablePollMessage()
 	message.ID = id
@@ -647,6 +653,21 @@ func TestCorrectEventsFromResultMessage_StripsPrefixWithoutChangingTimes(t *test
 			}(),
 			now:      now,
 			wantName: "懇親会",
+		},
+		{
+			name:     "japanese no votes on date-only choices",
+			poll:     newDateOnlyResultPoll(GetI18n(discordgo.Japanese)),
+			now:      now,
+			wantName: "懇親会",
+		},
+		{
+			name: "english no votes on date-only choices",
+			event: func(t *testing.T) *discordgo.GuildScheduledEvent {
+				return newEnglishVotingEvent(t, testEventID, pollMessageURL())
+			},
+			poll:     newDateOnlyResultPoll(GetI18n(discordgo.EnglishUS)),
+			now:      englishNow,
+			wantName: "Team dinner",
 		},
 		{
 			name:     "japanese only absence votes",

@@ -47,7 +47,6 @@ func mustLoadLocation(t *testing.T, name string) *time.Location {
 func TestGetI18n(t *testing.T) {
 	enUS := I18n{
 		Weekdays:                        []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"},
-		Absence:                         "Absence",
 		DefaultTitle:                    "Poll",
 		VotingPeriod:                    "(🗳️Voting)",
 		PollMessage:                     "Poll message",
@@ -155,7 +154,6 @@ func TestGetI18n(t *testing.T) {
 	}
 	japanese := I18n{
 		Weekdays:                        []string{"日", "月", "火", "水", "木", "金", "土"},
-		Absence:                         "欠席",
 		DefaultTitle:                    "投票",
 		VotingPeriod:                    "(🗳️投票期間中)",
 		PollMessage:                     "投票メッセージ",

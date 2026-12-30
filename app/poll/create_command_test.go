@@ -471,7 +471,7 @@ func TestHandleCreateModal_CreatesExpectedPollAndEvent(t *testing.T) {
 	if poll.Question.Text != "定例会" {
 		t.Errorf("Question = %q, want %q", poll.Question.Text, "定例会")
 	}
-	wantAnswers := []string{"06/20 (金)", "06/21 (土)", "欠席"}
+	wantAnswers := []string{"06/20 (金)", "06/21 (土)"}
 	if len(poll.Answers) != len(wantAnswers) {
 		t.Fatalf("Answers = %+v, want %v", poll.Answers, wantAnswers)
 	}
