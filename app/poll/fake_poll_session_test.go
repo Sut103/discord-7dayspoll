@@ -11,6 +11,11 @@ type sentChannelMessage struct {
 	data      *discordgo.MessageSend
 }
 
+type followupMessageEdit struct {
+	messageID string
+	data      *discordgo.WebhookEdit
+}
+
 type scheduledEventEdit struct {
 	guildID string
 	eventID string
@@ -32,6 +37,13 @@ type fakePollSession struct {
 	interactionResponseEditResult *discordgo.Message
 	interactionResponseEditErr    error
 	interactionResponseEditData   *discordgo.WebhookEdit
+	interactionResponseEdits      []*discordgo.WebhookEdit
+
+	followupMessageErr  error
+	followupMessageArgs []*discordgo.WebhookParams
+
+	followupMessageEditErr error
+	followupMessageEdits   []followupMessageEdit
 
 	requestWithBucketIDResult   []byte
 	requestWithBucketIDErr      error
@@ -115,10 +127,29 @@ func (f *fakePollSession) GuildScheduledEventCreate(guildID string, event *disco
 func (f *fakePollSession) InteractionResponseEdit(interaction *discordgo.Interaction, newresp *discordgo.WebhookEdit, options ...discordgo.RequestOption) (*discordgo.Message, error) {
 	f.calls = append(f.calls, "InteractionResponseEdit")
 	f.interactionResponseEditData = newresp
+	f.interactionResponseEdits = append(f.interactionResponseEdits, newresp)
 	if f.interactionResponseEditErr != nil {
 		return nil, f.interactionResponseEditErr
 	}
 	return f.interactionResponseEditResult, nil
+}
+
+func (f *fakePollSession) FollowupMessageCreate(interaction *discordgo.Interaction, wait bool, data *discordgo.WebhookParams, options ...discordgo.RequestOption) (*discordgo.Message, error) {
+	f.calls = append(f.calls, "FollowupMessageCreate")
+	f.followupMessageArgs = append(f.followupMessageArgs, data)
+	if f.followupMessageErr != nil {
+		return nil, f.followupMessageErr
+	}
+	return &discordgo.Message{ID: "999999999999999990", Content: data.Content}, nil
+}
+
+func (f *fakePollSession) FollowupMessageEdit(interaction *discordgo.Interaction, messageID string, data *discordgo.WebhookEdit, options ...discordgo.RequestOption) (*discordgo.Message, error) {
+	f.calls = append(f.calls, "FollowupMessageEdit")
+	f.followupMessageEdits = append(f.followupMessageEdits, followupMessageEdit{messageID: messageID, data: data})
+	if f.followupMessageEditErr != nil {
+		return nil, f.followupMessageEditErr
+	}
+	return &discordgo.Message{ID: messageID}, nil
 }
 
 func (f *fakePollSession) RequestWithBucketID(method, urlStr string, data interface{}, bucketID string, options ...discordgo.RequestOption) ([]byte, error) {

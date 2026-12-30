@@ -58,13 +58,21 @@ func CreateFromMessage(session pollSession, interaction *discordgo.Interaction) 
 		Data: &discordgo.InteractionResponseData{
 			CustomID:   createModalCustomID,
 			Title:      i18n.PollCreateModalTitle,
-			Components: createModalInputs(i18n),
+			Components: createModalInputs(i18n, nil),
 		},
 	})
 }
 
-func createModalInputs(i18n I18n) []discordgo.MessageComponent {
-	text := func(field, label, description, placeholder string, maxLength int) discordgo.MessageComponent {
+var createFieldMaxLengths = map[string]int{
+	createTitleField:     createTitleMaxLength,
+	createStartDateField: createDateMaxLength,
+	createDaysField:      createNumberMaxLength,
+	createDurationField:  createNumberMaxLength,
+	createTimeField:      createTimeRangeMaxLength,
+}
+
+func createModalInputs(i18n I18n, values map[string]string) []discordgo.MessageComponent {
+	text := func(field, label, description, placeholder string) discordgo.MessageComponent {
 		return discordgo.Label{
 			Label:       label,
 			Description: description,
@@ -72,22 +80,24 @@ func createModalInputs(i18n I18n) []discordgo.MessageComponent {
 				CustomID:    field,
 				Style:       discordgo.TextInputShort,
 				Placeholder: placeholder,
+				Value:       values[field],
 				Required:    new(bool),
-				MaxLength:   maxLength,
+				MaxLength:   createFieldMaxLengths[field],
 			},
 		}
 	}
 	return []discordgo.MessageComponent{
-		text(createTitleField, i18n.PollCreateTitleLabel, i18n.PollCreateTitleDescription, i18n.PollCreateTitlePlaceholder, createTitleMaxLength),
-		text(createStartDateField, i18n.PollCreateDateLabel, i18n.PollCreateDateDescription, i18n.PollCreateDatePlaceholder, createDateMaxLength),
-		text(createDaysField, i18n.PollCreateDaysLabel, i18n.PollCreateDaysDescription, i18n.PollCreateDaysPlaceholder, createNumberMaxLength),
-		text(createDurationField, i18n.PollCreateDurationLabel, i18n.PollCreateDurationDescription, i18n.PollCreateDurationPlaceholder, createNumberMaxLength),
-		text(createTimeField, i18n.PollCreateTimeLabel, i18n.PollCreateTimeDescription, i18n.PollCreateTimePlaceholder, createTimeRangeMaxLength),
+		text(createTitleField, i18n.PollCreateTitleLabel, i18n.PollCreateTitleDescription, i18n.PollCreateTitlePlaceholder),
+		text(createStartDateField, i18n.PollCreateDateLabel, i18n.PollCreateDateDescription, i18n.PollCreateDatePlaceholder),
+		text(createDaysField, i18n.PollCreateDaysLabel, i18n.PollCreateDaysDescription, i18n.PollCreateDaysPlaceholder),
+		text(createDurationField, i18n.PollCreateDurationLabel, i18n.PollCreateDurationDescription, i18n.PollCreateDurationPlaceholder),
+		text(createTimeField, i18n.PollCreateTimeLabel, i18n.PollCreateTimeDescription, i18n.PollCreateTimePlaceholder),
 	}
 }
 
+// A form reopened from a retry notice carries a nonce so Discord never refills it from an earlier one.
 func IsCreateModal(customID string) bool {
-	return customID == createModalCustomID
+	return customID == createModalCustomID || strings.HasPrefix(customID, createModalCustomID+":")
 }
 
 func HandleCreateModal(session pollSession, interaction *discordgo.Interaction) error {
@@ -108,9 +118,20 @@ func handleCreateModal(session pollSession, interaction *discordgo.Interaction, 
 	collectModalInputs(submitted, interaction.ModalSubmitData().Components)
 	spec, rejections := parseCreateForm(submitted, i18n, now.In(timezone))
 	if len(rejections) > 0 {
-		return respondEphemeral(session, interaction, strings.Join(rejections, "\n"))
+		return rejectCreateForm(session, interaction, rejections, submitted, i18n)
 	}
-	return createPoll(session, interaction, i18n, spec, now)
+	posted, err := createPoll(session, interaction, i18n, spec, now)
+	if err != nil {
+		return err
+	}
+	if !posted {
+		offerCreateFormAgain(session, interaction, submitted, i18n)
+		return nil
+	}
+	if interaction.Message != nil {
+		retireNoticeMessage(session, interaction, i18n.PollFormNoticeSubmitted, createRetryButtonID, i18n)
+	}
+	return nil
 }
 
 // Unlike /poll, whose options Discord checks as they are typed, the form takes any text, so an

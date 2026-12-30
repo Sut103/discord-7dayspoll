@@ -605,6 +605,8 @@ func TestEditEvent_KeptVoiceChannelAccess(t *testing.T) {
 			[]*discordgo.ApplicationCommandInteractionDataOption{stringOption("date", "12/20")}, i18n.PollEditVoiceChannelNoAccess, false},
 		{"a description change after the bot lost access", lostConnect(testBotUserID),
 			[]*discordgo.ApplicationCommandInteractionDataOption{stringOption("description", "Bring snacks")}, i18n.PollEditBotVoicePermission, false},
+		{"a date change after the channel was deleted", func(f *fakePollSession) { delete(f.channelResults, testVoiceChannelID) },
+			[]*discordgo.ApplicationCommandInteractionDataOption{stringOption("date", "12/20")}, i18n.PollEditBotVoicePermission, false},
 		{"moving to text after the invoker lost access", lostConnect(testCreatorID),
 			[]*discordgo.ApplicationCommandInteractionDataOption{stringOption("location", "Shibuya Station")}, "", true},
 		{"moving to another voice channel after the invoker lost access", lostConnect(testCreatorID),
@@ -798,14 +800,50 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 		}
 	})
 
-	t.Run("a description of only spaces", func(t *testing.T) {
+	t.Run("a description of only spaces changes nothing", func(t *testing.T) {
 		fake, customID, values := showModal(t, describedEvent())
-		values["description"] = "   "
+		values["description"] = " \n\u3000 "
 
 		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
 
 		assertNotEdited(t, fake)
-		assertDeferredRejection(t, fake, i18n.PollEditBlankText)
+		assertPlainEditReply(t, fake, i18n.PollEditNothingToChange)
+	})
+
+	t.Run("a description of only spaces with another change", func(t *testing.T) {
+		fake, customID, values := showModal(t, describedEvent())
+		values["description"] = "   "
+		values["date"] = "12/20"
+
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
+
+		assertNotEdited(t, fake)
+		assertEditNotice(t, fake, i18n.PollEditBlankText)
+	})
+
+	t.Run("spaces around the shown description change nothing", func(t *testing.T) {
+		fake, customID, values := showModal(t, describedEvent())
+		values["description"] = " \n Old text \u3000\n"
+
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
+
+		assertNotEdited(t, fake)
+		assertPlainEditReply(t, fake, i18n.PollEditNothingToChange)
+	})
+
+	t.Run("spaces around the shown description are not a change beside another one", func(t *testing.T) {
+		fake, customID, values := showModal(t, describedEvent())
+		values["description"] = "  Old text  "
+		values["date"] = "12/20"
+
+		runModalEdit(t, fake, withEditModalValues(t, inGuild(newCreatorInteraction()), customID, values), editNow)
+
+		if got := onlyEditParams(t, fake).Description; got != "" {
+			t.Errorf("Description = %q, want it left unchanged", got)
+		}
+		if content := editedContent(t, fake); strings.Contains(content, i18n.PollEditChangedDescription) {
+			t.Errorf("content = %q, want no description change reported", content)
+		}
 	})
 
 	t.Run("an end time the event did not have", func(t *testing.T) {

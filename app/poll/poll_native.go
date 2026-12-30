@@ -106,7 +106,7 @@ func nativePoll(session pollSession, interaction *discordgo.Interaction, now tim
 			durationDays = maxDurationDays
 		}
 	}
-	return createPoll(session, interaction, i18n, pollSpec{
+	_, err = createPoll(session, interaction, i18n, pollSpec{
 		title:          opts.Title,
 		start:          opts.Start,
 		numDays:        opts.NumDays,
@@ -114,6 +114,7 @@ func nativePoll(session pollSession, interaction *discordgo.Interaction, now tim
 		scheduledStart: scheduledStart,
 		eventEnd:       eventEnd,
 	}, now)
+	return err
 }
 
 // pollSpec is a validated request shared by /poll and the Create Poll form, so that both create
@@ -127,7 +128,7 @@ type pollSpec struct {
 	eventEnd       time.Time
 }
 
-func createPoll(session pollSession, interaction *discordgo.Interaction, i18n I18n, spec pollSpec, now time.Time) error {
+func createPoll(session pollSession, interaction *discordgo.Interaction, i18n I18n, spec pollSpec, now time.Time) (posted bool, err error) {
 	choices := getChoices(i18n, spec.start, spec.numDays)
 	answers := make([]discordgo.PollAnswer, 0, len(choices))
 	for _, choice := range choices {
@@ -156,21 +157,21 @@ func createPoll(session pollSession, interaction *discordgo.Interaction, i18n I1
 // postPollWithEvent posts the event link before the poll so that the poll stays
 // at the bottom of the channel, where the event link's card cannot push it out
 // of view on mobile.
-func postPollWithEvent(session pollSession, interaction *discordgo.Interaction, i18n I18n, title string, poll *discordgo.Poll, eventStart, eventEnd time.Time) error {
-	err := session.InteractionRespond(interaction, &discordgo.InteractionResponse{
+func postPollWithEvent(session pollSession, interaction *discordgo.Interaction, i18n I18n, title string, poll *discordgo.Poll, eventStart, eventEnd time.Time) (posted bool, err error) {
+	err = session.InteractionRespond(interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Content: i18n.PollEventPreparing},
 	})
 	if err != nil {
 		log.Println(err)
-		return err
+		return false, err
 	}
 
 	pollMessage, err := createPollFollowup(session, interaction, poll)
 	if err != nil {
 		log.Println("Failed to post poll follow-up message:", err)
 		editResponseOrLog(session, interaction, i18n.PollCreateFailed)
-		return nil
+		return false, nil
 	}
 	messageURL := buildMessageURL(interaction.GuildID, interaction.ChannelID, pollMessage.ID)
 
@@ -178,11 +179,11 @@ func postPollWithEvent(session pollSession, interaction *discordgo.Interaction, 
 	if err != nil {
 		log.Println("Failed to create guild scheduled event:", err)
 		editResponseOrLog(session, interaction, i18n.PollEventCreateFailed)
-		return nil
+		return true, nil
 	}
 
 	editResponseOrLog(session, interaction, buildEventURL(interaction.GuildID, event.ID))
-	return nil
+	return true, nil
 }
 
 type pollFollowupParams struct {

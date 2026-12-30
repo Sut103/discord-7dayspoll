@@ -729,8 +729,6 @@ func TestHandleCreateModal_FailuresMatchPollCommand(t *testing.T) {
 		setup func(*fakePollSession)
 	}{
 		{"initial response fails", func(f *fakePollSession) { f.interactionRespondErr = errors.New("respond failed") }},
-		{"poll follow-up fails", func(f *fakePollSession) { f.requestWithBucketIDErr = errors.New("followup failed") }},
-		{"poll follow-up has no message ID", func(f *fakePollSession) { f.requestWithBucketIDResult = []byte(`{"id":""}`) }},
 		{"event creation fails", func(f *fakePollSession) { f.guildScheduledEventCreateErr = errors.New("event create failed") }},
 		{"response edit fails", func(f *fakePollSession) { f.interactionResponseEditErr = errors.New("edit failed") }},
 	}
