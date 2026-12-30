@@ -3,6 +3,7 @@ package poll
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -187,6 +188,38 @@ func TestHandleEditModal_ReportsEveryProblemAtOnce(t *testing.T) {
 			event: func() *discordgo.GuildScheduledEvent { return voiceLinkedEvent(timePtr(editCurrentEnd)) },
 			setup: func(f *fakePollSession) {
 				f.channelResults[testVoiceChannelID] = voiceChannel(testVoiceChannelID, memberDeny(testCreatorID, discordgo.PermissionVoiceConnect))
+			},
+			values: map[string]string{"date": "12-20"},
+			want:   []string{i18n.PollEditDateInvalid, i18n.PollEditVoiceChannelNoAccess},
+		},
+		{
+			name:   "a kept voice channel that was deleted and a malformed date",
+			event:  func() *discordgo.GuildScheduledEvent { return voiceLinkedEvent(timePtr(editCurrentEnd)) },
+			setup:  func(f *fakePollSession) { delete(f.channelResults, testVoiceChannelID) },
+			values: map[string]string{"date": "12-20"},
+			want:   []string{i18n.PollEditDateInvalid, i18n.PollEditVoiceChannelNoAccess},
+		},
+		{
+			name:  "a kept voice channel the bot cannot see and a malformed date",
+			event: func() *discordgo.GuildScheduledEvent { return voiceLinkedEvent(timePtr(editCurrentEnd)) },
+			setup: func(f *fakePollSession) {
+				f.channelErrs = map[string]error{testVoiceChannelID: restError(http.StatusForbidden, discordgo.ErrCodeMissingAccess, "Missing Access")}
+			},
+			values: map[string]string{"date": "12-20"},
+			want:   []string{i18n.PollEditDateInvalid, i18n.PollEditVoiceChannelNoAccess},
+		},
+		{
+			name:   "a kept voice channel now in another server and a malformed date",
+			event:  func() *discordgo.GuildScheduledEvent { return voiceLinkedEvent(timePtr(editCurrentEnd)) },
+			setup:  func(f *fakePollSession) { f.channelResults[testVoiceChannelID].GuildID = "999999999999999999" },
+			values: map[string]string{"date": "12-20"},
+			want:   []string{i18n.PollEditDateInvalid, i18n.PollEditVoiceChannelNoAccess},
+		},
+		{
+			name:  "a kept channel that is no longer a voice channel and a malformed date",
+			event: func() *discordgo.GuildScheduledEvent { return voiceLinkedEvent(timePtr(editCurrentEnd)) },
+			setup: func(f *fakePollSession) {
+				f.channelResults[testVoiceChannelID].Type = discordgo.ChannelTypeGuildStageVoice
 			},
 			values: map[string]string{"date": "12-20"},
 			want:   []string{i18n.PollEditDateInvalid, i18n.PollEditVoiceChannelNoAccess},
@@ -668,10 +701,16 @@ func TestHandleFormRetryButton_CannotRestore(t *testing.T) {
 		{"the voice channel is not a mention", func(i *discordgo.Interaction) { i.Message.Embeds[0].Fields[3].Value = "General" }},
 		{"a value is longer than its field", func(i *discordgo.Interaction) { i.Message.Embeds[0].Fields[0].Value = strings.Repeat("1", 11) }},
 		{"the button names a form of an earlier layout", func(i *discordgo.Interaction) {
-			i.Data = discordgo.MessageComponentInteractionData{CustomID: "poll-retry:edit:" + testPollMessageID + ":" + legacyShownDigests}
+			i.Data = discordgo.MessageComponentInteractionData{CustomID: "poll-retry:edit:v1:" + testPollMessageID + ":" + legacyShownDigests}
 		}},
 		{"the button names no message", func(i *discordgo.Interaction) {
-			i.Data = discordgo.MessageComponentInteractionData{CustomID: "poll-retry:edit:v3:not-a-message:" + legacyShownDigests}
+			i.Data = discordgo.MessageComponentInteractionData{CustomID: "poll-retry:edit:v1:v3:not-a-message:" + legacyShownDigests}
+		}},
+		{"the button names no notice layout", func(i *discordgo.Interaction) {
+			i.Data = discordgo.MessageComponentInteractionData{CustomID: "poll-retry:edit:v3:" + testPollMessageID + ":" + legacyShownDigests}
+		}},
+		{"the button names an unknown notice layout", func(i *discordgo.Interaction) {
+			i.Data = discordgo.MessageComponentInteractionData{CustomID: "poll-retry:edit:v0:v3:" + testPollMessageID + ":" + legacyShownDigests}
 		}},
 		{"the button names an unknown form", func(i *discordgo.Interaction) {
 			i.Data = discordgo.MessageComponentInteractionData{CustomID: "poll-retry:unknown:" + testPollMessageID}
@@ -880,8 +919,8 @@ func TestFormRetryButton_IsNotMistakenForOtherComponents(t *testing.T) {
 		digests[field] = shownValueDigest("")
 	}
 	retry := editRetryButtonID("12345678901234567890", digests)
-	if len(retry) > discordCustomIDMaxLength || !strings.HasPrefix(retry, editRetryButtonPrefix) {
-		t.Errorf("retry button ID = %q, want an Edit Event retry ID within %d characters", retry, discordCustomIDMaxLength)
+	if len(retry) > 100 || !strings.HasPrefix(retry, editRetryButtonPrefix+"v1:") {
+		t.Errorf("retry button ID = %q, want an Edit Event retry ID of the current notice layout within 100 characters", retry)
 	}
 	if !IsFormRetryButton(retry) || IsDeleteButton(retry) || IsEditModal(retry) || IsCreateModal(retry) {
 		t.Errorf("retry button ID %q is mistaken for another component", retry)
