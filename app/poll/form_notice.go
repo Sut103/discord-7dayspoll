@@ -1,6 +1,7 @@
 package poll
 
 import (
+	"log"
 	"regexp"
 	"strings"
 	"time"
@@ -77,6 +78,66 @@ func (n formNotice) render() (noticeMessage, bool) {
 		components: retryButtonRow(n.buttonLabel, n.buttonID, false),
 	}
 	return message, message.withinDiscordLimits(n.buttonLabel, n.buttonID)
+}
+
+func (m noticeMessage) webhookEdit() *discordgo.WebhookEdit {
+	return &discordgo.WebhookEdit{
+		Content:         &m.content,
+		Embeds:          &m.embeds,
+		Components:      &m.components,
+		AllowedMentions: &discordgo.MessageAllowedMentions{},
+	}
+}
+
+func (m noticeMessage) ephemeralFollowup() *discordgo.WebhookParams {
+	components := m.components
+	if components == nil {
+		components = []discordgo.MessageComponent{}
+	}
+	return &discordgo.WebhookParams{
+		Content:         m.content,
+		Embeds:          m.embeds,
+		Components:      components,
+		Flags:           discordgo.MessageFlagsEphemeral,
+		AllowedMentions: &discordgo.MessageAllowedMentions{},
+	}
+}
+
+func (m noticeMessage) ephemeralResponse() *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{
+			Content:         m.content,
+			Embeds:          m.embeds,
+			Components:      m.components,
+			Flags:           discordgo.MessageFlagsEphemeral,
+			AllowedMentions: &discordgo.MessageAllowedMentions{},
+		},
+	}
+}
+
+// The submitted values stay listed in the retired notice; only its button stops working.
+func retiredNotice(content, retryID string, i18n I18n) *discordgo.WebhookEdit {
+	components := []discordgo.MessageComponent{}
+	if retryID != "" {
+		components = retryButtonRow(i18n.PollFormRetryButton, retryID, true)
+	}
+	return &discordgo.WebhookEdit{Content: &content, Components: &components}
+}
+
+// Only for an interaction whose response updates the notice the form was reopened from.
+func retireNotice(session pollSession, interaction *discordgo.Interaction, content, retryID string, i18n I18n) {
+	if _, err := session.InteractionResponseEdit(interaction, retiredNotice(content, retryID, i18n)); err != nil {
+		log.Println("Failed to retire the form retry notice:", err)
+	}
+}
+
+// Discord does not document whether an interaction answered with a message of its own may still edit
+// the notice its form was reopened from, so a failure is only logged.
+func retireNoticeMessage(session pollSession, interaction *discordgo.Interaction, content, retryID string, i18n I18n) {
+	if _, err := session.FollowupMessageEdit(interaction, interaction.Message.ID, retiredNotice(content, retryID, i18n)); err != nil {
+		log.Println("Failed to retire the form retry notice:", err)
+	}
 }
 
 func retryButtonRow(label, customID string, disabled bool) []discordgo.MessageComponent {
@@ -244,6 +305,9 @@ func handleFormRetryButton(session pollSession, interaction *discordgo.Interacti
 	rest, _ := strings.CutPrefix(interaction.MessageComponentData().CustomID, formRetryCustomIDPrefix)
 	if key, ok := strings.CutPrefix(rest, editRetryKind); ok {
 		return reopenEditForm(session, interaction, key, voiceCheckDeadline)
+	}
+	if version, ok := strings.CutPrefix(rest, createRetryKind); ok {
+		return reopenCreateForm(session, interaction, version)
 	}
 	return respondEphemeral(session, interaction, GetI18n(interaction.Locale).PollFormRestoreFailed)
 }

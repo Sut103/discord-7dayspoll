@@ -100,6 +100,7 @@ type I18n struct {
 	PollCreateDurationInvalid       string
 	PollCreateTimeInvalidFormat     string
 	PollCreateTimeInvalidRange      string
+	PollCreateNotCreated            string
 	PollEditNotUpdated              string
 	PollEditDateInvalid             string
 	PollEditStartTimeInvalid        string
@@ -209,6 +210,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollCreateDurationInvalid:       "Days the poll stays open: enter a whole number from 1 to 32, e.g. 3.",
 		PollCreateTimeInvalidFormat:     "Event start and end time: enter HH:MM-HH:MM in 24-hour time, e.g. 19:00-21:00, 19:00-, or -21:00.",
 		PollCreateTimeInvalidRange:      "Event start and end time: the start time must be earlier than the end time on the same day, e.g. 19:00-21:00 (HH:MM-HH:MM).",
+		PollCreateNotCreated:            "The poll was not created:",
 		PollEditNotUpdated:              "The event was not updated:",
 		PollEditDateInvalid:             "Date: enter a date from today on that exists, as MM/DD (e.g. 08/31).",
 		PollEditStartTimeInvalid:        "Start time: enter a 24-hour time as HH:MM (e.g. 19:00).",
@@ -316,6 +318,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollCreateDurationInvalid:       "投票の受付日数は、1〜32の半角数字（例: 3）で入力してください。",
 		PollCreateTimeInvalidFormat:     "イベントの開始・終了時刻は、24時間制のHH:MM-HH:MM（例: 19:00-21:00、19:00-、-21:00）の形式で入力してください。",
 		PollCreateTimeInvalidRange:      "イベントの開始・終了時刻は、開始時刻を同じ日の終了時刻より前にしてください（HH:MM-HH:MM。例: 19:00-21:00）。",
+		PollCreateNotCreated:            "投票は作成していません。",
 		PollEditNotUpdated:              "イベントは更新していません。",
 		PollEditDateInvalid:             "日付: 本日以降の実在する日付を、MM/DD（例: 08/31）の形式で入力してください。",
 		PollEditStartTimeInvalid:        "開始時刻: 24時間制のHH:MM（例: 19:00）の形式で入力してください。",

@@ -102,43 +102,6 @@ func editFormReply(outcome eventEditOutcome, form editFormSubmission, i18n I18n)
 	return noticeMessage{content: strings.Join(outcome.reasons, "\n")}, false
 }
 
-func (m noticeMessage) webhookEdit() *discordgo.WebhookEdit {
-	return &discordgo.WebhookEdit{
-		Content:         &m.content,
-		Embeds:          &m.embeds,
-		Components:      &m.components,
-		AllowedMentions: &discordgo.MessageAllowedMentions{},
-	}
-}
-
-func (m noticeMessage) ephemeralFollowup() *discordgo.WebhookParams {
-	components := m.components
-	if components == nil {
-		components = []discordgo.MessageComponent{}
-	}
-	return &discordgo.WebhookParams{
-		Content:         m.content,
-		Embeds:          m.embeds,
-		Components:      components,
-		Flags:           discordgo.MessageFlagsEphemeral,
-		AllowedMentions: &discordgo.MessageAllowedMentions{},
-	}
-}
-
-// The submitted values stay listed in the retired notice; only its button stops working.
-func retireNotice(session pollSession, interaction *discordgo.Interaction, content, retryID string, i18n I18n) {
-	components := []discordgo.MessageComponent{}
-	if retryID != "" {
-		components = retryButtonRow(i18n.PollFormRetryButton, retryID, true)
-	}
-	if _, err := session.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{
-		Content:    &content,
-		Components: &components,
-	}); err != nil {
-		log.Println("Failed to retire the form retry notice:", err)
-	}
-}
-
 // Nothing is fetched but the voice channel, which must be checked by voiceCheckDeadline, so the form
 // opens within Discord's 3-second response window even after the poll or its event is gone.
 func reopenEditForm(session pollSession, interaction *discordgo.Interaction, key string, voiceCheckDeadline time.Time) error {
