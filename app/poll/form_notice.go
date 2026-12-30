@@ -1,6 +1,8 @@
 package poll
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"log"
 	"regexp"
 	"strings"
@@ -291,6 +293,13 @@ func restoreNoticeValues(message *discordgo.Message, slots []noticeSlot) (map[st
 		}
 	}
 	return values, true
+}
+
+// Discord may fill a form from an earlier one with the same ID, which would hide the restored values.
+func reopenedFormNonce() string {
+	nonce := make([]byte, 4)
+	_, _ = rand.Read(nonce)
+	return hex.EncodeToString(nonce)
 }
 
 func IsFormRetryButton(customID string) bool {

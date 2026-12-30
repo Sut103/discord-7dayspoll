@@ -1,8 +1,6 @@
 package poll
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"log"
 	"strings"
 	"time"
@@ -136,11 +134,4 @@ func fitsEditForm(values map[string]string) bool {
 		}
 	}
 	return utf8.RuneCountInString(values[editDescriptionField]) <= eventDescriptionMaxLength
-}
-
-// Discord may fill a form from an earlier one with the same ID, which would hide the restored values.
-func reopenedFormNonce() string {
-	nonce := make([]byte, 4)
-	_, _ = rand.Read(nonce)
-	return hex.EncodeToString(nonce)
 }
