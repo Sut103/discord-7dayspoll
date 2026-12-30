@@ -435,7 +435,7 @@ func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, m
 	plan, reasons := planEventEdit(event, pollURL, input, i18n, now.In(location))
 	if plan.voiceChannelID != "" && (input.fromForm || len(reasons) == 0) {
 		access := checkVoiceAccess(session, interaction.GuildID, plan.voiceChannelID, interaction.Member, botUserID, now)
-		if reason := voiceAccessRejection(access, plan.keepsVoiceChannel, i18n); reason != "" {
+		if reason := voiceAccessRejection(access, plan.keepsVoiceChannel, input.fromForm, i18n); reason != "" {
 			reasons = append(reasons, reason)
 		}
 	}

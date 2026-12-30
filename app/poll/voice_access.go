@@ -132,7 +132,9 @@ func isDiscordAccessError(err error) bool {
 	return restErr.Response.StatusCode == http.StatusNotFound || restErr.Response.StatusCode == http.StatusForbidden
 }
 
-func voiceAccessRejection(access voiceAccess, kept bool, i18n I18n) string {
+// The reasons a form's notice lists must not reveal a channel the invoker cannot view, so there a kept
+// channel that is gone reads the same as one they cannot view.
+func voiceAccessRejection(access voiceAccess, kept, fromForm bool, i18n I18n) string {
 	switch access {
 	case voiceAccessGranted:
 		return ""
@@ -146,7 +148,10 @@ func voiceAccessRejection(access voiceAccess, kept bool, i18n I18n) string {
 		}
 		return i18n.PollEditVoiceChannelUnavailable
 	default:
-		if kept {
+		switch {
+		case kept && fromForm:
+			return i18n.PollEditVoiceChannelNoAccess
+		case kept:
 			return i18n.PollEditBotVoicePermission
 		}
 		return i18n.PollEditVoiceChannelUnavailable
