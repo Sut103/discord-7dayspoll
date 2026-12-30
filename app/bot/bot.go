@@ -40,6 +40,7 @@ const (
 	autocompleteKindEdit   = "edit"
 
 	componentKindDeletePoll = "delete-poll"
+	componentKindFormRetry  = "form-retry"
 
 	modalKindEditEvent  = "edit-event"
 	modalKindCreatePoll = "create-poll"
@@ -86,6 +87,9 @@ func resolveComponentKind(customID string) (kind string, ok bool) {
 	if poll.IsDeleteButton(customID) {
 		return componentKindDeletePoll, true
 	}
+	if poll.IsFormRetryButton(customID) {
+		return componentKindFormRetry, true
+	}
 	return "", false
 }
 
@@ -123,6 +127,8 @@ func handleComponent(s *discordgo.Session, i *discordgo.InteractionCreate) error
 	switch kind {
 	case componentKindDeletePoll:
 		return poll.HandleDeleteButton(s, i.Interaction, s.State.User.ID)
+	case componentKindFormRetry:
+		return poll.HandleFormRetryButton(s, i.Interaction)
 	}
 	return nil
 }

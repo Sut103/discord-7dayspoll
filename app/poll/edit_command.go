@@ -43,6 +43,8 @@ type eventEditInput struct {
 	voiceChannel *string
 	schedule     scheduleInput
 	outdatedForm bool
+	// A form reports every problem with its input at once, each naming its field, once the event is known.
+	fromForm bool
 }
 
 func (in eventEditInput) rejection(i18n I18n) string {
@@ -51,6 +53,9 @@ func (in eventEditInput) rejection(i18n I18n) string {
 	}
 	if in.description == nil && in.location == nil && in.voiceChannel == nil && !in.schedule.specified() {
 		return i18n.PollEditNothingToChange
+	}
+	if in.fromForm {
+		return ""
 	}
 	if in.location != nil && in.voiceChannel != nil {
 		return i18n.PollEditLocationConflict
@@ -216,19 +221,24 @@ func handleEditModal(session pollSession, interaction *discordgo.Interaction, bo
 	}
 	submitted := map[string]string{}
 	collectModalInputs(submitted, data.Components)
-	return editEvent(session, interaction, message, botUserID, modalEditInput(submitted, shownDigests), i18n, now)
+	form := editFormSubmission{
+		input:     modalEditInput(submitted, shownDigests),
+		submitted: submitted,
+		retryID:   editRetryButtonID(messageID, shownDigests),
+	}
+	return submitEditForm(session, interaction, message, botUserID, form, i18n, now)
 }
 
 // A field left blank or as it was shown is not an edit, so the value shown when the modal opened is
 // never written back over a change made while it was open.
 func modalEditInput(submitted, shownDigests map[string]string) eventEditInput {
 	if shownDigests == nil {
-		return eventEditInput{outdatedForm: true}
+		return eventEditInput{outdatedForm: true, fromForm: true}
 	}
 	changed := func(field, value string) bool {
 		return value != "" && shownValueDigest(value) != shownDigests[field]
 	}
-	var input eventEditInput
+	input := eventEditInput{fromForm: true}
 	if value := submitted[editDescriptionField]; changed(editDescriptionField, value) {
 		input.description = &value
 	}
@@ -262,6 +272,10 @@ func shownVoiceChannel(session pollSession, interaction *discordgo.Interaction, 
 	if event.EntityType != discordgo.GuildScheduledEventEntityTypeVoice || event.ChannelID == "" {
 		return ""
 	}
+	return joinableVoiceChannel(session, interaction, event.ChannelID, deadline)
+}
+
+func joinableVoiceChannel(session pollSession, interaction *discordgo.Interaction, channelID string, deadline time.Time) string {
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 	if ctx.Err() != nil {
@@ -269,13 +283,13 @@ func shownVoiceChannel(session pollSession, interaction *discordgo.Interaction, 
 	}
 	joinable := make(chan bool, 1)
 	go func() {
-		_, _, access := checkInvokerVoiceAccess(session, interaction.GuildID, event.ChannelID, interaction.Member, time.Now(), discordgo.WithContext(ctx))
+		_, _, access := checkInvokerVoiceAccess(session, interaction.GuildID, channelID, interaction.Member, time.Now(), discordgo.WithContext(ctx))
 		joinable <- access == voiceAccessGranted
 	}()
 	select {
 	case ok := <-joinable:
 		if ok {
-			return event.ChannelID
+			return channelID
 		}
 		return ""
 	case <-ctx.Done():
@@ -327,62 +341,104 @@ func editableEvent(session pollSession, interaction *discordgo.Interaction, mess
 }
 
 func editEvent(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, input eventEditInput, i18n I18n, now time.Time) error {
-	// Fetching and editing the event can outlast Discord's 3-second response window, so acknowledge
-	// first. Deferring before the creator check keeps every outcome on one reporting path.
-	if err := session.InteractionRespond(interaction, &discordgo.InteractionResponse{
+	if err := deferEditResponse(session, interaction, false); err != nil {
+		return err
+	}
+	outcome := attemptEventEdit(session, interaction, message, botUserID, input, i18n, now)
+	if outcome.succeeded() {
+		return editSummaryResponse(session, interaction, outcome.summary)
+	}
+	return editResponse(session, interaction, outcome.reasons[0])
+}
+
+// Fetching and editing the event can outlast Discord's 3-second response window, so acknowledge
+// first. Deferring before the creator check keeps every outcome on one reporting path. A form
+// reopened from a retry notice defers as an update of that notice so the notice can be retired later.
+func deferEditResponse(session pollSession, interaction *discordgo.Interaction, updatesNotice bool) error {
+	response := &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral},
-	}); err != nil {
+	}
+	if updatesNotice {
+		response = &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}
+	}
+	if err := session.InteractionRespond(interaction, response); err != nil {
 		log.Println("Failed to defer poll-edit interaction:", err)
 		return err
 	}
+	return nil
+}
 
+func editSummaryResponse(session pollSession, interaction *discordgo.Interaction, summary string) error {
+	_, err := session.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{
+		Content:         &summary,
+		AllowedMentions: &discordgo.MessageAllowedMentions{},
+	})
+	return err
+}
+
+type eventEditOutcome struct {
+	summary string
+	reasons []string
+	// Only a problem with the input or a failure worth retrying lets the form be reopened.
+	retryable bool
+}
+
+func (o eventEditOutcome) succeeded() bool {
+	return o.summary != ""
+}
+
+func rejectedEdit(reason string) eventEditOutcome {
+	return eventEditOutcome{reasons: []string{reason}}
+}
+
+// A failure is worth retrying exactly when it asks to try again; any other reason stays as it is.
+func failedEdit(reason string, i18n I18n) eventEditOutcome {
+	return eventEditOutcome{reasons: []string{reason}, retryable: reason == i18n.PollEditFailed}
+}
+
+func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, input eventEditInput, i18n I18n, now time.Time) eventEditOutcome {
 	// Checked before the input and the event so a member without rights learns nothing about either.
 	if !isPollCreator(interaction, message, botUserID) {
-		return editResponse(session, interaction, i18n.PollEditNoPermission)
+		return rejectedEdit(i18n.PollEditNoPermission)
 	}
 	if reason := input.rejection(i18n); reason != "" {
-		return editResponse(session, interaction, reason)
+		return rejectedEdit(reason)
 	}
 	found, reason := findScheduledEvent(session, interaction.GuildID, message, botUserID, i18n)
 	if found == nil {
-		return editResponse(session, interaction, reason)
+		return failedEdit(reason, i18n)
 	}
 	location, err := GetTimeZone(interaction.Locale)
 	if err != nil {
 		log.Println("Failed to load the time zone for poll-edit:", err)
-		return editResponse(session, interaction, i18n.PollEditFailed)
+		return failedEdit(i18n.PollEditFailed, i18n)
 	}
 
 	unlock := scheduledEventLocks.lock(found.ID)
 	defer unlock()
 	event, reason := latestScheduledEvent(session, interaction.GuildID, found.ID, botUserID, i18n)
 	if event == nil {
-		return editResponse(session, interaction, reason)
+		return failedEdit(reason, i18n)
 	}
 	pollURL := buildMessageURL(interaction.GuildID, message.ChannelID, message.ID)
-	plan, reason := planEventEdit(event, pollURL, input, i18n, now.In(location))
-	if reason != "" {
-		return editResponse(session, interaction, reason)
-	}
-	if plan.voiceChannelID != "" {
+	plan, reasons := planEventEdit(event, pollURL, input, i18n, now.In(location))
+	if plan.voiceChannelID != "" && (input.fromForm || len(reasons) == 0) {
 		access := checkVoiceAccess(session, interaction.GuildID, plan.voiceChannelID, interaction.Member, botUserID, now)
 		if reason := voiceAccessRejection(access, plan.keepsVoiceChannel, i18n); reason != "" {
-			return editResponse(session, interaction, reason)
+			reasons = append(reasons, reason)
 		}
+	}
+	if len(reasons) > 0 {
+		return eventEditOutcome{reasons: reasons, retryable: true}
 	}
 
 	// One request carries every change, so a failure leaves the event exactly as it was.
 	if _, err := session.GuildScheduledEventEdit(interaction.GuildID, event.ID, &plan.params); err != nil {
 		log.Println("Failed to edit the poll's scheduled event:", err)
-		return editResponse(session, interaction, i18n.PollEditFailed)
+		return failedEdit(i18n.PollEditFailed, i18n)
 	}
-	summary := plan.summary(i18n)
-	_, err = session.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{
-		Content:         &summary,
-		AllowedMentions: &discordgo.MessageAllowedMentions{},
-	})
-	return err
+	return eventEditOutcome{summary: plan.summary(i18n)}
 }
 
 func latestScheduledEvent(session pollSession, guildID, eventID, botUserID string, i18n I18n) (*discordgo.GuildScheduledEvent, string) {
@@ -412,17 +468,23 @@ type eventEditPlan struct {
 	newSchedule        string
 }
 
-func planEventEdit(event *discordgo.GuildScheduledEvent, pollURL string, input eventEditInput, i18n I18n, now time.Time) (eventEditPlan, string) {
+// Every problem is listed in the order /poll-edit has always reported the first of them.
+func planEventEdit(event *discordgo.GuildScheduledEvent, pollURL string, input eventEditInput, i18n I18n, now time.Time) (eventEditPlan, []string) {
 	var plan eventEditPlan
+	var reasons []string
 
 	if input.schedule.specified() {
-		start, end, err := resolveSchedule(event, input.schedule, now)
-		if err != nil {
-			return plan, scheduleRejection(err, i18n.PollEditInvalidFormat, i18n)
+		check := checkSchedule(event, input.schedule, now)
+		if input.fromForm {
+			reasons = append(reasons, check.formReasons(i18n)...)
+		} else if err := check.err(); err != nil {
+			reasons = append(reasons, scheduleRejection(err, i18n.PollEditInvalidFormat, i18n))
 		}
-		plan.params.ScheduledStartTime = &start
-		plan.params.ScheduledEndTime = end
-		plan.newSchedule = formatSchedule(start, end)
+		if len(reasons) == 0 {
+			plan.params.ScheduledStartTime = &check.start
+			plan.params.ScheduledEndTime = check.end
+			plan.newSchedule = formatSchedule(check.start, check.end)
+		}
 	}
 
 	switch {
@@ -436,13 +498,14 @@ func planEventEdit(event *discordgo.GuildScheduledEvent, pollURL string, input e
 		// Leaving ChannelID empty makes discordgo send channel_id as null, which Discord requires here.
 		plan.params.EntityType = discordgo.GuildScheduledEventEntityTypeExternal
 		plan.params.EntityMetadata = &discordgo.GuildScheduledEventEntityMetadata{Location: location}
-		if event.EntityType != discordgo.GuildScheduledEventEntityTypeExternal && plan.params.ScheduledEndTime == nil {
+		if event.EntityType != discordgo.GuildScheduledEventEntityTypeExternal && plan.params.ScheduledEndTime == nil && len(reasons) == 0 {
 			// Discord requires an end time for an event held at a text location.
 			if event.ScheduledEndTime == nil {
-				return plan, i18n.PollEditEndTimeRequired
+				reasons = append(reasons, i18n.PollEditEndTimeRequired)
+			} else {
+				end := *event.ScheduledEndTime
+				plan.params.ScheduledEndTime = &end
 			}
-			end := *event.ScheduledEndTime
-			plan.params.ScheduledEndTime = &end
 		}
 		plan.newLocation = location
 	case event.EntityType == discordgo.GuildScheduledEventEntityTypeVoice:
@@ -452,13 +515,13 @@ func planEventEdit(event *discordgo.GuildScheduledEvent, pollURL string, input e
 
 	description, reason := planDescription(event.Description, pollURL, input.description, i18n)
 	if reason != "" {
-		return plan, reason
+		return plan, append(reasons, reason)
 	}
 	if input.description != nil || description != event.Description {
 		plan.params.Description = description
 	}
 	plan.descriptionChanged = input.description != nil
-	return plan, ""
+	return plan, reasons
 }
 
 // The poll message link stays as the last line of the description so the event keeps pointing at its
@@ -545,15 +608,25 @@ func shownValueDigest(value string) string {
 
 // The shown values are carried as digests because a description cannot fit in a custom ID.
 func editModalCustomID(messageID string, shown map[string]string) string {
+	digests := map[string]string{}
+	for _, field := range editModalShownValues {
+		digests[field] = shownValueDigest(shown[field])
+	}
+	return editCustomIDPrefix + editFormKey(messageID, digests)
+}
+
+// The key names the poll and the values first shown, which every form reopened from it keeps comparing
+// the submitted values with.
+func editFormKey(messageID string, shownDigests map[string]string) string {
 	var digests strings.Builder
 	for _, field := range editModalShownValues {
-		digests.WriteString(shownValueDigest(shown[field]))
+		digests.WriteString(shownDigests[field])
 	}
-	return editCustomIDPrefix + editFormVersion + messageID + ":" + digests.String()
+	return editFormVersion + messageID + ":" + digests.String()
 }
 
 // Modals of an earlier layout come back as nil shown digests, so their fields are never read as
-// fields of this one.
+// fields of this one. Anything after the digests only tells reopened forms apart and is ignored.
 func parseEditModalCustomID(customID string) (messageID string, shownDigests map[string]string, ok bool) {
 	rest, found := strings.CutPrefix(customID, editCustomIDPrefix)
 	if !found {
@@ -561,6 +634,9 @@ func parseEditModalCustomID(customID string) (messageID string, shownDigests map
 	}
 	rest, current := strings.CutPrefix(rest, editFormVersion)
 	messageID, digests, _ := strings.Cut(rest, ":")
+	if current {
+		digests, _, _ = strings.Cut(digests, ":")
+	}
 	if !messageIDPattern.MatchString(messageID) {
 		return "", nil, false
 	}

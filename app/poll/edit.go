@@ -57,10 +57,52 @@ func currentSchedule(event *discordgo.GuildScheduledEvent, location *time.Locati
 	return start, &inLocation
 }
 
+type scheduleCheck struct {
+	start                                 time.Time
+	end                                   *time.Time
+	dateInvalid, startInvalid, endInvalid bool
+	endsBeforeStart, startsInPast         bool
+}
+
+func (c scheduleCheck) err() error {
+	switch {
+	case c.dateInvalid || c.startInvalid || c.endInvalid:
+		return errInvalidScheduleFormat
+	case c.endsBeforeStart:
+		return errScheduleEndsBeforeStart
+	case c.startsInPast:
+		return errScheduleStartsInPast
+	default:
+		return nil
+	}
+}
+
+func (c scheduleCheck) formReasons(i18n I18n) []string {
+	var reasons []string
+	for _, problem := range []struct {
+		found  bool
+		reason string
+	}{
+		{c.dateInvalid, i18n.PollEditDateInvalid},
+		{c.startInvalid, i18n.PollEditStartTimeInvalid},
+		{c.endInvalid, i18n.PollEditEndTimeInvalid},
+		{c.endsBeforeStart, i18n.PollEditInvalidRange},
+		{c.startsInPast, i18n.PollEditStartInPast},
+	} {
+		if problem.found {
+			reasons = append(reasons, problem.reason)
+		}
+	}
+	return reasons
+}
+
 // A time that is entered lands on the event day, so an edit can never move the event across midnight.
 // Times that are not entered keep their exact instants, shifted only by a new date, so the event day
 // does not drift with the time zone the invoker's language maps to.
-func resolveSchedule(event *discordgo.GuildScheduledEvent, input scheduleInput, now time.Time) (start time.Time, end *time.Time, err error) {
+// An invalid date leaves the times on the current day, which still tells whether the start comes
+// before the end, but not whether it is in the future.
+func checkSchedule(event *discordgo.GuildScheduledEvent, input scheduleInput, now time.Time) scheduleCheck {
+	var check scheduleCheck
 	currentStart, currentEnd := currentSchedule(event, now.Location())
 
 	day := midnight(currentStart)
@@ -68,33 +110,32 @@ func resolveSchedule(event *discordgo.GuildScheduledEvent, input scheduleInput, 
 	if date := strings.TrimSpace(input.date); date != "" {
 		newDay, err := parseEventDate(date, now)
 		if err != nil {
-			return time.Time{}, nil, err
+			check.dateInvalid = true
+		} else {
+			shiftDays = daysBetween(day, newDay)
+			day = newDay
 		}
-		shiftDays = daysBetween(day, newDay)
-		day = newDay
 	}
 
-	if start, err = atClock(day, strings.TrimSpace(input.startTime), currentStart.AddDate(0, 0, shiftDays)); err != nil {
-		return time.Time{}, nil, err
-	}
+	start, err := atClock(day, strings.TrimSpace(input.startTime), currentStart.AddDate(0, 0, shiftDays))
+	check.startInvalid = err != nil
 	if endTime := strings.TrimSpace(input.endTime); endTime != "" {
 		resolved, err := atClock(day, endTime, time.Time{})
-		if err != nil {
-			return time.Time{}, nil, err
-		}
-		end = &resolved
+		check.endInvalid = err != nil
+		check.end = &resolved
 	} else if currentEnd != nil {
 		shifted := currentEnd.AddDate(0, 0, shiftDays)
-		end = &shifted
+		check.end = &shifted
 	}
+	check.start = start
 
-	if end != nil && !start.Before(*end) {
-		return time.Time{}, nil, errScheduleEndsBeforeStart
+	if !check.startInvalid && !check.endInvalid && check.end != nil && !start.Before(*check.end) {
+		check.endsBeforeStart = true
 	}
-	if !start.After(now) {
-		return time.Time{}, nil, errScheduleStartsInPast
+	if !check.dateInvalid && !check.startInvalid && !start.After(now) {
+		check.startsInPast = true
 	}
-	return start, end, nil
+	return check
 }
 
 func midnight(t time.Time) time.Time {
