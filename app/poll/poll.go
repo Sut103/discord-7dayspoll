@@ -128,8 +128,7 @@ const discordEventNameMaxLength = 100
 // be updated after the date is decided.
 func finalCandidateDay(start time.Time, numDays int) time.Time {
 	days := getDays(start, numDays)
-	day := days[len(days)-1]
-	return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, start.Location())
+	return midnight(days[len(days)-1])
 }
 
 func resolvePollEventSchedule(opts *pollOptions) (start, end time.Time, err error) {
@@ -137,11 +136,10 @@ func resolvePollEventSchedule(opts *pollOptions) (start, end time.Time, err erro
 }
 
 func resolveEventWindow(finalDay time.Time, startTime, endTime string) (start, end time.Time, err error) {
-	endOfDay := time.Date(finalDay.Year(), finalDay.Month(), finalDay.Day(), 23, 59, 59, 0, finalDay.Location())
 	if start, err = atClock(finalDay, startTime, finalDay); err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	if end, err = atClock(finalDay, endTime, endOfDay); err != nil {
+	if end, err = atClock(finalDay, endTime, endOfDay(finalDay)); err != nil {
 		return time.Time{}, time.Time{}, err
 	}
 	if !start.Before(end) {

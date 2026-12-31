@@ -22,12 +22,12 @@ func scheduleNotice(settings []eventSetting) string {
 	i18n := settings[0].i18n
 	sentences := make([]string, 0, len(settings))
 	for _, setting := range settings {
-		sentences = append(sentences, fmt.Sprintf(i18n.PollScheduleNotice, setting.name, discordTimestamp(setting.start)))
+		sentences = append(sentences, fmt.Sprintf(i18n.PollScheduleNotice, setting.name, discordTimestamp(setting.start, "f")))
 	}
 	return strings.Join(sentences, "\n")
 }
 
 // Discord renders the timestamp in each viewer's own time zone, as it does the event's times.
-func discordTimestamp(t time.Time) string {
-	return fmt.Sprintf("<t:%d:f>", t.Unix())
+func discordTimestamp(t time.Time, style string) string {
+	return fmt.Sprintf("<t:%d:%s>", t.Unix(), style)
 }

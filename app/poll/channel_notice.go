@@ -1,10 +1,6 @@
 package poll
 
-import (
-	"fmt"
-
-	"github.com/bwmarrin/discordgo"
-)
+import "github.com/bwmarrin/discordgo"
 
 // The posting time tells apart polls that share a title and organizer, even after the poll
 // message itself has been deleted.
@@ -13,7 +9,7 @@ func pollPostedAt(pollMessage *discordgo.Message) string {
 	if err != nil {
 		posted = pollMessage.Timestamp
 	}
-	return fmt.Sprintf("<t:%d:d> <t:%d:T>", posted.Unix(), posted.Unix())
+	return discordTimestamp(posted, "d") + " " + discordTimestamp(posted, "T")
 }
 
 // The title and event names are user input, so no mention in the notice may notify anyone.

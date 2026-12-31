@@ -101,10 +101,7 @@ func endOfDay(day time.Time) time.Time {
 
 func resolveCorrectedEventTimes(confirmedDay, currentStart time.Time, currentEnd *time.Time, now time.Time) (time.Time, time.Time) {
 	location := confirmedDay.Location()
-	start := onDayAt(confirmedDay, currentStart.In(location))
-	if start.Before(now) {
-		start = now.Add(1 * time.Minute)
-	}
+	start := resolveEventStartTime(onDayAt(confirmedDay, currentStart.In(location)), now)
 	end := endOfDay(confirmedDay)
 	if currentEnd != nil {
 		end = onDayAt(confirmedDay, currentEnd.In(location))
