@@ -75,7 +75,7 @@ func (in eventEditInput) rejection(i18n I18n) string {
 	return ""
 }
 
-func EditMessageCommand() *discordgo.ApplicationCommand {
+func editMessageCommand() *discordgo.ApplicationCommand {
 	return &discordgo.ApplicationCommand{
 		Type: discordgo.MessageApplicationCommand,
 		Name: "Edit Event",
@@ -85,7 +85,7 @@ func EditMessageCommand() *discordgo.ApplicationCommand {
 	}
 }
 
-func EditSlashCommand() *discordgo.ApplicationCommand {
+func editSlashCommand() *discordgo.ApplicationCommand {
 	return &discordgo.ApplicationCommand{
 		Type:                     discordgo.ChatApplicationCommand,
 		Name:                     "poll-edit",
@@ -139,18 +139,11 @@ func EditSlashCommand() *discordgo.ApplicationCommand {
 	}
 }
 
-func EditFromMessage(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
-	return editFromMessage(session, interaction, botUserID, time.Now().Add(shownVoiceChannelTimeBudget))
-}
-
-// The voice channel lookup must end by voiceCheckDeadline so that the modal still opens within
-// Discord's 3-second response window, whatever time fetching the event took.
-func editFromMessage(session pollSession, interaction *discordgo.Interaction, botUserID string, voiceCheckDeadline time.Time) error {
-	i18n := GetI18n(interaction.Locale)
-	message, failure := targetFromMessageCommand(interaction, i18n)
-	if message == nil {
-		return respondEphemeral(session, interaction, failure)
-	}
+// The voice channel lookup must end within its budget from the command's receipt so that the modal
+// still opens within Discord's 3-second response window, whatever time fetching the event took.
+func runEditMessageCommand(session pollSession, request commandRequest) error {
+	interaction, message, i18n, botUserID := request.interaction, request.target, request.i18n, request.botUser.ID
+	voiceCheckDeadline := request.receivedAt.Add(shownVoiceChannelTimeBudget)
 	event, reason := editableEvent(session, interaction, message, botUserID, i18n)
 	if event == nil {
 		return respondEphemeral(session, interaction, reason)
@@ -176,17 +169,9 @@ func editModalResponse(i18n I18n, customID string, shown map[string]string, voic
 	}
 }
 
-func EditFromSlash(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
-	return editFromSlash(session, interaction, botUserID, time.Now())
-}
-
-func editFromSlash(session pollSession, interaction *discordgo.Interaction, botUserID string, now time.Time) error {
-	i18n := GetI18n(interaction.Locale)
-	message, failure := targetFromSlash(session, interaction, i18n)
-	if message == nil {
-		return respondEphemeral(session, interaction, failure)
-	}
-	return editEvent(session, interaction, message, botUserID, slashEditInput(interaction.ApplicationCommandData().Options), i18n, now)
+func runEditSlashCommand(session pollSession, request commandRequest) error {
+	input := slashEditInput(request.interaction.ApplicationCommandData().Options)
+	return editEvent(session, request.interaction, request.target, request.botUser.ID, input, request.i18n, request.receivedAt)
 }
 
 func slashEditInput(options []*discordgo.ApplicationCommandInteractionDataOption) eventEditInput {

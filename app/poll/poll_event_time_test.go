@@ -36,7 +36,7 @@ func pollNow(t *testing.T) time.Time {
 }
 
 func TestNativePollCommand_TimeOptions(t *testing.T) {
-	command := GetNativePollCommand()
+	command := nativePollCommand()
 	if len(command.Options) != 6 {
 		t.Fatalf("len(Options) = %d, want 6", len(command.Options))
 	}

@@ -23,65 +23,12 @@ func NewBot(token string) *Bot {
 }
 
 const (
-	commandKindNative            = "native"
-	commandKindCreatePollMessage = "create-poll-message"
-
-	commandKindEndPollMessage = "end-poll-message"
-	commandKindEndPollSlash   = "end-poll-slash"
-
-	commandKindDeletePollMessage = "delete-poll-message"
-	commandKindDeletePollSlash   = "delete-poll-slash"
-
-	commandKindEditEventMessage = "edit-event-message"
-	commandKindEditEventSlash   = "edit-event-slash"
-
-	autocompleteKindEnd    = "end"
-	autocompleteKindDelete = "delete"
-	autocompleteKindEdit   = "edit"
-
 	componentKindDeletePoll = "delete-poll"
 	componentKindFormRetry  = "form-retry"
 
 	modalKindEditEvent  = "edit-event"
 	modalKindCreatePoll = "create-poll"
 )
-
-// resolveCommandKind is pure: no discordgo dependency.
-func resolveCommandKind(name string) (kind string, ok bool) {
-	switch name {
-	case "poll":
-		return commandKindNative, true
-	case "Create Poll":
-		return commandKindCreatePollMessage, true
-	case "End Poll":
-		return commandKindEndPollMessage, true
-	case "poll-end":
-		return commandKindEndPollSlash, true
-	case "Cancel Event":
-		return commandKindDeletePollMessage, true
-	case "poll-cancel":
-		return commandKindDeletePollSlash, true
-	case "Edit Event":
-		return commandKindEditEventMessage, true
-	case "poll-edit":
-		return commandKindEditEventSlash, true
-	default:
-		return "", false
-	}
-}
-
-func resolveAutocompleteKind(name string) (kind string, ok bool) {
-	switch name {
-	case "poll-end":
-		return autocompleteKindEnd, true
-	case "poll-cancel":
-		return autocompleteKindDelete, true
-	case "poll-edit":
-		return autocompleteKindEdit, true
-	default:
-		return "", false
-	}
-}
 
 func resolveComponentKind(customID string) (kind string, ok bool) {
 	if poll.IsDeleteButton(customID) {
@@ -101,22 +48,6 @@ func resolveModalKind(customID string) (kind string, ok bool) {
 		return modalKindCreatePoll, true
 	}
 	return "", false
-}
-
-func handleAutocomplete(s *discordgo.Session, i *discordgo.InteractionCreate) error {
-	kind, ok := resolveAutocompleteKind(i.ApplicationCommandData().Name)
-	if !ok {
-		return nil
-	}
-	switch kind {
-	case autocompleteKindEnd:
-		return poll.Autocomplete(s, i.Interaction, s.State.User.ID)
-	case autocompleteKindDelete:
-		return poll.DeleteAutocomplete(s, i.Interaction, s.State.User.ID)
-	case autocompleteKindEdit:
-		return poll.EditAutocomplete(s, i.Interaction, s.State.User.ID)
-	}
-	return nil
 }
 
 func handleComponent(s *discordgo.Session, i *discordgo.InteractionCreate) error {
@@ -149,7 +80,7 @@ func handleModal(s *discordgo.Session, i *discordgo.InteractionCreate) error {
 
 func botHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if i.Type == discordgo.InteractionApplicationCommandAutocomplete {
-		if err := handleAutocomplete(s, i); err != nil {
+		if err := poll.HandleAutocomplete(s, i.Interaction, s.State.User); err != nil {
 			log.Println(err)
 		}
 		return
@@ -169,30 +100,7 @@ func botHandler(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if i.Type != discordgo.InteractionApplicationCommand {
 		return
 	}
-	kind, ok := resolveCommandKind(i.ApplicationCommandData().Name)
-	if !ok {
-		return
-	}
-	var err error
-	switch kind {
-	case commandKindNative:
-		err = poll.NativePoll(s, i.Interaction)
-	case commandKindCreatePollMessage:
-		err = poll.CreateFromMessage(s, i.Interaction)
-	case commandKindEndPollMessage:
-		err = poll.EndFromMessage(s, i.Interaction)
-	case commandKindEndPollSlash:
-		err = poll.EndFromSlash(s, i.Interaction)
-	case commandKindDeletePollMessage:
-		err = poll.DeleteFromMessage(s, i.Interaction, s.State.User.ID)
-	case commandKindDeletePollSlash:
-		err = poll.DeleteFromSlash(s, i.Interaction, s.State.User.ID)
-	case commandKindEditEventMessage:
-		err = poll.EditFromMessage(s, i.Interaction, s.State.User.ID)
-	case commandKindEditEventSlash:
-		err = poll.EditFromSlash(s, i.Interaction, s.State.User.ID)
-	}
-	if err != nil {
+	if err := poll.HandleCommand(s, i.Interaction, s.State.User); err != nil {
 		log.Println(err)
 	}
 }

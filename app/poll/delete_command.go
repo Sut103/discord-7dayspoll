@@ -24,7 +24,7 @@ const (
 	deleteActionCancel        = "cancel"
 )
 
-func DeleteMessageCommand() *discordgo.ApplicationCommand {
+func deleteMessageCommand() *discordgo.ApplicationCommand {
 	return &discordgo.ApplicationCommand{
 		Type: discordgo.MessageApplicationCommand,
 		Name: "Cancel Event",
@@ -34,7 +34,7 @@ func DeleteMessageCommand() *discordgo.ApplicationCommand {
 	}
 }
 
-func DeleteSlashCommand() *discordgo.ApplicationCommand {
+func deleteSlashCommand() *discordgo.ApplicationCommand {
 	return &discordgo.ApplicationCommand{
 		Type:                     discordgo.ChatApplicationCommand,
 		Name:                     "poll-cancel",
@@ -46,30 +46,8 @@ func DeleteSlashCommand() *discordgo.ApplicationCommand {
 	}
 }
 
-func DeleteFromMessage(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
-	return deleteFromMessage(session, interaction, botUserID, time.Now())
-}
-
-func deleteFromMessage(session pollSession, interaction *discordgo.Interaction, botUserID string, now time.Time) error {
-	i18n := GetI18n(interaction.Locale)
-	message, failure := targetFromMessageCommand(interaction, i18n)
-	if message == nil {
-		return respondEphemeral(session, interaction, failure)
-	}
-	return confirmDeletion(session, interaction, message, botUserID, i18n, now)
-}
-
-func DeleteFromSlash(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
-	return deleteFromSlash(session, interaction, botUserID, time.Now())
-}
-
-func deleteFromSlash(session pollSession, interaction *discordgo.Interaction, botUserID string, now time.Time) error {
-	i18n := GetI18n(interaction.Locale)
-	message, failure := targetFromSlash(session, interaction, i18n)
-	if message == nil {
-		return respondEphemeral(session, interaction, failure)
-	}
-	return confirmDeletion(session, interaction, message, botUserID, i18n, now)
+func runDeleteCommand(session pollSession, request commandRequest) error {
+	return confirmDeletion(session, request.interaction, request.target, request.botUser.ID, request.i18n, request.receivedAt)
 }
 
 func IsDeleteButton(customID string) bool {

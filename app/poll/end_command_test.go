@@ -97,7 +97,7 @@ func editedContent(t *testing.T, fake *fakePollSession) string {
 }
 
 func TestEndMessageCommand(t *testing.T) {
-	command := EndMessageCommand()
+	command := endMessageCommand()
 
 	if command.Type != discordgo.MessageApplicationCommand {
 		t.Errorf("Type = %v, want %v", command.Type, discordgo.MessageApplicationCommand)
@@ -114,7 +114,7 @@ func TestEndMessageCommand(t *testing.T) {
 }
 
 func TestEndSlashCommand(t *testing.T) {
-	command := EndSlashCommand()
+	command := endSlashCommand()
 
 	if command.Type != discordgo.ChatApplicationCommand {
 		t.Errorf("Type = %v, want %v", command.Type, discordgo.ChatApplicationCommand)
@@ -296,8 +296,8 @@ func TestEndFromMessage_Success(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 	interaction := withMessageCommandData(newCreatorInteraction(), newPollMessage())
 
-	if err := EndFromMessage(fake, interaction); err != nil {
-		t.Fatalf("EndFromMessage returned unexpected error: %v", err)
+	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"InteractionRespond", "PollExpire", "InteractionResponseEdit"}
@@ -320,8 +320,8 @@ func TestEndFromMessage_UnresolvedTarget(t *testing.T) {
 		withMessageCommandData(newBystanderInteraction(), nil),
 	} {
 		fake := &fakePollSession{}
-		if err := EndFromMessage(fake, interaction); err != nil {
-			t.Fatalf("EndFromMessage returned unexpected error: %v", err)
+		if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+			t.Fatalf("HandleCommand returned unexpected error: %v", err)
 		}
 		wantCalls := []string{"InteractionRespond"}
 		if !reflect.DeepEqual(fake.calls, wantCalls) {
@@ -339,8 +339,8 @@ func TestEndFromSlash_Success(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 	interaction := withSlashCommandData(newCreatorInteraction(), testPollMessageID)
 
-	if err := EndFromSlash(fake, interaction); err != nil {
-		t.Fatalf("EndFromSlash returned unexpected error: %v", err)
+	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"ChannelMessage", "InteractionRespond", "PollExpire", "InteractionResponseEdit"}
@@ -371,8 +371,8 @@ func TestEndFromSlash_InvalidMessage(t *testing.T) {
 			fake := &fakePollSession{}
 			interaction := withSlashCommandData(newCreatorInteraction(), tt.input)
 
-			if err := EndFromSlash(fake, interaction); err != nil {
-				t.Fatalf("EndFromSlash returned unexpected error: %v", err)
+			if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+				t.Fatalf("HandleCommand returned unexpected error: %v", err)
 			}
 
 			wantCalls := []string{"InteractionRespond"}
@@ -396,8 +396,8 @@ func TestEndFromSlash_MissingOption(t *testing.T) {
 		CommandType: discordgo.ChatApplicationCommand,
 	}
 
-	if err := EndFromSlash(fake, interaction); err != nil {
-		t.Fatalf("EndFromSlash returned unexpected error: %v", err)
+	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"InteractionRespond"}
@@ -418,8 +418,8 @@ func TestEndFromSlash_ChannelMessageError(t *testing.T) {
 		withSlashCommandData(newBystanderInteraction(), testPollMessageID),
 	} {
 		fake := &fakePollSession{channelMessageErr: errors.New("not found")}
-		if err := EndFromSlash(fake, interaction); err != nil {
-			t.Fatalf("EndFromSlash returned unexpected error: %v", err)
+		if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+			t.Fatalf("HandleCommand returned unexpected error: %v", err)
 		}
 		wantCalls := []string{"ChannelMessage", "InteractionRespond"}
 		if !reflect.DeepEqual(fake.calls, wantCalls) {
@@ -437,8 +437,8 @@ func TestEndFromSlash_NilMessageWithoutError(t *testing.T) {
 	fake := &fakePollSession{}
 	interaction := withSlashCommandData(newCreatorInteraction(), testPollMessageID)
 
-	if err := EndFromSlash(fake, interaction); err != nil {
-		t.Fatalf("EndFromSlash returned unexpected error: %v", err)
+	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"ChannelMessage", "InteractionRespond"}

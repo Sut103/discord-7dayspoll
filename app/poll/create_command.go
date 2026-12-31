@@ -36,7 +36,7 @@ var (
 	createNumberPattern = regexp.MustCompile(`^[0-9]+$`)
 )
 
-func CreateMessageCommand() *discordgo.ApplicationCommand {
+func createMessageCommand() *discordgo.ApplicationCommand {
 	return &discordgo.ApplicationCommand{
 		Type: discordgo.MessageApplicationCommand,
 		Name: "Create Poll",
@@ -48,12 +48,11 @@ func CreateMessageCommand() *discordgo.ApplicationCommand {
 
 // The target message is deliberately ignored: the form opens the same way from any message,
 // without fetching anything, so that it always fits in Discord's 3-second response window.
-func CreateFromMessage(session pollSession, interaction *discordgo.Interaction) error {
-	i18n := GetI18n(interaction.Locale)
-	if rejected, err := rejectOutsideGuild(session, interaction, i18n); rejected {
+func runCreateCommand(session pollSession, request commandRequest) error {
+	if rejected, err := rejectOutsideGuild(session, request.interaction, request.i18n); rejected {
 		return err
 	}
-	return session.InteractionRespond(interaction, createModalResponse(i18n, createModalCustomID, nil))
+	return session.InteractionRespond(request.interaction, createModalResponse(request.i18n, createModalCustomID, nil))
 }
 
 func createModalResponse(i18n I18n, customID string, values map[string]string) *discordgo.InteractionResponse {

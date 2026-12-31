@@ -190,18 +190,6 @@ func (c *candidateCache) size() int {
 	return len(c.entries)
 }
 
-func Autocomplete(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
-	return cache.autocomplete(session, interaction, botUserID)
-}
-
-func DeleteAutocomplete(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
-	return cache.deleteAutocomplete(session, interaction, botUserID)
-}
-
-func EditAutocomplete(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
-	return cache.editAutocomplete(session, interaction, botUserID)
-}
-
 func (c *candidateCache) autocomplete(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
 	return c.respondWithChoices(session, interaction, botUserID, false, func(candidate candidate, _ linkedEventStates) bool {
 		return !candidate.finalized

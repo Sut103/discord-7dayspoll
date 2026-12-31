@@ -224,8 +224,8 @@ func TestCancelNotice_SameNoticeFromMessageCommandAndSlashCommand(t *testing.T) 
 			fromMessage := newConfirmSession()
 			fromMessage.channelMessageResult = tt.poll()
 			command := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), tt.poll())
-			if err := deleteFromMessage(fromMessage, command, testBotUserID, fixedNow); err != nil {
-				t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+			if err := handleCommand(fromMessage, command, testBotUser, fixedNow); err != nil {
+				t.Fatalf("handleCommand returned unexpected error: %v", err)
 			}
 			assertNoCancelNotice(t, fromMessage)
 			pressCancelConfirm(t, fromMessage, discordgo.EnglishUS, tt.mode, testPollMessageID)
@@ -233,8 +233,8 @@ func TestCancelNotice_SameNoticeFromMessageCommandAndSlashCommand(t *testing.T) 
 			fromSlash := newConfirmSession()
 			fromSlash.channelMessageResult = tt.poll()
 			slash := withDeleteSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID)
-			if err := deleteFromSlash(fromSlash, slash, testBotUserID, fixedNow); err != nil {
-				t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+			if err := handleCommand(fromSlash, slash, testBotUser, fixedNow); err != nil {
+				t.Fatalf("handleCommand returned unexpected error: %v", err)
 			}
 			assertNoCancelNotice(t, fromSlash)
 			pressCancelConfirm(t, fromSlash, discordgo.EnglishUS, tt.mode, testPollMessageID)
@@ -314,8 +314,8 @@ func TestCancelNotice_ConfirmationSaysANoticeWillBePosted(t *testing.T) {
 			fake := newConfirmSession()
 			interaction := inGuild(newCreatorInteraction())
 			interaction.Locale = locale
-			if err := deleteFromMessage(fake, withDeleteMessageCommandData(interaction, newDeletablePollMessage()), testBotUserID, fixedNow); err != nil {
-				t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+			if err := handleCommand(fake, withDeleteMessageCommandData(interaction, newDeletablePollMessage()), testBotUser, fixedNow); err != nil {
+				t.Fatalf("handleCommand returned unexpected error: %v", err)
 			}
 			if got := respondedContent(t, fake); !strings.Contains(got, phrase) {
 				t.Errorf("confirmation = %q, want it to say %q", got, phrase)
@@ -325,8 +325,8 @@ func TestCancelNotice_ConfirmationSaysANoticeWillBePosted(t *testing.T) {
 			fake := newConfirmSession()
 			interaction := inGuild(newCreatorInteraction())
 			interaction.Locale = locale
-			if err := deleteFromMessage(fake, withDeleteMessageCommandData(interaction, endedDeletablePollMessage()), testBotUserID, fixedNow); err != nil {
-				t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+			if err := handleCommand(fake, withDeleteMessageCommandData(interaction, endedDeletablePollMessage()), testBotUser, fixedNow); err != nil {
+				t.Fatalf("handleCommand returned unexpected error: %v", err)
 			}
 			if got := editedContent(t, fake); !strings.Contains(got, phrase) {
 				t.Errorf("confirmation = %q, want it to say %q", got, phrase)

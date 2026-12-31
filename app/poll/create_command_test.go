@@ -74,8 +74,8 @@ type shownCreateForm struct {
 func openCreateForm(t *testing.T, locale discordgo.Locale) shownCreateForm {
 	t.Helper()
 	fake := &fakePollSession{}
-	if err := CreateFromMessage(fake, createMenuInteraction(locale, &discordgo.Message{ID: testCreateTargetID, ChannelID: "chan-1", Content: "hello"})); err != nil {
-		t.Fatalf("CreateFromMessage returned unexpected error: %v", err)
+	if err := HandleCommand(fake, createMenuInteraction(locale, &discordgo.Message{ID: testCreateTargetID, ChannelID: "chan-1", Content: "hello"}), testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 	customID, fields := shownModalFields(t, fake)
 	form := shownCreateForm{customID: customID, title: fake.interactionRespondArg.Data.Title, fields: fields}
@@ -134,7 +134,7 @@ func creationJSON(t *testing.T, fake *fakePollSession) string {
 }
 
 func TestCreateMessageCommand(t *testing.T) {
-	command := CreateMessageCommand()
+	command := createMessageCommand()
 
 	if command.Type != discordgo.MessageApplicationCommand {
 		t.Errorf("Type = %v, want %v", command.Type, discordgo.MessageApplicationCommand)
@@ -179,8 +179,8 @@ func TestCreateFromMessage_ShowsTheSameFormForAnyTarget(t *testing.T) {
 				interaction := createMenuInteraction(locale, targets[name])
 				interaction.Member.Permissions = 0
 
-				if err := CreateFromMessage(fake, interaction); err != nil {
-					t.Fatalf("CreateFromMessage returned unexpected error: %v", err)
+				if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+					t.Fatalf("HandleCommand returned unexpected error: %v", err)
 				}
 
 				if wantCalls := []string{"InteractionRespond"}; !reflect.DeepEqual(fake.calls, wantCalls) {
@@ -218,8 +218,8 @@ func TestCreateFromMessage_OutsideGuild_IsRejectedWithoutForm(t *testing.T) {
 			interaction.Member = nil
 			interaction.User = &discordgo.User{ID: testSubmitterID}
 
-			if err := CreateFromMessage(fake, interaction); err != nil {
-				t.Fatalf("CreateFromMessage returned unexpected error: %v", err)
+			if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+				t.Fatalf("HandleCommand returned unexpected error: %v", err)
 			}
 
 			if wantCalls := []string{"InteractionRespond"}; !reflect.DeepEqual(fake.calls, wantCalls) {

@@ -471,8 +471,8 @@ func TestEditFromMessage_ShownVoiceChannel(t *testing.T) {
 				tt.setup(fake, interaction)
 			}
 
-			if err := EditFromMessage(fake, interaction, testBotUserID); err != nil {
-				t.Fatalf("EditFromMessage returned unexpected error: %v", err)
+			if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+				t.Fatalf("HandleCommand returned unexpected error: %v", err)
 			}
 
 			_, values := shownModal(t, fake)
@@ -508,8 +508,8 @@ func TestEditFromMessage_ShowsTheModalWhenTheVoiceChannelCheckHangs(t *testing.T
 	interaction := withEditMessageCommandData(inGuild(newCreatorInteraction()), newDeletablePollMessage())
 
 	started := time.Now()
-	if err := EditFromMessage(fake, interaction, testBotUserID); err != nil {
-		t.Fatalf("EditFromMessage returned unexpected error: %v", err)
+	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 
 	if elapsed := time.Since(started); elapsed > 2500*time.Millisecond {
@@ -525,8 +525,8 @@ func TestEditFromMessage_SkipsTheVoiceChannelCheckPastItsDeadline(t *testing.T) 
 	fake := editSessionWith(voiceLinkedEvent(timePtr(editCurrentEnd)))
 	interaction := withEditMessageCommandData(inGuild(newCreatorInteraction()), newDeletablePollMessage())
 
-	if err := editFromMessage(fake, interaction, testBotUserID, time.Now().Add(-time.Millisecond)); err != nil {
-		t.Fatalf("editFromMessage returned unexpected error: %v", err)
+	if err := handleCommand(fake, interaction, testBotUser, time.Now().Add(-shownVoiceChannelTimeBudget-time.Millisecond)); err != nil {
+		t.Fatalf("handleCommand returned unexpected error: %v", err)
 	}
 
 	if want := []string{"GuildScheduledEvents", "InteractionRespond"}; !reflect.DeepEqual(fake.calls, want) {
