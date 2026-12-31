@@ -20,24 +20,39 @@ func pollMessageFooter(i18n I18n, pollURL string) string {
 	return fmt.Sprintf("%s: %s", i18n.PollMessage, pollURL)
 }
 
+type pollMessageFooterLine struct {
+	above string
+	line  string
+	url   string
+}
+
 // The poll message link the bot keeps is always the last line, so only that line decides which poll
 // the event belongs to, whatever links the creator writes above it.
-func footerPollMessageURL(description string) (string, bool) {
-	trimmed := strings.TrimRightFunc(description, unicode.IsSpace)
-	lastLine := trimmed[strings.LastIndex(trimmed, "\n")+1:]
+func parsePollMessageFooter(description string) (pollMessageFooterLine, bool) {
+	above, line := "", strings.TrimRightFunc(description, unicode.IsSpace)
+	if i := strings.LastIndex(line, "\n"); i >= 0 {
+		above, line = line[:i], line[i+1:]
+	}
 	for _, i18n := range i18nByLocale {
-		url, found := strings.CutPrefix(lastLine, i18n.PollMessage+": ")
-		if found && pollMessageURLOnlyPattern.MatchString(url) {
-			return url, true
+		if url, found := strings.CutPrefix(line, pollMessageFooter(i18n, "")); found {
+			return pollMessageFooterLine{above: above, line: line, url: url}, true
 		}
 	}
-	return "", false
+	return pollMessageFooterLine{}, false
+}
+
+func footerPollMessageURL(description string) (string, bool) {
+	footer, found := parsePollMessageFooter(description)
+	if !found || !pollMessageURLOnlyPattern.MatchString(footer.url) {
+		return "", false
+	}
+	return footer.url, true
 }
 
 func splitEventDescription(description, pollURL string) (text, footer string) {
 	text = description
 	for {
-		rest, cut, found := cutPollMessageFooter(strings.TrimRightFunc(text, unicode.IsSpace), pollURL)
+		rest, cut, found := cutPollMessageFooter(text, pollURL)
 		if !found {
 			return strings.TrimSpace(text), footer
 		}
@@ -49,16 +64,11 @@ func splitEventDescription(description, pollURL string) (text, footer string) {
 }
 
 func cutPollMessageFooter(description, pollURL string) (rest, footer string, found bool) {
-	for _, i18n := range i18nByLocale {
-		footer := pollMessageFooter(i18n, pollURL)
-		if description == footer {
-			return "", footer, true
-		}
-		if rest, found := strings.CutSuffix(description, "\n"+footer); found {
-			return rest, footer, true
-		}
+	parsed, found := parsePollMessageFooter(description)
+	if !found || parsed.url != pollURL {
+		return "", "", false
 	}
-	return "", "", false
+	return parsed.above, parsed.line, true
 }
 
 func composeEventDescription(text, footer string) string {
