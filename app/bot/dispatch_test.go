@@ -165,8 +165,8 @@ func recordCalls(t *testing.T, run func(s *discordgo.Session, channelID string))
 	return discord.calls
 }
 
-// assertDispatches compares a production handler with a direct call of the poll function it must
-// reach, both running against the same Discord state.
+// Expected requests come from calling the poll function directly, because fixed values would make
+// this test fail whenever the wording or responses in app/poll change.
 func assertDispatches(t *testing.T, handle func(s *discordgo.Session, channelID string), process any, argument func(channelID string) any) {
 	t.Helper()
 	function := reflect.ValueOf(process)
