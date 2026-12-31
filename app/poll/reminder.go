@@ -27,7 +27,7 @@ const (
 // RunReminders blocks until ctx is done. It must run only once per process, because concurrent
 // checks could each find the reminder missing and post it.
 func RunReminders(ctx context.Context, session pollSession, guildIDs func() []string, botUserID string) {
-	reminders := &pollReminders{session: newReminderSession(ctx, session), botUserID: botUserID, progress: map[pollMessageRef]*reminderProgress{}}
+	reminders := &pollReminders{session: newReminderSession(ctx, session), botUserID: botUserID, progress: map[reminderKey]*reminderProgress{}}
 	for {
 		if err := reminders.check(ctx, guildIDs()); err != nil {
 			log.Println("Failed to post poll reminders:", err)
@@ -43,11 +43,18 @@ func RunReminders(ctx context.Context, session pollSession, guildIDs func() []st
 type pollReminders struct {
 	session   pollSession
 	botUserID string
-	progress  map[pollMessageRef]*reminderProgress
+	progress  map[reminderKey]*reminderProgress
+}
+
+// An event may link to a poll in another guild, which must not settle that poll for its own guild.
+type reminderKey struct {
+	guildID string
+	ref     pollMessageRef
 }
 
 type reminderProgress struct {
 	dueAt           time.Time
+	channelVerified bool
 	searchedThrough string
 	// done is set once the reminder is posted or can never be needed.
 	done bool
@@ -55,9 +62,9 @@ type reminderProgress struct {
 
 func (r *pollReminders) check(ctx context.Context, guildIDs []string) error {
 	now := time.Now()
-	for ref := range r.progress {
-		if !mayBeOpen(ref, now) {
-			delete(r.progress, ref)
+	for key := range r.progress {
+		if !mayBeOpen(key.ref, now) {
+			delete(r.progress, key)
 		}
 	}
 
@@ -99,10 +106,11 @@ func (r *pollReminders) checkGuild(ctx context.Context, guildID string) error {
 }
 
 func (r *pollReminders) checkPoll(ctx context.Context, guildID string, events []*discordgo.GuildScheduledEvent, ref pollMessageRef) error {
-	progress, ok := r.progress[ref]
+	key := reminderKey{guildID: guildID, ref: ref}
+	progress, ok := r.progress[key]
 	if !ok {
 		progress = &reminderProgress{}
-		r.progress[ref] = progress
+		r.progress[key] = progress
 	}
 	if progress.done || time.Now().Before(progress.dueAt) {
 		return nil
@@ -115,6 +123,10 @@ func (r *pollReminders) checkPoll(ctx context.Context, guildID string, events []
 	progress.dueAt = pollMessage.Poll.Expiry.Add(-reminderLeadTime)
 	if time.Now().Before(progress.dueAt) {
 		return nil
+	}
+
+	if err := r.verifyChannel(guildID, ref, progress); err != nil || progress.done {
+		return err
 	}
 
 	linked, err := selectLinkedEvents(r.session, guildID, events, pollMessage, r.botUserID)
@@ -181,6 +193,26 @@ func neverNeedsReminder(message *discordgo.Message, botUserID string, now time.T
 	}
 	// Polls last a whole number of hours, but the two timestamps may be slightly further apart.
 	return message.Poll.Expiry.Sub(createdAt).Round(time.Hour) <= reminderLeadTime
+}
+
+// The guild ID in an event's link proves nothing, because the event's editors can write any link.
+func (r *pollReminders) verifyChannel(guildID string, ref pollMessageRef, progress *reminderProgress) error {
+	if progress.channelVerified {
+		return nil
+	}
+	channel, err := r.session.Channel(ref.channelID)
+	if err != nil {
+		return err
+	}
+	if channel == nil {
+		return errors.New("channel response is empty")
+	}
+	if channel.GuildID == guildID {
+		progress.channelVerified = true
+	} else {
+		progress.done = true
+	}
+	return nil
 }
 
 func votingEventI18n(events []*discordgo.GuildScheduledEvent, guildID string, ref pollMessageRef, botUserID string) (I18n, bool) {

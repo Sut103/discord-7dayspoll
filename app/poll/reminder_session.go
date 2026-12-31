@@ -32,6 +32,12 @@ func (s *reminderSession) GuildScheduledEvents(guildID string, userCount bool, o
 	})
 }
 
+func (s *reminderSession) Channel(channelID string, options ...discordgo.RequestOption) (*discordgo.Channel, error) {
+	return attemptOnce(s, discordgo.EndpointChannel(channelID), options, func(options []discordgo.RequestOption) (*discordgo.Channel, error) {
+		return s.pollSession.Channel(channelID, options...)
+	})
+}
+
 func (s *reminderSession) ChannelMessage(channelID, messageID string, options ...discordgo.RequestOption) (*discordgo.Message, error) {
 	return attemptOnce(s, discordgo.EndpointChannelMessage(channelID, ""), options, func(options []discordgo.RequestOption) (*discordgo.Message, error) {
 		return s.pollSession.ChannelMessage(channelID, messageID, options...)
