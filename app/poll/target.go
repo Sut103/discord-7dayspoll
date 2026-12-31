@@ -12,6 +12,8 @@ const unknownScheduledEventErrorCode = 10070
 
 const messageOptionName = "message"
 
+const snowflakeDigits = `\d{17,20}`
+
 func messageOption() *discordgo.ApplicationCommandOption {
 	return &discordgo.ApplicationCommandOption{
 		Name:                     messageOptionName,

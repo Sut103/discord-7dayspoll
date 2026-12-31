@@ -23,8 +23,17 @@ const (
 	pollQuestionMaxLength = 300
 )
 
+const (
+	pollTitleOptionName     = "title"
+	pollStartDateOptionName = "start-date"
+	pollDaysOptionName      = "days"
+	pollDurationOptionName  = "duration"
+	pollStartTimeOptionName = "start-time"
+	pollEndTimeOptionName   = "end-time"
+)
+
 func GetNativePollCommand() *discordgo.ApplicationCommand {
-	minLength := 5
+	minLength := dateFieldMaxLength
 	return &discordgo.ApplicationCommand{
 		Type:                     discordgo.ChatApplicationCommand,
 		Name:                     "poll",
@@ -32,22 +41,22 @@ func GetNativePollCommand() *discordgo.ApplicationCommand {
 		DescriptionLocalizations: &map[discordgo.Locale]string{discordgo.Japanese: "日程調整の投票を作成する"},
 		Options: []*discordgo.ApplicationCommandOption{
 			{
-				Name:                     "title",
+				Name:                     pollTitleOptionName,
 				Description:              "e.g. Team meetup — Poll title",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 定例会 — 投票のタイトル"},
 				Type:                     discordgo.ApplicationCommandOptionString,
 				MaxLength:                pollQuestionMaxLength,
 			},
 			{
-				Name:                     "start-date",
+				Name:                     pollStartDateOptionName,
 				Description:              "e.g. 08/31 — First date option",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 08/31 — 候補の初日"},
 				Type:                     discordgo.ApplicationCommandOptionString,
-				MaxLength:                5,
+				MaxLength:                dateFieldMaxLength,
 				MinLength:                &minLength,
 			},
 			{
-				Name:                     "days",
+				Name:                     pollDaysOptionName,
 				Description:              "e.g. 3 — Number of date options",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 3 — 候補の日数"},
 				Type:                     discordgo.ApplicationCommandOptionInteger,
@@ -55,7 +64,7 @@ func GetNativePollCommand() *discordgo.ApplicationCommand {
 				MaxValue:                 float64(maxNumDays),
 			},
 			{
-				Name:                     "duration",
+				Name:                     pollDurationOptionName,
 				Description:              "e.g. 3 — Days the poll stays open",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 3 — 投票の受付日数"},
 				Type:                     discordgo.ApplicationCommandOptionInteger,
@@ -63,14 +72,14 @@ func GetNativePollCommand() *discordgo.ApplicationCommand {
 				MaxValue:                 float64(maxDurationDays),
 			},
 			{
-				Name:                     "start-time",
+				Name:                     pollStartTimeOptionName,
 				Description:              "e.g. 19:00 — Event start time (default 00:00)",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 19:00 — イベントの開始時刻（省略時は 00:00）"},
 				Type:                     discordgo.ApplicationCommandOptionString,
 				MaxLength:                timeFieldMaxLength,
 			},
 			{
-				Name:                     "end-time",
+				Name:                     pollEndTimeOptionName,
 				Description:              "e.g. 21:00 — Event end time (default 23:59)",
 				DescriptionLocalizations: map[discordgo.Locale]string{discordgo.Japanese: "例: 21:00 — イベントの終了時刻（省略時は 23:59）"},
 				Type:                     discordgo.ApplicationCommandOptionString,
@@ -98,13 +107,8 @@ func nativePoll(session pollSession, interaction *discordgo.Interaction, now tim
 		return respondEphemeral(session, interaction, pollEventTimeRejection(err, i18n))
 	}
 	durationDays := defaultDurationDays
-	if d, ok := opts.OptMap["duration"]; ok {
-		durationDays = int(d.IntValue())
-		if durationDays < minDurationDays {
-			durationDays = minDurationDays
-		} else if durationDays > maxDurationDays {
-			durationDays = maxDurationDays
-		}
+	if d, ok := opts.OptMap[pollDurationOptionName]; ok {
+		durationDays = boundedIntOption(d, minDurationDays, maxDurationDays)
 	}
 	_, err = createPoll(session, interaction, i18n, pollSpec{
 		title:          opts.Title,

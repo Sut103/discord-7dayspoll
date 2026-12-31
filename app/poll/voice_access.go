@@ -17,7 +17,7 @@ const voiceChannelAccess = discordgo.PermissionViewChannel | discordgo.Permissio
 const timedOutPermissions = discordgo.PermissionViewChannel | discordgo.PermissionReadMessageHistory
 
 // A modal submission carries whatever the client sends, so only a snowflake is used in a request path.
-var channelIDPattern = regexp.MustCompile(`^\d{17,20}$`)
+var channelIDPattern = regexp.MustCompile(`^` + snowflakeDigits + `$`)
 
 type voiceAccess int
 

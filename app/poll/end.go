@@ -52,7 +52,7 @@ func isFinalized(poll *discordgo.Poll, now time.Time) bool {
 }
 
 var (
-	messageIDPattern   = regexp.MustCompile(`^\d{17,20}$`)
+	messageIDPattern   = regexp.MustCompile(`^` + snowflakeDigits + `$`)
 	messageLinkPattern = regexp.MustCompile(`^https?://(?:canary\.|ptb\.)?(?:discord|discordapp)\.com/channels/\d+/(\d+)/(\d+)$`)
 
 	errInvalidMessageReference = errors.New("invalid poll message reference")
