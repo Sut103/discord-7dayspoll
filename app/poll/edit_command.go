@@ -162,14 +162,18 @@ func editFromMessage(session pollSession, interaction *discordgo.Interaction, bo
 	}
 	description, _ := splitEventDescription(event.Description, buildMessageURL(interaction.GuildID, message.ChannelID, message.ID))
 	shown := shownModalValues(description, event, location, shownVoiceChannel(session, interaction, event, voiceCheckDeadline))
-	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
+	return session.InteractionRespond(interaction, editModalResponse(i18n, editModalCustomID(message.ID, shown), shown, voiceChannelDescription(i18n, event)))
+}
+
+func editModalResponse(i18n I18n, customID string, shown map[string]string, voiceChannelDescription string) *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseModal,
 		Data: &discordgo.InteractionResponseData{
-			CustomID:   editModalCustomID(message.ID, shown),
+			CustomID:   customID,
 			Title:      i18n.PollEditModalTitle,
-			Components: editModalInputs(i18n, shown, voiceChannelDescription(i18n, event)),
+			Components: editModalInputs(i18n, shown, voiceChannelDescription),
 		},
-	})
+	}
 }
 
 func EditFromSlash(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
@@ -219,9 +223,9 @@ func handleEditModal(session pollSession, interaction *discordgo.Interaction, bo
 		return respondEphemeral(session, interaction, i18n.PollTargetNotFound)
 	}
 	// Re-fetched because the poll and its event may have changed while the modal was open.
-	message, err := session.ChannelMessage(interaction.ChannelID, messageID)
-	if err != nil || message == nil {
-		return respondEphemeral(session, interaction, i18n.PollTargetNotFound)
+	message, rejected, err := refetchPollMessage(session, interaction, messageID, i18n)
+	if rejected {
+		return err
 	}
 	submitted := map[string]string{}
 	collectModalInputs(submitted, data.Components)
@@ -342,16 +346,23 @@ func utf16Length(s string) int {
 	return length
 }
 
+func editPermissionRejection(interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n) string {
+	if !isPollCreator(interaction, message, botUserID) {
+		return i18n.PollEditNoPermission
+	}
+	return ""
+}
+
 func editableEvent(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n) (*discordgo.GuildScheduledEvent, string) {
 	// Checked before the event's own state so a member without rights learns nothing about it.
-	if !isPollCreator(interaction, message, botUserID) {
-		return nil, i18n.PollEditNoPermission
+	if reason := editPermissionRejection(interaction, message, botUserID, i18n); reason != "" {
+		return nil, reason
 	}
 	return findScheduledEvent(session, interaction.GuildID, message, botUserID, i18n)
 }
 
 func editEvent(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, input eventEditInput, i18n I18n, now time.Time) error {
-	if err := deferEditResponse(session, interaction, false); err != nil {
+	if err := deferEditResponse(session, interaction, deferredEphemeralMessage()); err != nil {
 		return err
 	}
 	outcome := attemptEventEdit(session, interaction, message, botUserID, input, i18n, now)
@@ -362,29 +373,16 @@ func editEvent(session pollSession, interaction *discordgo.Interaction, message 
 }
 
 // Fetching and editing the event can outlast Discord's 3-second response window, so acknowledge
-// first. Deferring before the creator check keeps every outcome on one reporting path. A form
-// reopened from a retry notice defers as an update of that notice so the notice can be retired later.
-func deferEditResponse(session pollSession, interaction *discordgo.Interaction, updatesNotice bool) error {
-	response := &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral},
-	}
-	if updatesNotice {
-		response = &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}
-	}
-	if err := session.InteractionRespond(interaction, response); err != nil {
-		log.Println("Failed to defer poll-edit interaction:", err)
-		return err
-	}
-	return nil
+// first. Deferring before the creator check keeps every outcome on one reporting path.
+func deferEditResponse(session pollSession, interaction *discordgo.Interaction, response *discordgo.InteractionResponse) error {
+	return deferResponse(session, interaction, response, "Failed to defer poll-edit interaction:")
 }
 
 func editSummaryResponse(session pollSession, interaction *discordgo.Interaction, summary string) error {
-	_, err := session.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{
+	return editInteractionResponse(session, interaction, &discordgo.WebhookEdit{
 		Content:         &summary,
 		AllowedMentions: &discordgo.MessageAllowedMentions{},
 	})
-	return err
 }
 
 type eventEditOutcome struct {
@@ -407,10 +405,10 @@ func failedEdit(reason string, i18n I18n) eventEditOutcome {
 	return eventEditOutcome{reasons: []string{reason}, retryable: reason == i18n.PollEditFailed}
 }
 
-func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, input eventEditInput, i18n I18n, now time.Time) eventEditOutcome {
+func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, input eventEditInput, i18n I18n, now time.Time) (outcome eventEditOutcome) {
 	// Checked before the input and the event so a member without rights learns nothing about either.
-	if !isPollCreator(interaction, message, botUserID) {
-		return rejectedEdit(i18n.PollEditNoPermission)
+	if reason := editPermissionRejection(interaction, message, botUserID, i18n); reason != "" {
+		return rejectedEdit(reason)
 	}
 	if reason := input.rejection(i18n); reason != "" {
 		return rejectedEdit(reason)
@@ -425,14 +423,19 @@ func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, m
 		return failedEdit(i18n.PollEditFailed, i18n)
 	}
 
-	unlock := scheduledEventLocks.lock(found.ID)
-	defer unlock()
-	event, reason := latestScheduledEvent(session, interaction.GuildID, found.ID, botUserID, i18n)
-	if event == nil {
-		return failedEdit(reason, i18n)
-	}
 	pollURL := buildMessageURL(interaction.GuildID, message.ChannelID, message.ID)
-	plan, reasons := planEventEdit(event, pollURL, input, i18n, now.In(location))
+	withLatestEvent(session, interaction.GuildID, found.ID, func(event *discordgo.GuildScheduledEvent, fetchErr error) {
+		if reason := latestEventRejection(event, fetchErr, botUserID, i18n); reason != "" {
+			outcome = failedEdit(reason, i18n)
+			return
+		}
+		outcome = applyEventEdit(session, interaction, event, pollURL, botUserID, input, i18n, now.In(location))
+	})
+	return outcome
+}
+
+func applyEventEdit(session pollSession, interaction *discordgo.Interaction, event *discordgo.GuildScheduledEvent, pollURL, botUserID string, input eventEditInput, i18n I18n, now time.Time) eventEditOutcome {
+	plan, reasons := planEventEdit(event, pollURL, input, i18n, now)
 	if plan.voiceChannelID != "" && (input.fromForm || len(reasons) == 0) {
 		access := checkVoiceAccess(session, interaction.GuildID, plan.voiceChannelID, interaction.Member, botUserID, now)
 		if reason := voiceAccessRejection(access, plan.keepsVoiceChannel, input.fromForm, i18n); reason != "" {
@@ -451,22 +454,21 @@ func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, m
 	return eventEditOutcome{summary: plan.summary(i18n)}
 }
 
-func latestScheduledEvent(session pollSession, guildID, eventID, botUserID string, i18n I18n) (*discordgo.GuildScheduledEvent, string) {
-	event, err := session.GuildScheduledEvent(guildID, eventID, false)
-	if err != nil {
-		if isDiscordNotFoundError(err, unknownScheduledEventErrorCode) {
-			return nil, i18n.PollEditEventNotFound
+func latestEventRejection(event *discordgo.GuildScheduledEvent, fetchErr error, botUserID string, i18n I18n) string {
+	if fetchErr != nil {
+		if isDiscordNotFoundError(fetchErr, unknownScheduledEventErrorCode) {
+			return i18n.PollEditEventNotFound
 		}
-		log.Println("Failed to fetch the poll's scheduled event:", err)
-		return nil, i18n.PollEditFailed
+		log.Println("Failed to fetch the poll's scheduled event:", fetchErr)
+		return i18n.PollEditFailed
 	}
 	if event == nil || event.CreatorID != botUserID {
-		return nil, i18n.PollEditEventNotFound
+		return i18n.PollEditEventNotFound
 	}
 	if event.Status != discordgo.GuildScheduledEventStatusScheduled {
-		return nil, i18n.PollEditEventNotScheduled
+		return i18n.PollEditEventNotScheduled
 	}
-	return event, ""
+	return ""
 }
 
 type eventEditPlan struct {

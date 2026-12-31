@@ -50,17 +50,21 @@ func CreateMessageCommand() *discordgo.ApplicationCommand {
 // without fetching anything, so that it always fits in Discord's 3-second response window.
 func CreateFromMessage(session pollSession, interaction *discordgo.Interaction) error {
 	i18n := GetI18n(interaction.Locale)
-	if interaction.GuildID == "" {
-		return respondEphemeral(session, interaction, i18n.PollGuildOnly)
+	if rejected, err := rejectOutsideGuild(session, interaction, i18n); rejected {
+		return err
 	}
-	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
+	return session.InteractionRespond(interaction, createModalResponse(i18n, createModalCustomID, nil))
+}
+
+func createModalResponse(i18n I18n, customID string, values map[string]string) *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseModal,
 		Data: &discordgo.InteractionResponseData{
-			CustomID:   createModalCustomID,
+			CustomID:   customID,
 			Title:      i18n.PollCreateModalTitle,
-			Components: createModalInputs(i18n, nil),
+			Components: createModalInputs(i18n, values),
 		},
-	})
+	}
 }
 
 var createFieldMaxLengths = map[string]int{
@@ -106,8 +110,8 @@ func HandleCreateModal(session pollSession, interaction *discordgo.Interaction) 
 
 func handleCreateModal(session pollSession, interaction *discordgo.Interaction, now time.Time) error {
 	i18n := GetI18n(interaction.Locale)
-	if interaction.GuildID == "" {
-		return respondEphemeral(session, interaction, i18n.PollGuildOnly)
+	if rejected, err := rejectOutsideGuild(session, interaction, i18n); rejected {
+		return err
 	}
 	timezone, err := GetTimeZone(interaction.Locale)
 	if err != nil {

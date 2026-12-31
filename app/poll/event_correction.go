@@ -129,20 +129,20 @@ func correctScheduledEvents(session pollSession, guildID string, events []*disco
 	return settings, errors.Join(errs...)
 }
 
-func correctLatestEvent(session pollSession, guildID, eventID string, pollMessage *discordgo.Message, now time.Time) (*eventSetting, error) {
-	unlock := scheduledEventLocks.lock(eventID)
-	defer unlock()
-	event, err := session.GuildScheduledEvent(guildID, eventID, false)
-	if err != nil {
-		if isDiscordNotFoundError(err, unknownScheduledEventErrorCode) {
-			return nil, nil
+func correctLatestEvent(session pollSession, guildID, eventID string, pollMessage *discordgo.Message, now time.Time) (setting *eventSetting, err error) {
+	withLatestEvent(session, guildID, eventID, func(event *discordgo.GuildScheduledEvent, fetchErr error) {
+		if fetchErr != nil {
+			if !isDiscordNotFoundError(fetchErr, unknownScheduledEventErrorCode) {
+				err = fetchErr
+			}
+			return
 		}
-		return nil, err
-	}
-	if event == nil || event.Status != discordgo.GuildScheduledEventStatusScheduled {
-		return nil, nil
-	}
-	return correctEvent(session, guildID, event, pollMessage, now)
+		if event == nil || event.Status != discordgo.GuildScheduledEventStatusScheduled {
+			return
+		}
+		setting, err = correctEvent(session, guildID, event, pollMessage, now)
+	})
+	return setting, err
 }
 
 func correctEvent(session pollSession, guildID string, event *discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, now time.Time) (*eventSetting, error) {

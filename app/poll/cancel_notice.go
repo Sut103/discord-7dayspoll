@@ -64,7 +64,7 @@ func (t cancelNoticeTarget) eventsCanceled(i18n I18n, events canceledEvents, pol
 	}
 	lines := []string{t.headline(i18n.PollCancelNoticeSomeCanceled)}
 	for _, event := range events.deleted {
-		lines = append(lines, fmt.Sprintf(i18n.PollCancelNoticeEventItem, event.Name, fmt.Sprintf("<t:%d:f>", event.ScheduledStartTime.Unix())))
+		lines = append(lines, fmt.Sprintf(i18n.PollCancelNoticeEventItem, event.Name, discordTimestamp(event.ScheduledStartTime, "f")))
 	}
 	return strings.Join(append(lines, pollStatus), "\n")
 }

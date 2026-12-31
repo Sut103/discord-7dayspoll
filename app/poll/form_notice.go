@@ -28,7 +28,7 @@ const (
 	discordCustomIDMaxLength         = 100
 )
 
-var channelMentionPattern = regexp.MustCompile(`^<#(\d{17,20})>$`)
+var channelMentionPattern = regexp.MustCompile(`^<#(` + snowflakeDigits + `)>$`)
 
 // A slot fixes where a form field's submitted value sits in the notice, so the value is found again
 // whatever language the notice was shown in.

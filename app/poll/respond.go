@@ -16,9 +16,39 @@ func respondEphemeral(session pollSession, interaction *discordgo.Interaction, c
 	})
 }
 
-func editResponse(session pollSession, interaction *discordgo.Interaction, content string) error {
-	_, err := session.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{Content: &content})
+func rejectOutsideGuild(session pollSession, interaction *discordgo.Interaction, i18n I18n) (bool, error) {
+	if interaction.GuildID != "" {
+		return false, nil
+	}
+	return true, respondEphemeral(session, interaction, i18n.PollGuildOnly)
+}
+
+func deferredEphemeralMessage() *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral},
+	}
+}
+
+func deferredMessageUpdate() *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}
+}
+
+func deferResponse(session pollSession, interaction *discordgo.Interaction, response *discordgo.InteractionResponse, failureLog string) error {
+	if err := session.InteractionRespond(interaction, response); err != nil {
+		log.Println(failureLog, err)
+		return err
+	}
+	return nil
+}
+
+func editInteractionResponse(session pollSession, interaction *discordgo.Interaction, edit *discordgo.WebhookEdit) error {
+	_, err := session.InteractionResponseEdit(interaction, edit)
 	return err
+}
+
+func editResponse(session pollSession, interaction *discordgo.Interaction, content string) error {
+	return editInteractionResponse(session, interaction, &discordgo.WebhookEdit{Content: &content})
 }
 
 func editResponseOrLog(session pollSession, interaction *discordgo.Interaction, content string) {

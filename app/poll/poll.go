@@ -71,25 +71,20 @@ func parsePollOptions(interaction *discordgo.Interaction, i18n I18n, now time.Ti
 		optMap[opt.Name] = opt
 	}
 	title := ""
-	if t, ok := optMap["title"]; ok {
+	if t, ok := optMap[pollTitleOptionName]; ok {
 		title = t.StringValue()
 	}
 	if title == "" {
 		title = i18n.DefaultTitle
 	}
 	numDays := defaultNumDays
-	if d, ok := optMap["days"]; ok {
-		numDays = int(d.IntValue())
-		if numDays < minNumDays {
-			numDays = minNumDays
-		} else if numDays > maxNumDays {
-			numDays = maxNumDays
-		}
+	if d, ok := optMap[pollDaysOptionName]; ok {
+		numDays = boundedIntOption(d, minNumDays, maxNumDays)
 	}
 	// judgement start date
 	now = now.In(timezone)
 	start := midnight(now)
-	if date, ok := optMap["start-date"]; ok {
+	if date, ok := optMap[pollStartDateOptionName]; ok {
 		if upcoming, err := parseUpcomingDate(date.StringValue(), now); err == nil {
 			start = upcoming
 		}
@@ -100,6 +95,10 @@ func parsePollOptions(interaction *discordgo.Interaction, i18n I18n, now time.Ti
 		NumDays: numDays,
 		OptMap:  optMap,
 	}, nil
+}
+
+func boundedIntOption(option *discordgo.ApplicationCommandInteractionDataOption, minimum, maximum int) int {
+	return min(max(int(option.IntValue()), minimum), maximum)
 }
 
 func parseUpcomingDate(monthDay string, now time.Time) (time.Time, error) {
@@ -128,20 +127,18 @@ const discordEventNameMaxLength = 100
 // be updated after the date is decided.
 func finalCandidateDay(start time.Time, numDays int) time.Time {
 	days := getDays(start, numDays)
-	day := days[len(days)-1]
-	return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, start.Location())
+	return midnight(days[len(days)-1])
 }
 
 func resolvePollEventSchedule(opts *pollOptions) (start, end time.Time, err error) {
-	return resolveEventWindow(finalCandidateDay(opts.Start, opts.NumDays), pollTimeOption(opts, "start-time"), pollTimeOption(opts, "end-time"))
+	return resolveEventWindow(finalCandidateDay(opts.Start, opts.NumDays), pollTimeOption(opts, pollStartTimeOptionName), pollTimeOption(opts, pollEndTimeOptionName))
 }
 
 func resolveEventWindow(finalDay time.Time, startTime, endTime string) (start, end time.Time, err error) {
-	endOfDay := time.Date(finalDay.Year(), finalDay.Month(), finalDay.Day(), 23, 59, 59, 0, finalDay.Location())
 	if start, err = atClock(finalDay, startTime, finalDay); err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	if end, err = atClock(finalDay, endTime, endOfDay); err != nil {
+	if end, err = atClock(finalDay, endTime, endOfDay(finalDay)); err != nil {
 		return time.Time{}, time.Time{}, err
 	}
 	if !start.Before(end) {

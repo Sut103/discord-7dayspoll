@@ -61,11 +61,7 @@ func endPoll(session pollSession, interaction *discordgo.Interaction, message *d
 	}
 
 	// PollExpire can outlast Discord's 3-second response window, so acknowledge first.
-	if err := session.InteractionRespond(interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral},
-	}); err != nil {
-		log.Println("Failed to defer poll-end interaction:", err)
+	if err := deferResponse(session, interaction, deferredEphemeralMessage(), "Failed to defer poll-end interaction:"); err != nil {
 		return err
 	}
 

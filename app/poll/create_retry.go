@@ -58,8 +58,7 @@ func rejectCreateForm(session pollSession, interaction *discordgo.Interaction, r
 	if interaction.Message == nil {
 		return session.InteractionRespond(interaction, reply.ephemeralResponse())
 	}
-	if err := session.InteractionRespond(interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}); err != nil {
-		log.Println("Failed to defer the Create Poll form:", err)
+	if err := deferResponse(session, interaction, deferredMessageUpdate(), "Failed to defer the Create Poll form:"); err != nil {
 		return err
 	}
 	if _, err := session.FollowupMessageCreate(interaction, true, reply.ephemeralFollowup()); err != nil {
@@ -94,14 +93,7 @@ func reopenCreateForm(session pollSession, interaction *discordgo.Interaction, v
 	if version != createNoticeVersion || !restored || !fitsCreateForm(values) {
 		return respondEphemeral(session, interaction, i18n.PollFormRestoreFailed)
 	}
-	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseModal,
-		Data: &discordgo.InteractionResponseData{
-			CustomID:   createModalCustomID + ":" + reopenedFormNonce(),
-			Title:      i18n.PollCreateModalTitle,
-			Components: createModalInputs(i18n, values),
-		},
-	})
+	return session.InteractionRespond(interaction, createModalResponse(i18n, createModalCustomID+":"+reopenedFormNonce(), values))
 }
 
 func fitsCreateForm(values map[string]string) bool {
