@@ -406,7 +406,7 @@ func failedEdit(reason string, i18n I18n) eventEditOutcome {
 	return eventEditOutcome{reasons: []string{reason}, retryable: reason == i18n.PollEditFailed}
 }
 
-func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, input eventEditInput, i18n I18n, now time.Time) eventEditOutcome {
+func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, input eventEditInput, i18n I18n, now time.Time) (outcome eventEditOutcome) {
 	// Checked before the input and the event so a member without rights learns nothing about either.
 	if reason := editPermissionRejection(interaction, message, botUserID, i18n); reason != "" {
 		return rejectedEdit(reason)
@@ -424,14 +424,19 @@ func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, m
 		return failedEdit(i18n.PollEditFailed, i18n)
 	}
 
-	unlock := scheduledEventLocks.lock(found.ID)
-	defer unlock()
-	event, reason := latestScheduledEvent(session, interaction.GuildID, found.ID, botUserID, i18n)
-	if event == nil {
-		return failedEdit(reason, i18n)
-	}
 	pollURL := buildMessageURL(interaction.GuildID, message.ChannelID, message.ID)
-	plan, reasons := planEventEdit(event, pollURL, input, i18n, now.In(location))
+	withLatestEvent(session, interaction.GuildID, found.ID, func(event *discordgo.GuildScheduledEvent, fetchErr error) {
+		if reason := latestEventRejection(event, fetchErr, botUserID, i18n); reason != "" {
+			outcome = failedEdit(reason, i18n)
+			return
+		}
+		outcome = applyEventEdit(session, interaction, event, pollURL, botUserID, input, i18n, now.In(location))
+	})
+	return outcome
+}
+
+func applyEventEdit(session pollSession, interaction *discordgo.Interaction, event *discordgo.GuildScheduledEvent, pollURL, botUserID string, input eventEditInput, i18n I18n, now time.Time) eventEditOutcome {
+	plan, reasons := planEventEdit(event, pollURL, input, i18n, now)
 	if plan.voiceChannelID != "" && (input.fromForm || len(reasons) == 0) {
 		access := checkVoiceAccess(session, interaction.GuildID, plan.voiceChannelID, interaction.Member, botUserID, now)
 		if reason := voiceAccessRejection(access, plan.keepsVoiceChannel, input.fromForm, i18n); reason != "" {
@@ -450,22 +455,21 @@ func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, m
 	return eventEditOutcome{summary: plan.summary(i18n)}
 }
 
-func latestScheduledEvent(session pollSession, guildID, eventID, botUserID string, i18n I18n) (*discordgo.GuildScheduledEvent, string) {
-	event, err := session.GuildScheduledEvent(guildID, eventID, false)
-	if err != nil {
-		if isDiscordNotFoundError(err, unknownScheduledEventErrorCode) {
-			return nil, i18n.PollEditEventNotFound
+func latestEventRejection(event *discordgo.GuildScheduledEvent, fetchErr error, botUserID string, i18n I18n) string {
+	if fetchErr != nil {
+		if isDiscordNotFoundError(fetchErr, unknownScheduledEventErrorCode) {
+			return i18n.PollEditEventNotFound
 		}
-		log.Println("Failed to fetch the poll's scheduled event:", err)
-		return nil, i18n.PollEditFailed
+		log.Println("Failed to fetch the poll's scheduled event:", fetchErr)
+		return i18n.PollEditFailed
 	}
 	if event == nil || event.CreatorID != botUserID {
-		return nil, i18n.PollEditEventNotFound
+		return i18n.PollEditEventNotFound
 	}
 	if event.Status != discordgo.GuildScheduledEventStatusScheduled {
-		return nil, i18n.PollEditEventNotScheduled
+		return i18n.PollEditEventNotScheduled
 	}
-	return event, ""
+	return ""
 }
 
 type eventEditPlan struct {

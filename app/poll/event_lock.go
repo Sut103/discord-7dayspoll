@@ -1,6 +1,10 @@
 package poll
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/bwmarrin/discordgo"
+)
 
 // Edits and post-poll corrections read an event and then patch it. Serializing them per event, with a
 // fresh read after locking, keeps one from overwriting the other's newer values with stale ones.
@@ -40,4 +44,11 @@ func (l *eventLocks) lock(eventID string) (unlock func()) {
 		}
 		l.mu.Unlock()
 	}
+}
+
+// The fetch error is passed on because an edit and a correction treat a missing event differently.
+func withLatestEvent(session pollSession, guildID, eventID string, update func(event *discordgo.GuildScheduledEvent, fetchErr error)) {
+	unlock := scheduledEventLocks.lock(eventID)
+	defer unlock()
+	update(session.GuildScheduledEvent(guildID, eventID, false))
 }
