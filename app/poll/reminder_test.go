@@ -302,7 +302,11 @@ func TestReminder_RateLimitOnOneGuildDoesNotDelayOthers(t *testing.T) {
 			return nil, nil
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
+		defer func() {
+			cancel()
+			// Lets a request that waits for the limit to reset finish within the test.
+			time.Sleep(12 * time.Hour)
+		}()
 		go RunReminders(ctx, discord.session(t), func() []string { return []string{"limited", testGuildID} }, testBotUserID)
 		time.Sleep(72 * time.Hour)
 
