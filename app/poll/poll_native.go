@@ -86,8 +86,8 @@ func NativePoll(session pollSession, interaction *discordgo.Interaction) error {
 
 func nativePoll(session pollSession, interaction *discordgo.Interaction, now time.Time) error {
 	i18n := GetI18n(interaction.Locale)
-	if interaction.GuildID == "" {
-		return respondEphemeral(session, interaction, i18n.PollGuildOnly)
+	if rejected, err := rejectOutsideGuild(session, interaction, i18n); rejected {
+		return err
 	}
 	opts, err := parsePollOptions(interaction, i18n, now)
 	if err != nil {

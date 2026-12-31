@@ -58,8 +58,7 @@ func rejectCreateForm(session pollSession, interaction *discordgo.Interaction, r
 	if interaction.Message == nil {
 		return session.InteractionRespond(interaction, reply.ephemeralResponse())
 	}
-	if err := session.InteractionRespond(interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}); err != nil {
-		log.Println("Failed to defer the Create Poll form:", err)
+	if err := deferResponse(session, interaction, true, "Failed to defer the Create Poll form:"); err != nil {
 		return err
 	}
 	if _, err := session.FollowupMessageCreate(interaction, true, reply.ephemeralFollowup()); err != nil {

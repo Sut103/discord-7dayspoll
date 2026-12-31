@@ -156,11 +156,7 @@ func confirmDeletion(session pollSession, interaction *discordgo.Interaction, me
 func confirmEventDeletion(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n) error {
 	// Listing the guild's scheduled events after fetching the poll message in /poll-cancel
 	// can outlast Discord's 3-second response window, so acknowledge first.
-	if err := session.InteractionRespond(interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral},
-	}); err != nil {
-		log.Println("Failed to defer poll-cancel interaction:", err)
+	if err := deferResponse(session, interaction, false, "Failed to defer poll-cancel interaction:"); err != nil {
 		return err
 	}
 
@@ -194,9 +190,9 @@ func cancelDeletion(session pollSession, interaction *discordgo.Interaction, mod
 
 func executeDeletion(session pollSession, interaction *discordgo.Interaction, mode deleteMode, messageID, botUserID string, i18n I18n, now time.Time) error {
 	// Re-fetched because the poll may have changed since the confirmation was shown.
-	message, err := session.ChannelMessage(interaction.ChannelID, messageID)
-	if err != nil || message == nil {
-		return respondEphemeral(session, interaction, i18n.PollTargetNotFound)
+	message, err := refetchPollMessage(session, interaction, messageID, i18n)
+	if message == nil {
+		return err
 	}
 	if reason, rejected := deletionTargetRejection(interaction, message, botUserID, i18n); rejected {
 		return respondEphemeral(session, interaction, reason)

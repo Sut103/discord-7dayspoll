@@ -219,9 +219,9 @@ func handleEditModal(session pollSession, interaction *discordgo.Interaction, bo
 		return respondEphemeral(session, interaction, i18n.PollTargetNotFound)
 	}
 	// Re-fetched because the poll and its event may have changed while the modal was open.
-	message, err := session.ChannelMessage(interaction.ChannelID, messageID)
-	if err != nil || message == nil {
-		return respondEphemeral(session, interaction, i18n.PollTargetNotFound)
+	message, err := refetchPollMessage(session, interaction, messageID, i18n)
+	if message == nil {
+		return err
 	}
 	submitted := map[string]string{}
 	collectModalInputs(submitted, data.Components)
@@ -365,26 +365,14 @@ func editEvent(session pollSession, interaction *discordgo.Interaction, message 
 // first. Deferring before the creator check keeps every outcome on one reporting path. A form
 // reopened from a retry notice defers as an update of that notice so the notice can be retired later.
 func deferEditResponse(session pollSession, interaction *discordgo.Interaction, updatesNotice bool) error {
-	response := &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral},
-	}
-	if updatesNotice {
-		response = &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}
-	}
-	if err := session.InteractionRespond(interaction, response); err != nil {
-		log.Println("Failed to defer poll-edit interaction:", err)
-		return err
-	}
-	return nil
+	return deferResponse(session, interaction, updatesNotice, "Failed to defer poll-edit interaction:")
 }
 
 func editSummaryResponse(session pollSession, interaction *discordgo.Interaction, summary string) error {
-	_, err := session.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{
+	return editInteractionResponse(session, interaction, &discordgo.WebhookEdit{
 		Content:         &summary,
 		AllowedMentions: &discordgo.MessageAllowedMentions{},
 	})
-	return err
 }
 
 type eventEditOutcome struct {

@@ -50,8 +50,8 @@ func CreateMessageCommand() *discordgo.ApplicationCommand {
 // without fetching anything, so that it always fits in Discord's 3-second response window.
 func CreateFromMessage(session pollSession, interaction *discordgo.Interaction) error {
 	i18n := GetI18n(interaction.Locale)
-	if interaction.GuildID == "" {
-		return respondEphemeral(session, interaction, i18n.PollGuildOnly)
+	if rejected, err := rejectOutsideGuild(session, interaction, i18n); rejected {
+		return err
 	}
 	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseModal,
@@ -106,8 +106,8 @@ func HandleCreateModal(session pollSession, interaction *discordgo.Interaction) 
 
 func handleCreateModal(session pollSession, interaction *discordgo.Interaction, now time.Time) error {
 	i18n := GetI18n(interaction.Locale)
-	if interaction.GuildID == "" {
-		return respondEphemeral(session, interaction, i18n.PollGuildOnly)
+	if rejected, err := rejectOutsideGuild(session, interaction, i18n); rejected {
+		return err
 	}
 	timezone, err := GetTimeZone(interaction.Locale)
 	if err != nil {

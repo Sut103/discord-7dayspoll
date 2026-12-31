@@ -51,6 +51,14 @@ func targetFromSlash(session pollSession, interaction *discordgo.Interaction, i1
 	return message, ""
 }
 
+func refetchPollMessage(session pollSession, interaction *discordgo.Interaction, messageID string, i18n I18n) (*discordgo.Message, error) {
+	message, err := session.ChannelMessage(interaction.ChannelID, messageID)
+	if err != nil || message == nil {
+		return nil, respondEphemeral(session, interaction, i18n.PollTargetNotFound)
+	}
+	return message, nil
+}
+
 func slashOption(interaction *discordgo.Interaction, name string) *discordgo.ApplicationCommandInteractionDataOption {
 	for _, option := range interaction.ApplicationCommandData().Options {
 		if option.Name == name {
