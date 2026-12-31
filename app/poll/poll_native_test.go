@@ -30,8 +30,8 @@ func TestNativePoll_OutsideGuild_IsRejected(t *testing.T) {
 			interaction := newInteraction(tt.locale, tt.opts...)
 			interaction.GuildID = ""
 
-			if err := nativePoll(fake, interaction, time.Now()); err != nil {
-				t.Fatalf("nativePoll returned unexpected error: %v", err)
+			if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+				t.Fatalf("HandleCommand returned unexpected error: %v", err)
 			}
 
 			if wantCalls := []string{"InteractionRespond"}; !reflect.DeepEqual(fake.calls, wantCalls) {
@@ -139,7 +139,7 @@ func TestNativePoll_InteractionRespondError(t *testing.T) {
 	fake.interactionRespondErr = wantErr
 	interaction := newGuildInteraction(discordgo.EnglishUS)
 
-	err := nativePoll(fake, interaction, time.Now())
+	err := HandleCommand(fake, interaction, testBotUser)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("err = %v, want %v", err, wantErr)
 	}
@@ -156,9 +156,9 @@ func TestNativePoll_Guild_HappyPath(t *testing.T) {
 	interaction := newGuildInteraction(discordgo.EnglishUS, stringOption("title", "Team meetup"), intOption("days", 2))
 
 	now := time.Now()
-	err := nativePoll(fake, interaction, time.Now())
+	err := HandleCommand(fake, interaction, testBotUser)
 	if err != nil {
-		t.Fatalf("nativePoll returned unexpected error: %v", err)
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"InteractionRespond", "RequestWithBucketID", "GuildScheduledEventCreate", "InteractionResponseEdit"}
@@ -262,8 +262,8 @@ func TestNativePoll_PollFollowupFailure_ReportsAndSkipsEvent(t *testing.T) {
 				fake.requestWithBucketIDErr = tt.err
 				interaction := newGuildInteraction(locale)
 
-				if err := nativePoll(fake, interaction, time.Now()); err != nil {
-					t.Fatalf("nativePoll returned %v, want nil", err)
+				if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+					t.Fatalf("HandleCommand returned %v, want nil", err)
 				}
 
 				wantCalls := []string{"InteractionRespond", "RequestWithBucketID", "InteractionResponseEdit"}
@@ -285,8 +285,8 @@ func TestNativePoll_GuildScheduledEventCreateError_ReportsAndKeepsPoll(t *testin
 			fake.guildScheduledEventCreateErr = errors.New("event create failed")
 			interaction := newGuildInteraction(locale)
 
-			if err := nativePoll(fake, interaction, time.Now()); err != nil {
-				t.Fatalf("nativePoll returned %v, want nil", err)
+			if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+				t.Fatalf("HandleCommand returned %v, want nil", err)
 			}
 
 			wantCalls := []string{"InteractionRespond", "RequestWithBucketID", "GuildScheduledEventCreate", "InteractionResponseEdit"}
@@ -328,8 +328,8 @@ func TestNativePoll_ResponseEditError_IsSwallowed(t *testing.T) {
 			tt.setup(fake)
 			interaction := newGuildInteraction(discordgo.EnglishUS)
 
-			if err := nativePoll(fake, interaction, time.Now()); err != nil {
-				t.Fatalf("nativePoll returned %v, want nil (edit errors are logged and swallowed)", err)
+			if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+				t.Fatalf("HandleCommand returned %v, want nil (edit errors are logged and swallowed)", err)
 			}
 
 			if !reflect.DeepEqual(fake.calls, tt.wantCalls) {
