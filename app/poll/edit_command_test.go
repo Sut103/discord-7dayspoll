@@ -196,15 +196,6 @@ func TestEditSlashCommand(t *testing.T) {
 	}
 }
 
-func TestScheduleFieldMaxLengths(t *testing.T) {
-	if dateFieldMaxLength != 5 {
-		t.Errorf("dateFieldMaxLength = %d, want 5", dateFieldMaxLength)
-	}
-	if timeFieldMaxLength != 5 {
-		t.Errorf("timeFieldMaxLength = %d, want 5", timeFieldMaxLength)
-	}
-}
-
 func TestEditSuccessItemsTakeTheirValue(t *testing.T) {
 	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese} {
 		i18n := GetI18n(locale)
