@@ -7,8 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"reflect"
-	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,15 +24,24 @@ const (
 	testOpenPollID    = "555555555555555555"
 	testEndedPollID   = "666666666666666666"
 	testApplicationID = "777777777777777777"
+	// No event is linked to this poll, so canceling it is possible but editing its event is not.
+	testEventlessPollID = "555555555555555550"
 
-	pollFunctionPrefix = "7dayspoll/poll."
+	testInteractionID    = "999999999999999999"
+	testInteractionToken = "test-interaction-token"
+	testPollTitle        = "Team meetup"
+	testOpenEventID      = "888888888888888881"
+	testEndedEventID     = "888888888888888882"
+
+	channelPlaceholder = "{channel}"
 )
 
+var testI18n = poll.GetI18n(discordgo.EnglishUS)
+
 type apiCall struct {
-	process string
-	method  string
-	url     string
-	body    string
+	method string
+	url    string
+	body   string
 }
 
 // fakeDiscord answers every request in memory, so the production handlers and poll functions run
@@ -41,6 +49,8 @@ type apiCall struct {
 type fakeDiscord struct {
 	channelID string
 	resources map[string]any
+	// latencies delays the responses to GET requests by endpoint.
+	latencies map[string]time.Duration
 	calls     []apiCall
 }
 
@@ -51,13 +61,14 @@ func newFakeDiscord() *fakeDiscord {
 	channelID := fmt.Sprintf("9%017d", lastChannelNumber.Add(1))
 	openPoll := pollMessage(channelID, testOpenPollID, false)
 	endedPoll := pollMessage(channelID, testEndedPollID, true)
-	openPollEvent := votingEvent(channelID, testOpenPollID, "888888888888888881")
-	endedPollEvent := votingEvent(channelID, testEndedPollID, "888888888888888882")
+	eventlessPoll := pollMessage(channelID, testEventlessPollID, false)
+	openPollEvent := votingEvent(channelID, testOpenPollID, testOpenEventID)
+	endedPollEvent := votingEvent(channelID, testEndedPollID, testEndedEventID)
 
 	return &fakeDiscord{
 		channelID: channelID,
 		resources: map[string]any{
-			discordgo.EndpointChannelMessages(channelID):                          []any{openPoll, endedPoll},
+			discordgo.EndpointChannelMessages(channelID):                          []any{openPoll, endedPoll, eventlessPoll},
 			discordgo.EndpointChannelMessage(channelID, openPoll.ID):              openPoll,
 			discordgo.EndpointChannelMessage(channelID, endedPoll.ID):             endedPoll,
 			discordgo.EndpointGuildScheduledEvents(testGuildID):                   []any{openPollEvent, endedPollEvent},
@@ -76,7 +87,7 @@ func pollMessage(channelID, messageID string, finalized bool) *discordgo.Message
 			User: &discordgo.User{ID: testCreatorID},
 		},
 		Poll: &discordgo.Poll{
-			Question: discordgo.PollMedia{Text: "Team meetup"},
+			Question: discordgo.PollMedia{Text: testPollTitle},
 			Results:  &discordgo.PollResults{Finalized: finalized},
 		},
 	}
@@ -87,7 +98,7 @@ func votingEvent(channelID, pollMessageID, eventID string) *discordgo.GuildSched
 		ID:                 eventID,
 		GuildID:            testGuildID,
 		CreatorID:          testBotUserID,
-		Name:               poll.GetI18n(discordgo.EnglishUS).VotingPeriod + "Team meetup",
+		Name:               testI18n.VotingPeriod + testPollTitle,
 		ScheduledStartTime: time.Date(2099, time.January, 1, 0, 0, 0, 0, time.UTC),
 		Status:             discordgo.GuildScheduledEventStatusScheduled,
 		EntityType:         discordgo.GuildScheduledEventEntityTypeExternal,
@@ -106,15 +117,15 @@ func (d *fakeDiscord) RoundTrip(request *http.Request) (*http.Response, error) {
 		}
 	}
 	d.calls = append(d.calls, apiCall{
-		process: callingProcess(),
-		method:  request.Method,
-		url:     d.withoutChannelID(request.URL.String()),
-		body:    d.withoutChannelID(string(body)),
+		method: request.Method,
+		url:    d.withoutChannelID(request.URL.String()),
+		body:   d.withoutChannelID(string(body)),
 	})
 
 	var resource any = struct{}{}
 	if request.Method == http.MethodGet {
 		endpoint, _, _ := strings.Cut(request.URL.String(), "?")
+		time.Sleep(d.latencies[endpoint])
 		if found, ok := d.resources[endpoint]; ok {
 			resource = found
 		}
@@ -132,70 +143,109 @@ func (d *fakeDiscord) RoundTrip(request *http.Request) (*http.Response, error) {
 }
 
 func (d *fakeDiscord) withoutChannelID(text string) string {
-	return strings.ReplaceAll(text, d.channelID, "{channel}")
-}
-
-// Different processes can send identical requests, so each request also records the poll function
-// that was entered from outside the poll package.
-func callingProcess() string {
-	callers := make([]uintptr, 128)
-	frames := runtime.CallersFrames(callers[:runtime.Callers(1, callers)])
-	process := ""
-	for {
-		frame, more := frames.Next()
-		if strings.HasPrefix(frame.Function, pollFunctionPrefix) {
-			process = frame.Function
-		}
-		if !more {
-			return process
-		}
-	}
+	return strings.ReplaceAll(text, d.channelID, channelPlaceholder)
 }
 
 func recordCalls(t *testing.T, run func(s *discordgo.Session, channelID string)) []apiCall {
 	t.Helper()
 	discord := newFakeDiscord()
+	run(newSession(t, discord), discord.channelID)
+	return discord.calls
+}
+
+func newSession(t *testing.T, discord *fakeDiscord) *discordgo.Session {
+	t.Helper()
 	session, err := discordgo.New("Bot test-token")
 	if err != nil {
 		t.Fatalf("discordgo.New() error = %v", err)
 	}
 	session.Client = &http.Client{Transport: discord}
 	session.State.User = &discordgo.User{ID: testBotUserID}
-	run(session, discord.channelID)
-	return discord.calls
+	return session
 }
 
-// Expected requests come from calling the poll function directly, because fixed values would make
-// this test fail whenever the wording or responses in app/poll change.
-func assertDispatches(t *testing.T, handle func(s *discordgo.Session, channelID string), process any, argument func(channelID string) any) {
-	t.Helper()
-	function := reflect.ValueOf(process)
-	receivesBotUserID := function.Type().NumIn() == 3
-	callDirectly := func(botUserID string) []apiCall {
-		return recordCalls(t, func(s *discordgo.Session, channelID string) {
-			arguments := []reflect.Value{reflect.ValueOf(s), reflect.ValueOf(argument(channelID))}
-			if receivesBotUserID {
-				arguments = append(arguments, reflect.ValueOf(botUserID))
-			}
-			function.Call(arguments)
-		})
-	}
+// expectedCall identifies a request by the parts of its body that only the expected process sends.
+type expectedCall struct {
+	method        string
+	url           string
+	bodyFragments []string
+}
 
-	want := callDirectly(testBotUserID)
-	if len(want) == 0 {
-		t.Fatal("the expected process sends no request, so its call cannot be observed")
+func (e expectedCall) matches(call apiCall) bool {
+	if call.method != e.method || call.url != e.url {
+		return false
 	}
-	for _, call := range want {
-		if call.process == "" {
-			t.Fatalf("the process that sent %s %s is unknown", call.method, call.url)
+	for _, fragment := range e.bodyFragments {
+		if !strings.Contains(call.body, fragment) {
+			return false
 		}
 	}
-	if receivesBotUserID && reflect.DeepEqual(callDirectly(testOtherUserID), want) {
-		t.Fatal("the expected process behaves the same for another user ID, so the ID it receives cannot be observed")
-	}
+	return true
+}
 
-	if got := recordCalls(t, handle); !reflect.DeepEqual(got, want) {
-		t.Errorf("handler sent\n%s\nwant\n%s", describeCalls(got), describeCalls(want))
+func matchCalls(calls []apiCall, want []expectedCall) bool {
+	return slices.EqualFunc(want, calls, expectedCall.matches)
+}
+
+func get(url string) expectedCall {
+	return expectedCall{method: http.MethodGet, url: url}
+}
+
+func respond(responseType discordgo.InteractionResponseType, bodyFragments ...string) expectedCall {
+	return expectedCall{
+		method:        http.MethodPost,
+		url:           discordgo.EndpointInteractionResponse(testInteractionID, testInteractionToken),
+		bodyFragments: append([]string{fmt.Sprintf(`{"type":%d,`, responseType)}, bodyFragments...),
+	}
+}
+
+func respondMessage(content string) expectedCall {
+	return respond(discordgo.InteractionResponseChannelMessageWithSource, jsonText(content))
+}
+
+func editResponse(content string) expectedCall {
+	return expectedCall{
+		method:        http.MethodPatch,
+		url:           discordgo.EndpointWebhookMessage(testApplicationID, testInteractionToken, "@original"),
+		bodyFragments: []string{jsonText(content)},
+	}
+}
+
+func respondChoices(pollIDs ...string) expectedCall {
+	choices := make([]string, 0, len(pollIDs))
+	for _, pollID := range pollIDs {
+		choices = append(choices, fmt.Sprintf(`{"name":%q,"value":%q}`, testPollTitle, pollID))
+	}
+	return respond(discordgo.InteractionApplicationCommandAutocompleteResult, `"choices":[`+strings.Join(choices, ",")+`]`)
+}
+
+func finalizeEndedPollEvent() expectedCall {
+	return expectedCall{
+		method:        http.MethodPatch,
+		url:           discordgo.EndpointGuildScheduledEvent(testGuildID, testEndedEventID),
+		bodyFragments: []string{fmt.Sprintf(`"name":%q`, testPollTitle)},
+	}
+}
+
+func jsonText(text string) string {
+	encoded, err := json.Marshal(text)
+	if err != nil {
+		panic(err)
+	}
+	return string(encoded[1 : len(encoded)-1])
+}
+
+func assertSends(t *testing.T, handle func(s *discordgo.Session, channelID string), want []expectedCall) {
+	t.Helper()
+	if got := recordCalls(t, handle); !matchCalls(got, want) {
+		t.Errorf("handler sent\n%s\nwant\n%s", describeCalls(got), describeExpectedCalls(want))
+	}
+}
+
+func assertDependsOnBotUserID(t *testing.T, handleAsOtherUser func(s *discordgo.Session, channelID string), want []expectedCall) {
+	t.Helper()
+	if matchCalls(recordCalls(t, handleAsOtherUser), want) {
+		t.Error("another bot user ID leads to the same requests, so the ID the process receives cannot be observed")
 	}
 }
 
@@ -205,7 +255,15 @@ func describeCalls(calls []apiCall) string {
 	}
 	lines := make([]string, 0, len(calls))
 	for _, call := range calls {
-		lines = append(lines, fmt.Sprintf("  %s: %s %s %s", call.process, call.method, call.url, call.body))
+		lines = append(lines, fmt.Sprintf("  %s %s %s", call.method, call.url, call.body))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func describeExpectedCalls(calls []expectedCall) string {
+	lines := make([]string, 0, len(calls))
+	for _, call := range calls {
+		lines = append(lines, fmt.Sprintf("  %s %s %q", call.method, call.url, call.bodyFragments))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -214,33 +272,38 @@ type interactionBuilder func(channelID string) *discordgo.InteractionCreate
 
 func newInteraction(interactionType discordgo.InteractionType, channelID string, data discordgo.InteractionData) *discordgo.InteractionCreate {
 	return &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
-		ID:        "999999999999999999",
+		ID:        testInteractionID,
 		AppID:     testApplicationID,
 		Type:      interactionType,
 		Data:      data,
 		GuildID:   testGuildID,
 		ChannelID: channelID,
 		Member:    &discordgo.Member{User: &discordgo.User{ID: testCreatorID}},
-		Token:     "test-interaction-token",
+		Token:     testInteractionToken,
 		Locale:    discordgo.EnglishUS,
 	}}
 }
 
 func namedInteraction(interactionType discordgo.InteractionType, name string, options ...*discordgo.ApplicationCommandInteractionDataOption) interactionBuilder {
 	return func(channelID string) *discordgo.InteractionCreate {
-		return newInteraction(interactionType, channelID, discordgo.ApplicationCommandInteractionData{
-			Name:     name,
-			TargetID: testOpenPollID,
-			Resolved: &discordgo.ApplicationCommandInteractionDataResolved{
-				Messages: map[string]*discordgo.Message{testOpenPollID: pollMessage(channelID, testOpenPollID, false)},
-			},
-			Options: options,
-		})
+		return newInteraction(interactionType, channelID, discordgo.ApplicationCommandInteractionData{Name: name, Options: options})
 	}
 }
 
 func command(name string, options ...*discordgo.ApplicationCommandInteractionDataOption) interactionBuilder {
 	return namedInteraction(discordgo.InteractionApplicationCommand, name, options...)
+}
+
+func messageCommand(name string) interactionBuilder {
+	return func(channelID string) *discordgo.InteractionCreate {
+		return newInteraction(discordgo.InteractionApplicationCommand, channelID, discordgo.ApplicationCommandInteractionData{
+			Name:     name,
+			TargetID: testOpenPollID,
+			Resolved: &discordgo.ApplicationCommandInteractionDataResolved{
+				Messages: map[string]*discordgo.Message{testOpenPollID: pollMessage(channelID, testOpenPollID, false)},
+			},
+		})
+	}
 }
 
 func autocomplete(name string, options ...*discordgo.ApplicationCommandInteractionDataOption) interactionBuilder {
@@ -274,34 +337,132 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 	invalidTimeOption := stringOption("start-time", "invalid")
 	invalidDateInput := &discordgo.TextInput{CustomID: "start-date", Value: "invalid"}
 
+	channelMessages := discordgo.EndpointChannelMessages(channelPlaceholder)
+	openPoll := discordgo.EndpointChannelMessage(channelPlaceholder, testOpenPollID)
+	guildEvents := discordgo.EndpointGuildScheduledEvents(testGuildID)
+	recentMessages := get(channelMessages + "?limit=100")
+
+	deferReply := respond(discordgo.InteractionResponseDeferredChannelMessageWithSource)
+	expirePoll := expectedCall{method: http.MethodPost, url: discordgo.EndpointPollExpire(channelPlaceholder, testOpenPollID)}
+	confirmCancellation := respondMessage(fmt.Sprintf(testI18n.PollDeleteConfirm, testPollTitle))
+
 	tests := []struct {
-		name        string
-		interaction interactionBuilder
-		process     any
+		name          string
+		interaction   interactionBuilder
+		want          []expectedCall
+		usesBotUserID bool
 	}{
-		{"poll command", command("poll", invalidTimeOption), poll.NativePoll},
-		{"Create Poll command", command("Create Poll"), poll.CreateFromMessage},
-		{"End Poll command", command("End Poll"), poll.EndFromMessage},
-		{"poll-end command", command("poll-end", pollOption), poll.EndFromSlash},
-		{"Cancel Event command", command("Cancel Event"), poll.DeleteFromMessage},
-		{"poll-cancel command", command("poll-cancel", pollOption), poll.DeleteFromSlash},
-		{"Edit Event command", command("Edit Event"), poll.EditFromMessage},
-		{"poll-edit command", command("poll-edit", pollOption), poll.EditFromSlash},
-		{"poll-end autocomplete", autocomplete("poll-end", emptyQueryOption), poll.Autocomplete},
-		{"poll-cancel autocomplete", autocomplete("poll-cancel", emptyQueryOption), poll.DeleteAutocomplete},
-		{"poll-edit autocomplete", autocomplete("poll-edit", emptyQueryOption), poll.EditAutocomplete},
-		{"delete button", button("poll-delete:confirm:" + testOpenPollID), poll.HandleDeleteButton},
-		{"form retry button", button("poll-retry:create:v1"), poll.HandleFormRetryButton},
-		{"edit event form", modal("poll-edit:" + testOpenPollID), poll.HandleEditModal},
-		{"create poll form", modal("poll-create", invalidDateInput), poll.HandleCreateModal},
+		{
+			name:        "poll command",
+			interaction: command("poll", invalidTimeOption),
+			want:        []expectedCall{respondMessage(testI18n.PollTimeInvalidFormat)},
+		},
+		{
+			// Without a resolvable target, a target that is looked up despite being unused is noticed.
+			name:        "Create Poll command",
+			interaction: command("Create Poll"),
+			want:        []expectedCall{respond(discordgo.InteractionResponseModal, `"custom_id":"poll-create"`)},
+		},
+		{
+			name:        "End Poll command",
+			interaction: messageCommand("End Poll"),
+			want:        []expectedCall{deferReply, expirePoll, editResponse(testI18n.PollEndSuccess)},
+		},
+		{
+			name:        "poll-end command",
+			interaction: command("poll-end", pollOption),
+			want:        []expectedCall{get(openPoll), deferReply, expirePoll, editResponse(testI18n.PollEndSuccess)},
+		},
+		{
+			name:          "Cancel Event command",
+			interaction:   messageCommand("Cancel Event"),
+			want:          []expectedCall{confirmCancellation},
+			usesBotUserID: true,
+		},
+		{
+			name:          "poll-cancel command",
+			interaction:   command("poll-cancel", pollOption),
+			want:          []expectedCall{get(openPoll), confirmCancellation},
+			usesBotUserID: true,
+		},
+		{
+			name:        "Edit Event command",
+			interaction: messageCommand("Edit Event"),
+			want: []expectedCall{
+				get(guildEvents),
+				respond(discordgo.InteractionResponseModal, `"custom_id":"poll-edit:`, testOpenPollID),
+			},
+			usesBotUserID: true,
+		},
+		{
+			name:          "poll-edit command",
+			interaction:   command("poll-edit", pollOption),
+			want:          []expectedCall{get(openPoll), deferReply, editResponse(testI18n.PollEditNothingToChange)},
+			usesBotUserID: true,
+		},
+		{
+			name:          "poll-end autocomplete",
+			interaction:   autocomplete("poll-end", emptyQueryOption),
+			want:          []expectedCall{recentMessages, respondChoices(testOpenPollID, testEventlessPollID)},
+			usesBotUserID: true,
+		},
+		{
+			name:        "poll-cancel autocomplete",
+			interaction: autocomplete("poll-cancel", emptyQueryOption),
+			want: []expectedCall{
+				recentMessages, get(guildEvents),
+				respondChoices(testOpenPollID, testEndedPollID, testEventlessPollID),
+			},
+			usesBotUserID: true,
+		},
+		{
+			name:          "poll-edit autocomplete",
+			interaction:   autocomplete("poll-edit", emptyQueryOption),
+			want:          []expectedCall{recentMessages, get(guildEvents), respondChoices(testOpenPollID, testEndedPollID)},
+			usesBotUserID: true,
+		},
+		{
+			name:        "delete button",
+			interaction: button("poll-delete:confirm:" + testOpenPollID),
+			want: []expectedCall{
+				get(openPoll),
+				respond(discordgo.InteractionResponseUpdateMessage),
+				{method: http.MethodDelete, url: openPoll},
+				get(guildEvents),
+				{method: http.MethodDelete, url: discordgo.EndpointGuildScheduledEvent(testGuildID, testOpenEventID)},
+				get(channelMessages + "?around=" + testOpenPollID + "&limit=100"),
+				{method: http.MethodPost, url: channelMessages, bodyFragments: []string{jsonText(testI18n.PollCancelNoticeAlsoWithdrawn)}},
+				editResponse(testI18n.PollDeleteSuccess),
+			},
+			usesBotUserID: true,
+		},
+		{
+			name:        "form retry button",
+			interaction: button("poll-retry:create:v1"),
+			want:        []expectedCall{respondMessage(testI18n.PollFormRestoreFailed)},
+		},
+		{
+			name:          "edit event form",
+			interaction:   modal("poll-edit:" + testOpenPollID),
+			want:          []expectedCall{get(openPoll), deferReply, editResponse(testI18n.PollEditFormOutdated)},
+			usesBotUserID: true,
+		},
+		{
+			name:        "create poll form",
+			interaction: modal("poll-create", invalidDateInput),
+			want:        []expectedCall{respondMessage(testI18n.PollCreateDateInvalid)},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertDispatches(t,
-				func(s *discordgo.Session, channelID string) { botHandler(s, tt.interaction(channelID)) },
-				tt.process,
-				func(channelID string) any { return tt.interaction(channelID).Interaction },
-			)
+			handle := func(s *discordgo.Session, channelID string) { botHandler(s, tt.interaction(channelID)) }
+			assertSends(t, handle, tt.want)
+			if tt.usesBotUserID {
+				assertDependsOnBotUserID(t, func(s *discordgo.Session, channelID string) {
+					s.State.User = &discordgo.User{ID: testOtherUserID}
+					handle(s, channelID)
+				}, tt.want)
+			}
 		})
 	}
 }
@@ -313,7 +474,8 @@ func TestBotHandler_CallsNoProcessForUnregisteredInteraction(t *testing.T) {
 	}{
 		{"unregistered command", command("unknown-command")},
 		{"autocomplete of an unregistered command", autocomplete("unknown-command")},
-		{"autocomplete of a command without it", autocomplete("poll")},
+		{"autocomplete of a slash command without it", autocomplete("poll")},
+		{"autocomplete of a message command", autocomplete("Create Poll")},
 		{"button with an unregistered custom ID", button("other:confirm:1")},
 		{"button with a form's custom ID", button("poll-create")},
 		{"form with an unregistered custom ID", modal("other:modal:1")},
@@ -329,14 +491,22 @@ func TestBotHandler_CallsNoProcessForUnregisteredInteraction(t *testing.T) {
 }
 
 func TestReadyHandler_CorrectsEventsOnStartup(t *testing.T) {
-	assertDispatches(t,
-		func(s *discordgo.Session, _ string) {
-			s.State.User = &discordgo.User{ID: testOtherUserID}
-			readyHandler(s, readyEvent(&discordgo.User{ID: testBotUserID}))
-		},
-		poll.CorrectEventsOnStartup,
-		func(string) any { return []string{testGuildID} },
-	)
+	handleAs := func(readyUserID, stateUserID string) func(*discordgo.Session, string) {
+		return func(s *discordgo.Session, _ string) {
+			s.State.User = &discordgo.User{ID: stateUserID}
+			readyHandler(s, readyEvent(&discordgo.User{ID: readyUserID}))
+		}
+	}
+	want := []expectedCall{
+		get(discordgo.EndpointGuildScheduledEvents(testGuildID)),
+		get(discordgo.EndpointChannelMessage(channelPlaceholder, testOpenPollID)),
+		get(discordgo.EndpointChannelMessage(channelPlaceholder, testEndedPollID)),
+		get(discordgo.EndpointGuildScheduledEvent(testGuildID, testEndedEventID)),
+		finalizeEndedPollEvent(),
+	}
+
+	assertSends(t, handleAs(testBotUserID, testOtherUserID), want)
+	assertDependsOnBotUserID(t, handleAs(testOtherUserID, testBotUserID), want)
 }
 
 func TestReadyHandler_CallsNoProcessWithoutUser(t *testing.T) {
@@ -344,13 +514,21 @@ func TestReadyHandler_CallsNoProcessWithoutUser(t *testing.T) {
 }
 
 func TestMessageCreateHandler_CorrectsEventsFromResultMessage(t *testing.T) {
-	assertDispatches(t,
-		func(s *discordgo.Session, channelID string) {
+	handleAs := func(userID string) func(*discordgo.Session, string) {
+		return func(s *discordgo.Session, channelID string) {
+			s.State.User = &discordgo.User{ID: userID}
 			messageCreateHandler(s, &discordgo.MessageCreate{Message: pollResultMessage(channelID)})
-		},
-		poll.CorrectEventsFromResultMessage,
-		func(channelID string) any { return pollResultMessage(channelID) },
-	)
+		}
+	}
+	want := []expectedCall{
+		get(discordgo.EndpointChannelMessage(channelPlaceholder, testEndedPollID)),
+		get(discordgo.EndpointGuildScheduledEvents(testGuildID)),
+		get(discordgo.EndpointGuildScheduledEvent(testGuildID, testEndedEventID)),
+		finalizeEndedPollEvent(),
+	}
+
+	assertSends(t, handleAs(testBotUserID), want)
+	assertDependsOnBotUserID(t, handleAs(testOtherUserID), want)
 }
 
 func TestMessageCreateHandler_CallsNoProcessWithoutUser(t *testing.T) {

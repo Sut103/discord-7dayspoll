@@ -52,6 +52,23 @@ func TestRegister_RegistersExactlyPollCreateEndDeleteAndEditCommands(t *testing.
 	}
 }
 
+func TestRegister_KeepsTheOrderOfCommands(t *testing.T) {
+	fake := &fakeCommandSession{}
+
+	if err := Register(fake, testAppID); err != nil {
+		t.Fatalf("Register() returned unexpected error: %v", err)
+	}
+
+	var got []string
+	for _, cmd := range fake.bulkOverwriteCalls[0].commands {
+		got = append(got, cmd.Name)
+	}
+	want := []string{"poll", "Create Poll", "End Poll", "poll-end", "Cancel Event", "poll-cancel", "Edit Event", "poll-edit"}
+	if !slices.Equal(got, want) {
+		t.Errorf("registered command names = %v, want %v", got, want)
+	}
+}
+
 func TestRegister_RestrictsEveryCommandToGuildContext(t *testing.T) {
 	fake := &fakeCommandSession{}
 

@@ -7,181 +7,66 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-func TestResolveCommandKind(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		wantKind string
-		wantOk   bool
-	}{
-		{
-			name:     "poll maps to native kind",
-			input:    "poll",
-			wantKind: commandKindNative,
-			wantOk:   true,
-		},
-		{
-			name:   "poll-classic is no longer supported",
-			input:  "poll-classic",
-			wantOk: false,
-		},
-		{
-			name:   "unknown command is not ok",
-			input:  "unknown-command",
-			wantOk: false,
-		},
-		{
-			name:   "empty string is not ok",
-			input:  "",
-			wantOk: false,
-		},
+func TestBotHandler_RoutesCommandNames(t *testing.T) {
+	names := []string{"poll", "Create Poll", "End Poll", "poll-end", "Cancel Event", "poll-cancel", "Edit Event", "poll-edit"}
+	for _, name := range names {
+		if len(callsFor(t, command(name))) == 0 {
+			t.Errorf("command %q is not routed", name)
+		}
 	}
+}
 
+func TestBotHandler_RoutesAutocompleteNames(t *testing.T) {
+	for _, name := range []string{"poll-end", "poll-cancel", "poll-edit"} {
+		if len(callsFor(t, autocomplete(name))) == 0 {
+			t.Errorf("autocomplete of %q is not routed", name)
+		}
+	}
+}
+
+func TestBotHandler_UnsupportedCommandNamesAreNotRouted(t *testing.T) {
+	for _, name := range []string{"poll-classic", "unknown-command", "", "Delete Poll or Event", "poll-delete"} {
+		if calls := callsFor(t, command(name)); len(calls) != 0 {
+			t.Errorf("command %q sent\n%s\nwant no request", name, describeCalls(calls))
+		}
+	}
+}
+
+func TestBotHandler_UnsupportedAutocompleteNamesAreNotRouted(t *testing.T) {
+	for _, name := range []string{"poll", "Create Poll", "unknown-command", "", "Delete Poll or Event", "poll-delete"} {
+		if calls := callsFor(t, autocomplete(name)); len(calls) != 0 {
+			t.Errorf("autocomplete of %q sent\n%s\nwant no request", name, describeCalls(calls))
+		}
+	}
+}
+
+func TestBotHandler_CommandsWithoutBotUserIDRunBeforeTheUserIsKnown(t *testing.T) {
+	pollOption := stringOption("message", testOpenPollID)
+	tests := []struct {
+		name        string
+		interaction interactionBuilder
+	}{
+		{"poll", command("poll", stringOption("start-time", "invalid"))},
+		{"Create Poll", messageCommand("Create Poll")},
+		{"End Poll", messageCommand("End Poll")},
+		{"poll-end", command("poll-end", pollOption)},
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotKind, gotOk := resolveCommandKind(tt.input)
-			if gotOk != tt.wantOk {
-				t.Fatalf("resolveCommandKind(%q) ok = %v, want %v", tt.input, gotOk, tt.wantOk)
-			}
-			if tt.wantOk && gotKind != tt.wantKind {
-				t.Fatalf("resolveCommandKind(%q) kind = %q, want %q", tt.input, gotKind, tt.wantKind)
+			got := recordCalls(t, func(s *discordgo.Session, channelID string) {
+				s.State.User = nil
+				botHandler(s, tt.interaction(channelID))
+			})
+			if want := callsFor(t, tt.interaction); len(want) == 0 || !reflect.DeepEqual(got, want) {
+				t.Errorf("handler sent\n%s\nwant\n%s", describeCalls(got), describeCalls(want))
 			}
 		})
 	}
 }
 
-func TestResolveCommandKind_PollEnd(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		wantKind string
-	}{
-		{
-			name:     "the message command maps to the message end-poll kind",
-			input:    "End Poll",
-			wantKind: commandKindEndPollMessage,
-		},
-		{
-			name:     "poll-end maps to the slash end-poll kind",
-			input:    "poll-end",
-			wantKind: commandKindEndPollSlash,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotKind, gotOk := resolveCommandKind(tt.input)
-			if !gotOk {
-				t.Fatalf("resolveCommandKind(%q) ok = false, want true", tt.input)
-			}
-			if gotKind != tt.wantKind {
-				t.Fatalf("resolveCommandKind(%q) kind = %q, want %q", tt.input, gotKind, tt.wantKind)
-			}
-		})
-	}
-}
-
-func TestResolveCommandKind_PollDelete(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		wantKind string
-	}{
-		{
-			name:     "the message command maps to the message delete-poll kind",
-			input:    "Cancel Event",
-			wantKind: commandKindDeletePollMessage,
-		},
-		{
-			name:     "poll-cancel maps to the slash delete-poll kind",
-			input:    "poll-cancel",
-			wantKind: commandKindDeletePollSlash,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotKind, gotOk := resolveCommandKind(tt.input)
-			if !gotOk {
-				t.Fatalf("resolveCommandKind(%q) ok = false, want true", tt.input)
-			}
-			if gotKind != tt.wantKind {
-				t.Fatalf("resolveCommandKind(%q) kind = %q, want %q", tt.input, gotKind, tt.wantKind)
-			}
-		})
-	}
-}
-
-func TestResolveCommandKind_PollEdit(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		wantKind string
-	}{
-		{
-			name:     "the message command maps to the message edit-event kind",
-			input:    "Edit Event",
-			wantKind: commandKindEditEventMessage,
-		},
-		{
-			name:     "poll-edit maps to the slash edit-event kind",
-			input:    "poll-edit",
-			wantKind: commandKindEditEventSlash,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotKind, gotOk := resolveCommandKind(tt.input)
-			if !gotOk {
-				t.Fatalf("resolveCommandKind(%q) ok = false, want true", tt.input)
-			}
-			if gotKind != tt.wantKind {
-				t.Fatalf("resolveCommandKind(%q) kind = %q, want %q", tt.input, gotKind, tt.wantKind)
-			}
-		})
-	}
-}
-
-func TestResolveCommandKind_PollCreate(t *testing.T) {
-	gotKind, gotOk := resolveCommandKind("Create Poll")
-	if !gotOk {
-		t.Fatalf("resolveCommandKind(%q) ok = false, want true", "Create Poll")
-	}
-	if gotKind != commandKindCreatePollMessage {
-		t.Fatalf("resolveCommandKind(%q) kind = %q, want %q", "Create Poll", gotKind, commandKindCreatePollMessage)
-	}
-	if kind, ok := resolveAutocompleteKind("Create Poll"); ok {
-		t.Errorf("resolveAutocompleteKind(%q) = %q, want no match", "Create Poll", kind)
-	}
-}
-
-func TestResolveAutocompleteKind(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    string
-		wantKind string
-		wantOk   bool
-	}{
-		{name: "poll-end has end autocomplete", input: "poll-end", wantKind: autocompleteKindEnd, wantOk: true},
-		{name: "poll-cancel has delete autocomplete", input: "poll-cancel", wantKind: autocompleteKindDelete, wantOk: true},
-		{name: "poll-edit has edit autocomplete", input: "poll-edit", wantKind: autocompleteKindEdit, wantOk: true},
-		{name: "poll has no autocomplete", input: "poll", wantOk: false},
-		{name: "unknown command has no autocomplete", input: "unknown-command", wantOk: false},
-		{name: "empty string has no autocomplete", input: "", wantOk: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotKind, gotOk := resolveAutocompleteKind(tt.input)
-			if gotOk != tt.wantOk {
-				t.Fatalf("resolveAutocompleteKind(%q) ok = %v, want %v", tt.input, gotOk, tt.wantOk)
-			}
-			if tt.wantOk && gotKind != tt.wantKind {
-				t.Fatalf("resolveAutocompleteKind(%q) kind = %q, want %q", tt.input, gotKind, tt.wantKind)
-			}
-		})
-	}
+func callsFor(t *testing.T, interaction interactionBuilder) []apiCall {
+	t.Helper()
+	return recordCalls(t, func(s *discordgo.Session, channelID string) { botHandler(s, interaction(channelID)) })
 }
 
 func TestResolveComponentKind(t *testing.T) {
@@ -259,16 +144,5 @@ func TestResolveModalKind(t *testing.T) {
 				t.Fatalf("resolveModalKind(%q) kind = %q, want %q", tt.customID, gotKind, tt.wantKind)
 			}
 		})
-	}
-}
-
-func TestResolveCommandKind_LegacyDeleteNamesAreNotRouted(t *testing.T) {
-	for _, name := range []string{"Delete Poll or Event", "poll-delete"} {
-		if kind, ok := resolveCommandKind(name); ok {
-			t.Errorf("resolveCommandKind(%q) = %q, want no match", name, kind)
-		}
-		if kind, ok := resolveAutocompleteKind(name); ok {
-			t.Errorf("resolveAutocompleteKind(%q) = %q, want no match", name, kind)
-		}
 	}
 }
