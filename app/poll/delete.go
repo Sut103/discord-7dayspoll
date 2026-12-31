@@ -57,18 +57,9 @@ func deletePollEvent(session pollSession, guildID string, pollMessage *discordgo
 		return eventDeletionResult{eventNotFound: true}
 	}
 
-	var result eventDeletionResult
 	deletion, err := deleteEvents(session, guildID, events)
-	result.events = deletion.canceled
-	if err != nil {
-		log.Println("Failed to delete the poll's scheduled event:", err)
-		result.eventFailed = true
-	}
-	if err := deleteEventLinks(session, guildID, pollMessage, botUserID, deletion); err != nil {
-		log.Println("Failed to delete the poll's event link message:", err)
-		result.linkFailed = true
-	}
-	return result
+	eventFailed, linkFailed := finishEventDeletion(session, guildID, pollMessage, botUserID, deletion, err)
+	return eventDeletionResult{eventFailed: eventFailed, linkFailed: linkFailed, events: deletion.canceled}
 }
 
 func (r deletionResult) notice(i18n I18n) string {
@@ -90,19 +81,21 @@ func deletePollWithEvent(session pollSession, guildID string, pollMessage *disco
 		log.Println("Failed to delete poll message:", err)
 		return deletionResult{}
 	}
-	result := deletionResult{pollDeleted: true}
 
 	deletion, err := deleteLinkedEvents(session, guildID, pollMessage, botUserID)
-	result.events = deletion.canceled
-	if err != nil {
-		log.Println("Failed to delete the poll's scheduled event:", err)
-		result.eventFailed = true
+	eventFailed, linkFailed := finishEventDeletion(session, guildID, pollMessage, botUserID, deletion, err)
+	return deletionResult{pollDeleted: true, eventFailed: eventFailed, linkFailed: linkFailed, events: deletion.canceled}
+}
+
+func finishEventDeletion(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string, deletion eventDeletion, deletionErr error) (eventFailed, linkFailed bool) {
+	if deletionErr != nil {
+		log.Println("Failed to delete the poll's scheduled event:", deletionErr)
 	}
-	if err := deleteEventLinks(session, guildID, pollMessage, botUserID, deletion); err != nil {
-		log.Println("Failed to delete the poll's event link message:", err)
-		result.linkFailed = true
+	linkErr := deleteEventLinks(session, guildID, pollMessage, botUserID, deletion)
+	if linkErr != nil {
+		log.Println("Failed to delete the poll's event link message:", linkErr)
 	}
-	return result
+	return deletionErr != nil, linkErr != nil
 }
 
 // Links to events that may still exist are kept so the organizer and participants can still
