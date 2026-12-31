@@ -32,7 +32,7 @@ const (
 	pollEndTimeOptionName   = "end-time"
 )
 
-func GetNativePollCommand() *discordgo.ApplicationCommand {
+func nativePollCommand() *discordgo.ApplicationCommand {
 	minLength := dateFieldMaxLength
 	return &discordgo.ApplicationCommand{
 		Type:                     discordgo.ChatApplicationCommand,
@@ -89,8 +89,8 @@ func GetNativePollCommand() *discordgo.ApplicationCommand {
 	}
 }
 
-func NativePoll(session pollSession, interaction *discordgo.Interaction) error {
-	return nativePoll(session, interaction, time.Now())
+func runPollCommand(session pollSession, request commandRequest) error {
+	return nativePoll(session, request.interaction, request.receivedAt)
 }
 
 func nativePoll(session pollSession, interaction *discordgo.Interaction, now time.Time) error {

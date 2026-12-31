@@ -25,7 +25,11 @@ func messageOption() *discordgo.ApplicationCommandOption {
 	}
 }
 
-func targetFromMessageCommand(interaction *discordgo.Interaction, i18n I18n) (*discordgo.Message, string) {
+func noTarget(pollSession, *discordgo.Interaction, I18n) (*discordgo.Message, string) {
+	return nil, ""
+}
+
+func targetFromMessageCommand(_ pollSession, interaction *discordgo.Interaction, i18n I18n) (*discordgo.Message, string) {
 	data := interaction.ApplicationCommandData()
 	if data.Resolved != nil {
 		if message := data.Resolved.Messages[data.TargetID]; message != nil {

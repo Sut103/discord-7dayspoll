@@ -8,7 +8,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-func EndMessageCommand() *discordgo.ApplicationCommand {
+func endMessageCommand() *discordgo.ApplicationCommand {
 	return &discordgo.ApplicationCommand{
 		Type: discordgo.MessageApplicationCommand,
 		Name: "End Poll",
@@ -18,7 +18,7 @@ func EndMessageCommand() *discordgo.ApplicationCommand {
 	}
 }
 
-func EndSlashCommand() *discordgo.ApplicationCommand {
+func endSlashCommand() *discordgo.ApplicationCommand {
 	return &discordgo.ApplicationCommand{
 		Type:                     discordgo.ChatApplicationCommand,
 		Name:                     "poll-end",
@@ -30,22 +30,10 @@ func EndSlashCommand() *discordgo.ApplicationCommand {
 	}
 }
 
-func EndFromMessage(session pollSession, interaction *discordgo.Interaction) error {
-	i18n := GetI18n(interaction.Locale)
-	message, failure := targetFromMessageCommand(interaction, i18n)
-	if message == nil {
-		return respondEphemeral(session, interaction, failure)
-	}
-	return endPoll(session, interaction, message, i18n, time.Now())
-}
-
-func EndFromSlash(session pollSession, interaction *discordgo.Interaction) error {
-	i18n := GetI18n(interaction.Locale)
-	message, failure := targetFromSlash(session, interaction, i18n)
-	if message == nil {
-		return respondEphemeral(session, interaction, failure)
-	}
-	return endPoll(session, interaction, message, i18n, time.Now())
+// The poll is judged as of now rather than of the command's receipt, so one that expired while it
+// was being fetched is reported as ended.
+func runEndCommand(session pollSession, request commandRequest) error {
+	return endPoll(session, request.interaction, request.target, request.i18n, time.Now())
 }
 
 func endPoll(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, i18n I18n, now time.Time) error {

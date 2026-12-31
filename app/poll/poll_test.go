@@ -120,6 +120,7 @@ func newInteraction(locale discordgo.Locale, opts ...*discordgo.ApplicationComma
 		Type:   discordgo.InteractionApplicationCommand,
 		Locale: locale,
 		Data: discordgo.ApplicationCommandInteractionData{
+			Name:    "poll",
 			Options: opts,
 		},
 	}

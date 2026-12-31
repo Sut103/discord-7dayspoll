@@ -10,16 +10,7 @@ import (
 
 func Register(session commandSession, appID string) error {
 	log.Printf("Registering commands...\n")
-	commands := []*discordgo.ApplicationCommand{
-		poll.GetNativePollCommand(),
-		poll.CreateMessageCommand(),
-		poll.EndMessageCommand(),
-		poll.EndSlashCommand(),
-		poll.DeleteMessageCommand(),
-		poll.DeleteSlashCommand(),
-		poll.EditMessageCommand(),
-		poll.EditSlashCommand(),
-	}
+	commands := poll.CommandDefinitions()
 	for _, command := range commands {
 		command.Contexts = &[]discordgo.InteractionContextType{discordgo.InteractionContextGuild}
 	}

@@ -14,6 +14,8 @@ import (
 
 const testBotUserID = "bot-1"
 
+var testBotUser = &discordgo.User{ID: testBotUserID}
+
 func botPollMessage(id, title string) *discordgo.Message {
 	return &discordgo.Message{
 		ID:        id,

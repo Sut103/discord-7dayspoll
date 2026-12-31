@@ -66,7 +66,7 @@ func TestSlashCommandDescriptions(t *testing.T) {
 	}{
 		{
 			name:    "poll",
-			cmd:     GetNativePollCommand(),
+			cmd:     nativePollCommand(),
 			command: descriptionCase{"poll", "Create a date poll", "日程調整の投票を作成する"},
 			options: []descriptionCase{
 				{"title", "e.g. Team meetup — Poll title", "例: 定例会 — 投票のタイトル"},
@@ -79,19 +79,19 @@ func TestSlashCommandDescriptions(t *testing.T) {
 		},
 		{
 			name:    "poll-end",
-			cmd:     EndSlashCommand(),
+			cmd:     endSlashCommand(),
 			command: descriptionCase{"poll-end", "End a poll early", "投票を早期終了する"},
 			options: []descriptionCase{messageOption},
 		},
 		{
 			name:    "poll-cancel",
-			cmd:     DeleteSlashCommand(),
+			cmd:     deleteSlashCommand(),
 			command: descriptionCase{"poll-cancel", "Cancel the event: delete your poll and its event, or just the event after the poll ends", "イベントを中止する（投票終了前は投票とイベントを削除、終了後はイベントのみ削除）"},
 			options: []descriptionCase{messageOption},
 		},
 		{
 			name:    "poll-edit",
-			cmd:     EditSlashCommand(),
+			cmd:     editSlashCommand(),
 			command: descriptionCase{"poll-edit", "Change the description, location, or date and time of your poll's event", "投票のイベントの説明・開催場所・日時を変更する"},
 			options: []descriptionCase{
 				messageOption,

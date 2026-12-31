@@ -89,8 +89,8 @@ func channelOption(name, channelID string) *discordgo.ApplicationCommandInteract
 
 func runSlashEdit(t *testing.T, fake *fakePollSession, interaction *discordgo.Interaction) {
 	t.Helper()
-	if err := editFromSlash(fake, interaction, testBotUserID, editNow); err != nil {
-		t.Fatalf("editFromSlash returned unexpected error: %v", err)
+	if err := handleCommand(fake, interaction, testBotUser, editNow); err != nil {
+		t.Fatalf("handleCommand returned unexpected error: %v", err)
 	}
 }
 
@@ -421,8 +421,8 @@ func TestEditEvent_DateStaysWhateverTheInvokerLanguage(t *testing.T) {
 		interaction := slashEdit(stringOption("start-time", "10:00"))
 		interaction.Locale = discordgo.Japanese
 
-		if err := editFromSlash(fake, interaction, testBotUserID, now); err != nil {
-			t.Fatalf("editFromSlash returned unexpected error: %v", err)
+		if err := handleCommand(fake, interaction, testBotUser, now); err != nil {
+			t.Fatalf("handleCommand returned unexpected error: %v", err)
 		}
 
 		got := onlyEditParams(t, fake)
@@ -438,8 +438,8 @@ func TestEditEvent_DateStaysWhateverTheInvokerLanguage(t *testing.T) {
 		fake := editSessionWith(newEvent())
 		show := withEditMessageCommandData(inGuild(newCreatorInteraction()), newDeletablePollMessage())
 		show.Locale = discordgo.Japanese
-		if err := EditFromMessage(fake, show, testBotUserID); err != nil {
-			t.Fatalf("EditFromMessage returned unexpected error: %v", err)
+		if err := HandleCommand(fake, show, testBotUser); err != nil {
+			t.Fatalf("HandleCommand returned unexpected error: %v", err)
 		}
 		customID, values := shownModal(t, fake)
 		values["start-time"] = "10:00"
@@ -724,8 +724,8 @@ func TestHandleEditModal_OnlyFieldsChangedFromTheShownValues(t *testing.T) {
 	showModal := func(t *testing.T, event *discordgo.GuildScheduledEvent) (*fakePollSession, string, map[string]string) {
 		t.Helper()
 		fake := editSessionWith(event)
-		if err := EditFromMessage(fake, withEditMessageCommandData(inGuild(newCreatorInteraction()), newDeletablePollMessage()), testBotUserID); err != nil {
-			t.Fatalf("EditFromMessage returned unexpected error: %v", err)
+		if err := HandleCommand(fake, withEditMessageCommandData(inGuild(newCreatorInteraction()), newDeletablePollMessage()), testBotUser); err != nil {
+			t.Fatalf("HandleCommand returned unexpected error: %v", err)
 		}
 		customID, values := shownModal(t, fake)
 		fake.calls = nil
@@ -879,8 +879,8 @@ func openEditModal(t *testing.T, fake *fakePollSession, locale discordgo.Locale)
 	t.Helper()
 	interaction := withEditMessageCommandData(inGuild(newCreatorInteraction()), newDeletablePollMessage())
 	interaction.Locale = locale
-	if err := EditFromMessage(fake, interaction, testBotUserID); err != nil {
-		t.Fatalf("EditFromMessage returned unexpected error: %v", err)
+	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 	customID, values := shownModal(t, fake)
 	fake.calls = nil
@@ -1009,7 +1009,7 @@ func TestEditEvent_WaitsForAnotherUpdateOfTheSameEvent(t *testing.T) {
 	unlock := scheduledEventLocks.lock(testEventID)
 	done := make(chan error, 1)
 	go func() {
-		done <- editFromSlash(fake, slashEdit(stringOption("description", "x")), testBotUserID, editNow)
+		done <- handleCommand(fake, slashEdit(stringOption("description", "x")), testBotUser, editNow)
 	}()
 
 	select {
@@ -1020,7 +1020,7 @@ func TestEditEvent_WaitsForAnotherUpdateOfTheSameEvent(t *testing.T) {
 	}
 	unlock()
 	if err := <-done; err != nil {
-		t.Fatalf("editFromSlash returned unexpected error: %v", err)
+		t.Fatalf("handleCommand returned unexpected error: %v", err)
 	}
 	onlyEditParams(t, fake)
 }

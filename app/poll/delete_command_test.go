@@ -184,7 +184,7 @@ func assertDeferredDeleteRejection(t *testing.T, fake *fakePollSession, want str
 }
 
 func TestDeleteMessageCommand(t *testing.T) {
-	command := DeleteMessageCommand()
+	command := deleteMessageCommand()
 
 	if command.Type != discordgo.MessageApplicationCommand {
 		t.Errorf("Type = %v, want %v", command.Type, discordgo.MessageApplicationCommand)
@@ -208,7 +208,7 @@ func TestDeleteMessageCommand(t *testing.T) {
 }
 
 func TestDeleteSlashCommand(t *testing.T) {
-	command := DeleteSlashCommand()
+	command := deleteSlashCommand()
 
 	if command.Type != discordgo.ChatApplicationCommand {
 		t.Errorf("Type = %v, want %v", command.Type, discordgo.ChatApplicationCommand)
@@ -244,8 +244,8 @@ func TestDeleteFromMessage_ShowsConfirmation(t *testing.T) {
 	fake := &fakePollSession{}
 	interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), newDeletablePollMessage())
 
-	if err := DeleteFromMessage(fake, interaction, testBotUserID); err != nil {
-		t.Fatalf("DeleteFromMessage returned unexpected error: %v", err)
+	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"InteractionRespond"}
@@ -263,8 +263,8 @@ func TestDeleteFromMessage_UnresolvedTarget(t *testing.T) {
 		withDeleteMessageCommandData(newBystanderInteraction(), nil),
 	} {
 		fake := &fakePollSession{}
-		if err := DeleteFromMessage(fake, interaction, testBotUserID); err != nil {
-			t.Fatalf("DeleteFromMessage returned unexpected error: %v", err)
+		if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+			t.Fatalf("HandleCommand returned unexpected error: %v", err)
 		}
 		wantCalls := []string{"InteractionRespond"}
 		if !reflect.DeepEqual(fake.calls, wantCalls) {
@@ -278,8 +278,8 @@ func TestDeleteFromSlash_ShowsConfirmation(t *testing.T) {
 	fake := &fakePollSession{channelMessageResult: newDeletablePollMessage()}
 	interaction := withDeleteSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID)
 
-	if err := DeleteFromSlash(fake, interaction, testBotUserID); err != nil {
-		t.Fatalf("DeleteFromSlash returned unexpected error: %v", err)
+	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"ChannelMessage", "InteractionRespond"}
@@ -297,8 +297,8 @@ func TestDeleteFromSlash_AcceptsMessageLink(t *testing.T) {
 	link := "https://discord.com/channels/" + testGuildID + "/" + testPollChannelID + "/" + testPollMessageID
 	interaction := withDeleteSlashCommandData(inGuild(newCreatorInteraction()), link)
 
-	if err := DeleteFromSlash(fake, interaction, testBotUserID); err != nil {
-		t.Fatalf("DeleteFromSlash returned unexpected error: %v", err)
+	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 
 	if fake.channelMessageMessageID != testPollMessageID {
@@ -323,8 +323,8 @@ func TestDeleteFromSlash_InvalidMessage(t *testing.T) {
 			fake := &fakePollSession{}
 			interaction := withDeleteSlashCommandData(newCreatorInteraction(), tt.input)
 
-			if err := DeleteFromSlash(fake, interaction, testBotUserID); err != nil {
-				t.Fatalf("DeleteFromSlash returned unexpected error: %v", err)
+			if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+				t.Fatalf("HandleCommand returned unexpected error: %v", err)
 			}
 
 			wantCalls := []string{"InteractionRespond"}
@@ -345,8 +345,8 @@ func TestDeleteFromSlash_MissingOption(t *testing.T) {
 		CommandType: discordgo.ChatApplicationCommand,
 	}
 
-	if err := DeleteFromSlash(fake, interaction, testBotUserID); err != nil {
-		t.Fatalf("DeleteFromSlash returned unexpected error: %v", err)
+	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"InteractionRespond"}
@@ -365,8 +365,8 @@ func TestDeleteFromSlash_TargetNotFound(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			interaction := withDeleteSlashCommandData(newCreatorInteraction(), testPollMessageID)
-			if err := DeleteFromSlash(fake, interaction, testBotUserID); err != nil {
-				t.Fatalf("DeleteFromSlash returned unexpected error: %v", err)
+			if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+				t.Fatalf("HandleCommand returned unexpected error: %v", err)
 			}
 			wantCalls := []string{"ChannelMessage", "InteractionRespond"}
 			if !reflect.DeepEqual(fake.calls, wantCalls) {
@@ -423,8 +423,8 @@ func TestDeleteFromMessage_Rejections(t *testing.T) {
 			fake := &fakePollSession{}
 			interaction := withDeleteMessageCommandData(inGuild(tt.interaction), tt.message)
 
-			if err := DeleteFromMessage(fake, interaction, testBotUserID); err != nil {
-				t.Fatalf("DeleteFromMessage returned unexpected error: %v", err)
+			if err := HandleCommand(fake, interaction, testBotUser); err != nil {
+				t.Fatalf("HandleCommand returned unexpected error: %v", err)
 			}
 
 			wantCalls := []string{"InteractionRespond"}
@@ -730,8 +730,8 @@ func TestDeleteFromMessage_ExpiryBoundary(t *testing.T) {
 		fake := newConfirmSession()
 		interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), message)
 
-		if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
-			t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+		if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+			t.Fatalf("handleCommand returned unexpected error: %v", err)
 		}
 
 		wantCalls := []string{"InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
@@ -747,8 +747,8 @@ func TestDeleteFromMessage_ExpiryBoundary(t *testing.T) {
 		fake := newConfirmSession()
 		interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), message)
 
-		if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
-			t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+		if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+			t.Fatalf("handleCommand returned unexpected error: %v", err)
 		}
 
 		wantCalls := []string{"InteractionRespond"}
@@ -768,8 +768,8 @@ func TestDeleteFromMessage_EndedPollShowsEventConfirmation(t *testing.T) {
 			creator.Locale = locale
 			interaction := withDeleteMessageCommandData(creator, endedDeletablePollMessage())
 
-			if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
-				t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+			if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+				t.Fatalf("handleCommand returned unexpected error: %v", err)
 			}
 
 			wantCalls := []string{"InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
@@ -787,8 +787,8 @@ func TestDeleteFromSlash_EndedPollShowsEventConfirmation(t *testing.T) {
 	i18n := GetI18n(discordgo.EnglishUS)
 	interaction := withDeleteSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID)
 
-	if err := deleteFromSlash(fake, interaction, testBotUserID, fixedNow); err != nil {
-		t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+	if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+		t.Fatalf("handleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"ChannelMessage", "InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
@@ -810,8 +810,8 @@ func TestDeleteFromSlash_EndedPollRejectsNonCreator(t *testing.T) {
 			fake.channelMessageResult = endedDeletablePollMessage()
 			interaction := withDeleteSlashCommandData(inGuild(who()), testPollMessageID)
 
-			if err := deleteFromSlash(fake, interaction, testBotUserID, fixedNow); err != nil {
-				t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+			if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+				t.Fatalf("handleCommand returned unexpected error: %v", err)
 			}
 
 			wantCalls := []string{"ChannelMessage", "InteractionRespond"}
@@ -829,8 +829,8 @@ func TestDeleteFromMessage_EndedPollWithoutLinkedEvent(t *testing.T) {
 	fake.guildScheduledEventsResult = nil
 	interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), endedDeletablePollMessage())
 
-	if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
-		t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+	if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+		t.Fatalf("handleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
@@ -850,8 +850,8 @@ func TestDeleteFromSlash_EndedPollWithoutLinkedEvent(t *testing.T) {
 	fake.guildScheduledEventsResult = nil
 	interaction := withDeleteSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID)
 
-	if err := deleteFromSlash(fake, interaction, testBotUserID, fixedNow); err != nil {
-		t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+	if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+		t.Fatalf("handleCommand returned unexpected error: %v", err)
 	}
 
 	wantCalls := []string{"ChannelMessage", "InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
@@ -874,8 +874,8 @@ func TestDeleteFromMessage_EndedPollEventFetchFails(t *testing.T) {
 			creator.Locale = locale
 			interaction := withDeleteMessageCommandData(creator, endedDeletablePollMessage())
 
-			if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
-				t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+			if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+				t.Fatalf("handleCommand returned unexpected error: %v", err)
 			}
 
 			wantCalls := []string{"InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
@@ -901,8 +901,8 @@ func TestDeleteFromSlash_EndedPollEventFetchFails(t *testing.T) {
 			creator.Locale = locale
 			interaction := withDeleteSlashCommandData(creator, testPollMessageID)
 
-			if err := deleteFromSlash(fake, interaction, testBotUserID, fixedNow); err != nil {
-				t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+			if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+				t.Fatalf("handleCommand returned unexpected error: %v", err)
 			}
 
 			wantCalls := []string{"ChannelMessage", "InteractionRespond", "GuildScheduledEvents", "InteractionResponseEdit"}
@@ -923,7 +923,7 @@ func TestDeleteFromMessage_EndedPollDeferError(t *testing.T) {
 	fake.interactionRespondErr = wantErr
 	interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), endedDeletablePollMessage())
 
-	err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow)
+	err := handleCommand(fake, interaction, testBotUser, fixedNow)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("err = %v, want %v", err, wantErr)
 	}
@@ -1238,8 +1238,8 @@ func TestDeleteAfterPollEnds_HandlesRelocatedEventInEveryStatusOmittedFromList(t
 				}
 				interaction := withDeleteSlashCommandData(inGuild(newCreatorInteraction()), testPollMessageID)
 
-				if err := deleteFromSlash(fake, interaction, testBotUserID, fixedNow); err != nil {
-					t.Fatalf("deleteFromSlash returned unexpected error: %v", err)
+				if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+					t.Fatalf("handleCommand returned unexpected error: %v", err)
 				}
 
 				assertEventConfirmationShown(t, fake, i18n)
@@ -1293,8 +1293,8 @@ func TestDeleteAfterPollEnds_DoesNotDeleteDecoyByLocationWhenLinkedEventIsGone(t
 	}
 	interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), pollMessage)
 
-	if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
-		t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+	if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+		t.Fatalf("handleCommand returned unexpected error: %v", err)
 	}
 
 	assertDeferredDeleteRejection(t, fake, i18n.PollDeleteEventNotFound)
@@ -1326,8 +1326,8 @@ func TestDeleteCommands_LinkResolutionAPIFailuresMatchExistingNotices(t *testing
 			setup(fake)
 			interaction := withDeleteMessageCommandData(inGuild(newCreatorInteraction()), pollMessage)
 
-			if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
-				t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+			if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+				t.Fatalf("handleCommand returned unexpected error: %v", err)
 			}
 			assertDeferredDeleteRejection(t, fake, i18n.PollDeleteEventFetchFailed)
 		})
@@ -1381,8 +1381,8 @@ func TestDeleteCommands_NonCreatorDoesNotFetchLinkOrEvent(t *testing.T) {
 	}
 	interaction := withDeleteMessageCommandData(inGuild(newBystanderInteraction()), pollMessage)
 
-	if err := deleteFromMessage(fake, interaction, testBotUserID, fixedNow); err != nil {
-		t.Fatalf("deleteFromMessage returned unexpected error: %v", err)
+	if err := handleCommand(fake, interaction, testBotUser, fixedNow); err != nil {
+		t.Fatalf("handleCommand returned unexpected error: %v", err)
 	}
 	if want := []string{"InteractionRespond"}; !reflect.DeepEqual(fake.calls, want) {
 		t.Fatalf("calls = %v, want %v", fake.calls, want)
