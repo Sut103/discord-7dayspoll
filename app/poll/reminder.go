@@ -27,7 +27,7 @@ const (
 // RunReminders blocks until ctx is done. It must run only once per process, because concurrent
 // checks could each find the reminder missing and post it.
 func RunReminders(ctx context.Context, session pollSession, guildIDs func() []string, botUserID string) {
-	reminders := &pollReminders{session: session, botUserID: botUserID, progress: map[pollMessageRef]*reminderProgress{}}
+	reminders := &pollReminders{session: newReminderSession(ctx, session), botUserID: botUserID, progress: map[pollMessageRef]*reminderProgress{}}
 	for {
 		if err := reminders.check(ctx, guildIDs()); err != nil {
 			log.Println("Failed to post poll reminders:", err)
@@ -49,7 +49,8 @@ type pollReminders struct {
 type reminderProgress struct {
 	dueAt           time.Time
 	searchedThrough string
-	done            bool
+	// done is set once the reminder is posted or can never be needed.
+	done bool
 }
 
 func (r *pollReminders) check(ctx context.Context, guildIDs []string) error {
@@ -73,7 +74,7 @@ func (r *pollReminders) check(ctx context.Context, guildIDs []string) error {
 }
 
 func (r *pollReminders) checkGuild(ctx context.Context, guildID string) error {
-	events, err := r.session.GuildScheduledEvents(guildID, false, singleAttempt(ctx)...)
+	events, err := r.session.GuildScheduledEvents(guildID, false)
 	if err != nil {
 		return err
 	}
@@ -107,7 +108,7 @@ func (r *pollReminders) checkPoll(ctx context.Context, guildID string, events []
 		return nil
 	}
 
-	pollMessage, err := r.fetchRemindablePoll(ctx, ref)
+	pollMessage, err := r.fetchRemindablePoll(ref, progress)
 	if err != nil || pollMessage == nil {
 		return err
 	}
@@ -125,13 +126,13 @@ func (r *pollReminders) checkPoll(ctx context.Context, guildID string, events []
 		return nil
 	}
 
-	posted, err := r.findPostedReminder(ctx, ref, progress)
+	posted, err := r.findPostedReminder(ref, progress)
 	if err != nil {
 		return err
 	}
 	if !posted {
 		// The search may have taken long enough for the poll to end or be canceled.
-		pollMessage, err = r.fetchRemindablePoll(ctx, ref)
+		pollMessage, err = r.fetchRemindablePoll(ref, progress)
 		if err != nil || pollMessage == nil {
 			return err
 		}
@@ -143,30 +144,43 @@ func (r *pollReminders) checkPoll(ctx context.Context, guildID string, events []
 	return nil
 }
 
-func (r *pollReminders) fetchRemindablePoll(ctx context.Context, ref pollMessageRef) (*discordgo.Message, error) {
-	message, err := r.session.ChannelMessage(ref.channelID, ref.messageID, singleAttempt(ctx)...)
-	if err != nil {
-		if isDiscordNotFoundError(err, discordgo.ErrCodeUnknownMessage) {
-			return nil, nil
-		}
+func (r *pollReminders) fetchRemindablePoll(ref pollMessageRef, progress *reminderProgress) (*discordgo.Message, error) {
+	message, err := r.session.ChannelMessage(ref.channelID, ref.messageID)
+	if isUnknownMessageError(err) {
+		progress.done = true
+		return nil, nil
+	}
+	if err != nil || message == nil || message.Author == nil {
 		return nil, err
 	}
-	if !isRemindablePoll(message, r.botUserID, time.Now()) {
+	if neverNeedsReminder(message, r.botUserID, time.Now()) {
+		progress.done = true
+		return nil, nil
+	}
+	// Discord may leave the expiry out of a response.
+	if message.Poll.Expiry == nil {
 		return nil, nil
 	}
 	return message, nil
 }
 
-func isRemindablePoll(message *discordgo.Message, botUserID string, now time.Time) bool {
-	if message == nil || message.Author == nil || message.Author.ID != botUserID {
-		return false
-	}
-	if message.Poll == nil || message.Poll.Expiry == nil || isFinalized(message.Poll, now) {
-		return false
+// Unlike isDiscordNotFoundError, a 404 without Discord's error code does not count, because it may
+// be temporary while a deleted message is given up for good.
+func isUnknownMessageError(err error) bool {
+	var restErr *discordgo.RESTError
+	return errors.As(err, &restErr) && restErr.Message != nil && restErr.Message.Code == discordgo.ErrCodeUnknownMessage
+}
+
+func neverNeedsReminder(message *discordgo.Message, botUserID string, now time.Time) bool {
+	if message.Author.ID != botUserID || message.Poll == nil || isFinalized(message.Poll, now) {
+		return true
 	}
 	createdAt, ok := pollMessageCreatedAt(message)
+	if !ok || message.Poll.Expiry == nil {
+		return false
+	}
 	// Polls last a whole number of hours, but the two timestamps may be slightly further apart.
-	return ok && message.Poll.Expiry.Sub(createdAt).Round(time.Hour) > reminderLeadTime
+	return message.Poll.Expiry.Sub(createdAt).Round(time.Hour) <= reminderLeadTime
 }
 
 func votingEventI18n(events []*discordgo.GuildScheduledEvent, guildID string, ref pollMessageRef, botUserID string) (I18n, bool) {
@@ -183,12 +197,12 @@ func votingEventI18n(events []*discordgo.GuildScheduledEvent, guildID string, re
 
 // The channel is the only record of a reminder that outlives the process, and the only way to tell
 // whether a post whose response was lost went through.
-func (r *pollReminders) findPostedReminder(ctx context.Context, ref pollMessageRef, progress *reminderProgress) (bool, error) {
+func (r *pollReminders) findPostedReminder(ref pollMessageRef, progress *reminderProgress) (bool, error) {
 	if progress.searchedThrough == "" {
 		progress.searchedThrough = newerMessageID(ref.messageID, firstMessageIDAt(progress.dueAt.Add(-reminderClockTolerance)))
 	}
 	for {
-		messages, err := r.session.ChannelMessages(ref.channelID, scanLimit, "", progress.searchedThrough, "", singleAttempt(ctx)...)
+		messages, err := r.session.ChannelMessages(ref.channelID, scanLimit, "", progress.searchedThrough, "")
 		if err != nil {
 			return false, err
 		}
@@ -244,18 +258,8 @@ func (r *pollReminders) post(ctx context.Context, ref pollMessageRef, i18n I18n,
 		EnforceNonce: true,
 	}
 	endpoint := discordgo.EndpointChannelMessages(ref.channelID)
-	_, err := r.session.RequestWithBucketID(http.MethodPost, endpoint, message, endpoint, singleAttempt(ctx)...)
+	_, err := r.session.RequestWithBucketID(http.MethodPost, endpoint, message, endpoint, discordgo.WithContext(ctx))
 	return err
-}
-
-// discordgo resends a request after a server error or a rate limit. That could post a reminder twice,
-// or after the poll has ended, and would hold up the other polls; the next check retries instead.
-func singleAttempt(ctx context.Context) []discordgo.RequestOption {
-	return []discordgo.RequestOption{
-		discordgo.WithContext(ctx),
-		discordgo.WithRestRetries(0),
-		discordgo.WithRetryOnRatelimit(false),
-	}
 }
 
 func mayBeOpen(ref pollMessageRef, now time.Time) bool {
