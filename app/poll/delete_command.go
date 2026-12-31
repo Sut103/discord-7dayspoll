@@ -156,7 +156,7 @@ func confirmDeletion(session pollSession, interaction *discordgo.Interaction, me
 func confirmEventDeletion(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n) error {
 	// Listing the guild's scheduled events after fetching the poll message in /poll-cancel
 	// can outlast Discord's 3-second response window, so acknowledge first.
-	if err := deferResponse(session, interaction, false, "Failed to defer poll-cancel interaction:"); err != nil {
+	if err := deferResponse(session, interaction, deferredEphemeralMessage(), "Failed to defer poll-cancel interaction:"); err != nil {
 		return err
 	}
 

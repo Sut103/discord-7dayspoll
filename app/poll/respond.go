@@ -23,14 +23,18 @@ func rejectOutsideGuild(session pollSession, interaction *discordgo.Interaction,
 	return true, respondEphemeral(session, interaction, i18n.PollGuildOnly)
 }
 
-func deferResponse(session pollSession, interaction *discordgo.Interaction, updatesMessage bool, failureLog string) error {
-	response := &discordgo.InteractionResponse{
+func deferredEphemeralMessage() *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral},
 	}
-	if updatesMessage {
-		response = &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}
-	}
+}
+
+func deferredMessageUpdate() *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}
+}
+
+func deferResponse(session pollSession, interaction *discordgo.Interaction, response *discordgo.InteractionResponse, failureLog string) error {
 	if err := session.InteractionRespond(interaction, response); err != nil {
 		log.Println(failureLog, err)
 		return err

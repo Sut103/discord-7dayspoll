@@ -362,7 +362,7 @@ func editableEvent(session pollSession, interaction *discordgo.Interaction, mess
 }
 
 func editEvent(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, input eventEditInput, i18n I18n, now time.Time) error {
-	if err := deferEditResponse(session, interaction, false); err != nil {
+	if err := deferEditResponse(session, interaction, deferredEphemeralMessage()); err != nil {
 		return err
 	}
 	outcome := attemptEventEdit(session, interaction, message, botUserID, input, i18n, now)
@@ -373,10 +373,9 @@ func editEvent(session pollSession, interaction *discordgo.Interaction, message 
 }
 
 // Fetching and editing the event can outlast Discord's 3-second response window, so acknowledge
-// first. Deferring before the creator check keeps every outcome on one reporting path. A form
-// reopened from a retry notice defers as an update of that notice so the notice can be retired later.
-func deferEditResponse(session pollSession, interaction *discordgo.Interaction, updatesNotice bool) error {
-	return deferResponse(session, interaction, updatesNotice, "Failed to defer poll-edit interaction:")
+// first. Deferring before the creator check keeps every outcome on one reporting path.
+func deferEditResponse(session pollSession, interaction *discordgo.Interaction, response *discordgo.InteractionResponse) error {
+	return deferResponse(session, interaction, response, "Failed to defer poll-edit interaction:")
 }
 
 func editSummaryResponse(session pollSession, interaction *discordgo.Interaction, summary string) error {

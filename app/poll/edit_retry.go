@@ -51,7 +51,12 @@ type editFormSubmission struct {
 // never hides the result, and the notice is retired only once that result has been sent.
 func submitEditForm(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, form editFormSubmission, i18n I18n, now time.Time) error {
 	fromNotice := interaction.Message != nil
-	if err := deferEditResponse(session, interaction, fromNotice); err != nil {
+	deferral := deferredEphemeralMessage()
+	if fromNotice {
+		// Deferred as an update of the retry notice so that the notice can be retired later.
+		deferral = deferredMessageUpdate()
+	}
+	if err := deferEditResponse(session, interaction, deferral); err != nil {
 		return err
 	}
 	outcome := attemptEventEdit(session, interaction, message, botUserID, form.input, i18n, now)
