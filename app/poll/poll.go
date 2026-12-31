@@ -1,6 +1,7 @@
 package poll
 
 import (
+	"7dayspoll/schedule"
 	"errors"
 	"fmt"
 	"log"
@@ -16,14 +17,6 @@ type Choice struct {
 	Name  string
 }
 
-func getDays(day time.Time, numDays int) []time.Time {
-	days := make([]time.Time, numDays)
-	for i := range days {
-		days[i] = day.AddDate(0, 0, i)
-	}
-	return days
-}
-
 func getEmojis() []string {
 	return []string{
 		"1⃣",
@@ -37,7 +30,7 @@ func getEmojis() []string {
 }
 
 func getChoices(i18n I18n, startDate time.Time, numDays int) []Choice {
-	days := getDays(startDate, numDays)
+	days := schedule.GetDays(startDate, numDays)
 	emojis := getEmojis()
 
 	choices := []Choice{}
@@ -83,9 +76,9 @@ func parsePollOptions(interaction *discordgo.Interaction, i18n I18n, now time.Ti
 	}
 	// judgement start date
 	now = now.In(timezone)
-	start := midnight(now)
+	start := schedule.Midnight(now)
 	if date, ok := optMap[pollStartDateOptionName]; ok {
-		if upcoming, err := parseUpcomingDate(date.StringValue(), now); err == nil {
+		if upcoming, err := schedule.ParseUpcomingDate(date.StringValue(), now); err == nil {
 			start = upcoming
 		}
 	}
@@ -101,17 +94,6 @@ func boundedIntOption(option *discordgo.ApplicationCommandInteractionDataOption,
 	return min(max(int(option.IntValue()), minimum), maximum)
 }
 
-func parseUpcomingDate(monthDay string, now time.Time) (time.Time, error) {
-	date, err := time.ParseInLocation("2006/01/02", fmt.Sprintf("%d/%s", now.Year(), monthDay), now.Location())
-	if err != nil {
-		return time.Time{}, err
-	}
-	if midnight(now).After(date) {
-		date = date.AddDate(1, 0, 0)
-	}
-	return date, nil
-}
-
 func buildMessageURL(guildID, channelID, messageID string) string {
 	return fmt.Sprintf("https://discord.com/channels/%s/%s/%s", guildID, channelID, messageID)
 }
@@ -122,29 +104,8 @@ func buildEventURL(guildID, eventID string) string {
 
 const discordEventNameMaxLength = 100
 
-// The event is placed on the final candidate day because once its scheduled
-// start time passes it begins automatically, and its start time can no longer
-// be updated after the date is decided.
-func finalCandidateDay(start time.Time, numDays int) time.Time {
-	days := getDays(start, numDays)
-	return midnight(days[len(days)-1])
-}
-
 func resolvePollEventSchedule(opts *pollOptions) (start, end time.Time, err error) {
-	return resolveEventWindow(finalCandidateDay(opts.Start, opts.NumDays), pollTimeOption(opts, pollStartTimeOptionName), pollTimeOption(opts, pollEndTimeOptionName))
-}
-
-func resolveEventWindow(finalDay time.Time, startTime, endTime string) (start, end time.Time, err error) {
-	if start, err = atClock(finalDay, startTime, finalDay); err != nil {
-		return time.Time{}, time.Time{}, err
-	}
-	if end, err = atClock(finalDay, endTime, endOfDay(finalDay)); err != nil {
-		return time.Time{}, time.Time{}, err
-	}
-	if !start.Before(end) {
-		return time.Time{}, time.Time{}, errScheduleEndsBeforeStart
-	}
-	return start, end, nil
+	return schedule.ResolveEventWindow(schedule.FinalCandidateDay(opts.Start, opts.NumDays), pollTimeOption(opts, pollStartTimeOptionName), pollTimeOption(opts, pollEndTimeOptionName))
 }
 
 func pollTimeOption(opts *pollOptions, name string) string {
@@ -156,39 +117,10 @@ func pollTimeOption(opts *pollOptions, name string) string {
 }
 
 func pollEventTimeRejection(err error, i18n I18n) string {
-	if errors.Is(err, errScheduleEndsBeforeStart) {
+	if errors.Is(err, schedule.ErrScheduleEndsBeforeStart) {
 		return i18n.PollTimeInvalidRange
 	}
 	return i18n.PollTimeInvalidFormat
-}
-
-// resolveEventStartTime returns the guild scheduled event's start time,
-// bumped to now+1 minute if scheduledStart has already passed (Discord
-// requires the scheduled start time to be in the future).
-func resolveEventStartTime(scheduledStart, now time.Time) time.Time {
-	if scheduledStart.Before(now) {
-		return now.Add(1 * time.Minute)
-	}
-	return scheduledStart
-}
-
-// minPollDurationHours is the lower bound this bot enforces for a poll's
-// duration when clamping it to fit before a linked scheduled event.
-const minPollDurationHours = 1
-
-// clampPollDurationToEvent floors durationHours so the poll's expiry never
-// exceeds eventStart, guaranteeing pollDeadline <= eventStart. Falls back to
-// minPollDurationHours instead of a non-positive value when eventStart is
-// imminent or already passed.
-func clampPollDurationToEvent(durationHours int, eventStart, now time.Time) int {
-	remainingHours := int(eventStart.Sub(now).Hours()) // truncates toward zero == floor
-	if remainingHours < minPollDurationHours {
-		remainingHours = minPollDurationHours
-	}
-	if durationHours > remainingHours {
-		durationHours = remainingHours
-	}
-	return durationHours
 }
 
 func createScheduledEvent(session pollSession, guildID string, i18n I18n, title string, messageURL string, eventStart, eventEnd time.Time) (*discordgo.GuildScheduledEvent, error) {

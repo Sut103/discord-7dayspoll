@@ -1,6 +1,7 @@
 package poll
 
 import (
+	"7dayspoll/schedule"
 	"errors"
 	"fmt"
 	"strings"
@@ -155,7 +156,7 @@ func correctEvent(session pollSession, guildID string, event *discordgo.GuildSch
 	}
 	var setting *eventSetting
 	if confirmedDay, ok := resolvePollConfirmedDay(pollMessage, parsed, now); ok {
-		start, end := resolveCorrectedEventTimes(confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime, now)
+		start, end := schedule.ResolveCorrectedEventTimes(confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime, now)
 		// Discord rejects an event whose start is not before its end.
 		if start.Before(end) {
 			params.ScheduledStartTime = &start

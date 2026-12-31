@@ -1,6 +1,7 @@
 package poll
 
 import (
+	"7dayspoll/schedule"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,7 +14,7 @@ func resolveConfirmedDay(p *discordgo.Poll, i18n I18n, createdAt time.Time, loca
 	var confirmed time.Time
 	found := false
 	for _, day := range topVotedDays(p, i18n, createdAt, location) {
-		if endOfDay(day).Before(now) {
+		if schedule.EndOfDay(day).Before(now) {
 			continue
 		}
 		if !found || day.Before(confirmed) {
@@ -81,7 +82,7 @@ func parseChoiceDay(choice string, i18n I18n, createdAt time.Time, location *tim
 	if _, err := fmt.Sscanf(monthDay, "%d/%d", &month, &day); err != nil {
 		return time.Time{}, false
 	}
-	creationDay := midnight(createdAt.In(location))
+	creationDay := schedule.Midnight(createdAt.In(location))
 	earliest, latest := creationDay.AddDate(0, 0, -1), creationDay.AddDate(1, 0, 6)
 	for year := earliest.Year(); year <= latest.Year(); year++ {
 		parsed := time.Date(year, time.Month(month), day, 0, 0, 0, 0, location)
@@ -93,18 +94,4 @@ func parseChoiceDay(choice string, i18n I18n, createdAt time.Time, location *tim
 		}
 	}
 	return time.Time{}, false
-}
-
-func endOfDay(day time.Time) time.Time {
-	return time.Date(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, day.Location())
-}
-
-func resolveCorrectedEventTimes(confirmedDay, currentStart time.Time, currentEnd *time.Time, now time.Time) (time.Time, time.Time) {
-	location := confirmedDay.Location()
-	start := resolveEventStartTime(onDayAt(confirmedDay, currentStart.In(location)), now)
-	end := endOfDay(confirmedDay)
-	if currentEnd != nil {
-		end = onDayAt(confirmedDay, currentEnd.In(location))
-	}
-	return start, end
 }
