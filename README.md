@@ -7,7 +7,7 @@ English | [日本語](README.ja.md)
 ## Overview
 7DaysPoll is a Discord Bot that helps you organize events by creating polls with multiple date options. It allows users to vote on their preferred dates, making it easier to find the best time for everyone.
 
-The bot can create polls with 2-7 potential dates starting from a specified date, and it automatically counts unique voters to help you make decisions.
+The bot can create polls with 2-7 potential dates starting from a specified date.
 
 <img width="464" height="704" alt="Example of a native Discord poll created by /poll, with a linked scheduled event" src="https://github.com/user-attachments/assets/c053cf6f-0879-42d2-81fe-e8a66b7191c5" />
 
