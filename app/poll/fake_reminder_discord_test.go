@@ -194,6 +194,8 @@ func (d *reminderDiscord) RoundTrip(request *http.Request) (*http.Response, erro
 	switch {
 	case request.Method == http.MethodGet && parts[0] == "guilds" && parts[2] == "scheduled-events":
 		return jsonResponse(http.StatusOK, d.events[parts[1]]), nil
+	case request.Method == http.MethodGet && parts[0] == "channels" && len(parts) == 2:
+		return jsonResponse(http.StatusOK, &discordgo.Channel{ID: parts[1], GuildID: testGuildID}), nil
 	case request.Method == http.MethodGet && parts[0] == "channels" && len(parts) == 4:
 		if message := d.find(parts[1], parts[3]); message != nil {
 			return jsonResponse(http.StatusOK, message), nil

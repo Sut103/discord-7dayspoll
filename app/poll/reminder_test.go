@@ -171,7 +171,9 @@ func TestReminder_PostedLateWhenTheBotStartsLate(t *testing.T) {
 
 func eventsPath(*discordgo.Message) string { return "guilds/" + testGuildID + "/scheduled-events" }
 
-func historyPath(poll *discordgo.Message) string { return "channels/" + poll.ChannelID + "/messages" }
+func channelPath(poll *discordgo.Message) string { return "channels/" + poll.ChannelID }
+
+func historyPath(poll *discordgo.Message) string { return channelPath(poll) + "/messages" }
 
 func pollPath(poll *discordgo.Message) string { return historyPath(poll) + "/" + poll.ID }
 
@@ -197,6 +199,8 @@ func TestReminder_RetriedUntilPostedAfterFailures(t *testing.T) {
 		{"events cannot be listed", http.MethodGet, eventsPath, serverError, false},
 		{"poll cannot be read", http.MethodGet, pollPath, forbidden, true},
 		{"poll request fails with a not found error that is not about the message", http.MethodGet, pollPath, notFoundByProxy, true},
+		{"channel cannot be read", http.MethodGet, channelPath, forbidden, true},
+		{"channel request fails temporarily", http.MethodGet, channelPath, serverError, true},
 		{"event link cannot be read", http.MethodGet, eventLinkPath, forbidden, true},
 		{"event link request fails temporarily", http.MethodGet, eventLinkPath, serverError, true},
 		{"history cannot be read", http.MethodGet, historyPath, forbidden, true},
@@ -251,6 +255,7 @@ func TestReminder_RateLimitDelaysOnlyTheLimitedPoll(t *testing.T) {
 		path   func(poll *discordgo.Message) string
 	}{
 		{"reading the poll", http.MethodGet, pollPath},
+		{"reading the channel", http.MethodGet, channelPath},
 		{"reading the event link", http.MethodGet, eventLinkPath},
 		{"reading the history", http.MethodGet, historyPath},
 		{"sending", http.MethodPost, historyPath},
@@ -302,11 +307,7 @@ func TestReminder_RateLimitOnOneGuildDoesNotDelayOthers(t *testing.T) {
 			return nil, nil
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		defer func() {
-			cancel()
-			// Lets a request that waits for the limit to reset finish within the test.
-			time.Sleep(12 * time.Hour)
-		}()
+		defer cancel()
 		go RunReminders(ctx, discord.session(t), func() []string { return []string{"limited", testGuildID} }, testBotUserID)
 		time.Sleep(72 * time.Hour)
 
@@ -700,6 +701,81 @@ func TestReminder_PollsThatNeverGetAReminderAreReadOnlyOnce(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestReminder_ChannelIsReadOnceAndOnlyWhenDue(t *testing.T) {
+	reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
+		poll := discord.addPoll(reminderTestChannelID, 72*time.Hour)
+		discord.intercept = func(method, _ string) (*http.Response, error) {
+			if method == http.MethodPost {
+				return missingPermissionsResponse(), nil
+			}
+			return nil, nil
+		}
+		startBot(t, discord)
+		time.Sleep(48*time.Hour - time.Second)
+		if got := discord.countRequests(http.MethodGet, channelPath(poll)); got != 0 {
+			t.Errorf("read the channel %d times before the reminder is due, want 0", got)
+		}
+		time.Sleep(10 * time.Hour)
+		if got := discord.countRequests(http.MethodGet, channelPath(poll)); got != 1 {
+			t.Errorf("read the channel %d times while posting kept failing, want 1", got)
+		}
+	})
+}
+
+func TestReminder_LinkToAnotherGuildsPoll(t *testing.T) {
+	const linkingGuildID = "333333333333333330"
+	// An event's editors can point its link at any channel while keeping their own guild's ID in it.
+	linkFromOtherGuild := func(discord *reminderDiscord, poll *discordgo.Message) {
+		i18n := i18nByLocale[discordgo.Japanese]
+		url := buildMessageURL(linkingGuildID, poll.ChannelID, poll.ID)
+		discord.update(func() {
+			discord.events[linkingGuildID] = []*discordgo.GuildScheduledEvent{{
+				ID:             discord.nextID(),
+				GuildID:        linkingGuildID,
+				CreatorID:      testBotUserID,
+				Name:           i18n.VotingPeriod + "懇親会",
+				Description:    pollMessageFooter(i18n, url),
+				Status:         discordgo.GuildScheduledEventStatusScheduled,
+				EntityType:     discordgo.GuildScheduledEventEntityTypeExternal,
+				EntityMetadata: discordgo.GuildScheduledEventEntityMetadata{Location: url},
+			}}
+		})
+	}
+	startInBothGuilds := func(t *testing.T, discord *reminderDiscord) {
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		go RunReminders(ctx, discord.session(t), func() []string { return []string{linkingGuildID, testGuildID} }, testBotUserID)
+	}
+
+	t.Run("is not followed", func(t *testing.T) {
+		reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
+			poll := discord.addPollMessage(reminderTestChannelID, 72*time.Hour)
+			linkFromOtherGuild(discord, poll)
+			startInBothGuilds(t, discord)
+			time.Sleep(71 * time.Hour)
+			assertNoReminder(t, discord)
+			if got := discord.countRequests(http.MethodGet, channelPath(poll)); got != 1 {
+				t.Errorf("read the channel %d times, want 1", got)
+			}
+		})
+	})
+
+	t.Run("does not affect the reminder in the poll's own guild", func(t *testing.T) {
+		reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
+			poll := discord.addPoll(reminderTestChannelID, 72*time.Hour)
+			linkFromOtherGuild(discord, poll)
+			startInBothGuilds(t, discord)
+			time.Sleep(71 * time.Hour)
+
+			reminder := assertOneReminderFor(t, discord, poll)
+			assertPostedWithinAnHourOf(t, reminder, poll.Poll.Expiry.Add(-oneDayBefore))
+			if want := fmt.Sprintf(i18nByLocale[discordgo.EnglishUS].PollReminder, discordTimestamp(*poll.Poll.Expiry, "f")); reminder.Content != want {
+				t.Errorf("reminder = %q, want the poll's own language %q", reminder.Content, want)
+			}
+		})
+	})
 }
 
 func TestReminder_PostedOnceTheReasonForNotPostingIsGone(t *testing.T) {
