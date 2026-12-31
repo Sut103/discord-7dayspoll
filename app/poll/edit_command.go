@@ -346,10 +346,17 @@ func utf16Length(s string) int {
 	return length
 }
 
+func editPermissionRejection(interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n) string {
+	if !isPollCreator(interaction, message, botUserID) {
+		return i18n.PollEditNoPermission
+	}
+	return ""
+}
+
 func editableEvent(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n) (*discordgo.GuildScheduledEvent, string) {
 	// Checked before the event's own state so a member without rights learns nothing about it.
-	if !isPollCreator(interaction, message, botUserID) {
-		return nil, i18n.PollEditNoPermission
+	if reason := editPermissionRejection(interaction, message, botUserID, i18n); reason != "" {
+		return nil, reason
 	}
 	return findScheduledEvent(session, interaction.GuildID, message, botUserID, i18n)
 }
@@ -401,8 +408,8 @@ func failedEdit(reason string, i18n I18n) eventEditOutcome {
 
 func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, input eventEditInput, i18n I18n, now time.Time) eventEditOutcome {
 	// Checked before the input and the event so a member without rights learns nothing about either.
-	if !isPollCreator(interaction, message, botUserID) {
-		return rejectedEdit(i18n.PollEditNoPermission)
+	if reason := editPermissionRejection(interaction, message, botUserID, i18n); reason != "" {
+		return rejectedEdit(reason)
 	}
 	if reason := input.rejection(i18n); reason != "" {
 		return rejectedEdit(reason)
