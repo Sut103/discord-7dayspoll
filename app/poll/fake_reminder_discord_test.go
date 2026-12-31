@@ -106,7 +106,8 @@ func (d *reminderDiscord) update(change func()) {
 	change()
 }
 
-// addPoll posts a poll that stays open for the given time, together with its linked event.
+// addPoll posts a poll that stays open for the given time the way a command does: after the
+// command's original response, which becomes the link to the poll's event.
 func (d *reminderDiscord) addPoll(channelID string, open time.Duration) *discordgo.Message {
 	poll := d.addPollMessage(channelID, open)
 	d.addEvent(poll, i18nByLocale[discordgo.EnglishUS])
@@ -114,8 +115,16 @@ func (d *reminderDiscord) addPoll(channelID string, open time.Duration) *discord
 }
 
 func (d *reminderDiscord) addPollMessage(channelID string, open time.Duration) *discordgo.Message {
+	link := d.addMessage(channelID, &discordgo.Message{Content: i18nByLocale[discordgo.EnglishUS].PollEventPreparing})
 	expiry := time.Now().Add(open)
 	return d.addMessage(channelID, &discordgo.Message{
+		Type:             discordgo.MessageTypeReply,
+		MessageReference: &discordgo.MessageReference{ChannelID: channelID, MessageID: link.ID},
+		InteractionMetadata: &discordgo.MessageInteractionMetadata{
+			ID:                        link.ID,
+			User:                      &discordgo.User{ID: testCreatorID},
+			OriginalResponseMessageID: link.ID,
+		},
 		Poll: &discordgo.Poll{
 			Question: discordgo.PollMedia{Text: "Team dinner @everyone <@&999999999999999999> <@888888888888888888>"},
 			Expiry:   &expiry,
@@ -140,6 +149,9 @@ func (d *reminderDiscord) addEvent(poll *discordgo.Message, i18n I18n) *discordg
 		EntityMetadata:     discordgo.GuildScheduledEventEntityMetadata{Location: url},
 	}
 	d.events[testGuildID] = append(d.events[testGuildID], event)
+	if link := d.find(poll.ChannelID, poll.InteractionMetadata.OriginalResponseMessageID); link != nil {
+		link.Content = buildEventURL(testGuildID, event.ID)
+	}
 	return event
 }
 
@@ -149,12 +161,12 @@ func (d *reminderDiscord) reminders() []sentReminder {
 	return slices.Clone(d.posted)
 }
 
-func (d *reminderDiscord) countRequests(prefix string) int {
+func (d *reminderDiscord) countRequests(method, path string) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	count := 0
 	for _, request := range d.requests {
-		if strings.HasPrefix(request, prefix) {
+		if request == method+" "+path {
 			count++
 		}
 	}
@@ -262,6 +274,15 @@ func unknownMessageResponse() *http.Response {
 
 func missingPermissionsResponse() *http.Response {
 	return jsonResponse(http.StatusForbidden, map[string]any{"code": discordgo.ErrCodeMissingPermissions, "message": "Missing Permissions"})
+}
+
+func rateLimitedResponse(resetAfter time.Duration) *http.Response {
+	response := jsonResponse(http.StatusTooManyRequests, map[string]any{"message": "You are being rate limited.", "retry_after": resetAfter.Seconds(), "global": false})
+	response.Header.Set("Retry-After", fmt.Sprintf("%.0f", resetAfter.Seconds()))
+	response.Header.Set("X-RateLimit-Limit", "5")
+	response.Header.Set("X-RateLimit-Remaining", "0")
+	response.Header.Set("X-RateLimit-Reset-After", fmt.Sprintf("%.3f", resetAfter.Seconds()))
+	return response
 }
 
 var errConnectionLost = errors.New("connection lost")

@@ -169,33 +169,40 @@ func TestReminder_PostedLateWhenTheBotStartsLate(t *testing.T) {
 	})
 }
 
+func eventsPath(*discordgo.Message) string { return "guilds/" + testGuildID + "/scheduled-events" }
+
+func historyPath(poll *discordgo.Message) string { return "channels/" + poll.ChannelID + "/messages" }
+
+func pollPath(poll *discordgo.Message) string { return historyPath(poll) + "/" + poll.ID }
+
+func eventLinkPath(poll *discordgo.Message) string {
+	return historyPath(poll) + "/" + poll.InteractionMetadata.OriginalResponseMessageID
+}
+
 func TestReminder_RetriedUntilPostedAfterFailures(t *testing.T) {
-	const channelPath = "channels/" + reminderTestChannelID + "/messages"
 	serverError := func() (*http.Response, error) {
 		return jsonResponse(http.StatusServiceUnavailable, struct{}{}), nil
 	}
 	forbidden := func() (*http.Response, error) { return missingPermissionsResponse(), nil }
 	connectionLost := func() (*http.Response, error) { return nil, errConnectionLost }
-	rateLimited := func() (*http.Response, error) {
-		return jsonResponse(http.StatusTooManyRequests, map[string]any{"message": "rate limited", "retry_after": 7200}), nil
-	}
+	notFoundByProxy := func() (*http.Response, error) { return jsonResponse(http.StatusNotFound, struct{}{}), nil }
 
 	tests := []struct {
 		name       string
 		method     string
-		pathPrefix string
-		exact      bool
+		path       func(poll *discordgo.Message) string
 		fail       func() (*http.Response, error)
 		wantOthers bool
 	}{
-		{"events cannot be listed", http.MethodGet, "guilds/", false, serverError, false},
-		{"poll cannot be read", http.MethodGet, channelPath + "/", false, forbidden, true},
-		{"history cannot be read", http.MethodGet, channelPath, true, forbidden, true},
-		{"history request loses the connection", http.MethodGet, channelPath, true, connectionLost, true},
-		{"history request is rate limited", http.MethodGet, channelPath, true, rateLimited, true},
-		{"sending is not permitted", http.MethodPost, channelPath, true, forbidden, true},
-		{"sending fails temporarily", http.MethodPost, channelPath, true, serverError, true},
-		{"sending is rate limited", http.MethodPost, channelPath, true, rateLimited, true},
+		{"events cannot be listed", http.MethodGet, eventsPath, serverError, false},
+		{"poll cannot be read", http.MethodGet, pollPath, forbidden, true},
+		{"poll request fails with a not found error that is not about the message", http.MethodGet, pollPath, notFoundByProxy, true},
+		{"event link cannot be read", http.MethodGet, eventLinkPath, forbidden, true},
+		{"event link request fails temporarily", http.MethodGet, eventLinkPath, serverError, true},
+		{"history cannot be read", http.MethodGet, historyPath, forbidden, true},
+		{"history request loses the connection", http.MethodGet, historyPath, connectionLost, true},
+		{"sending is not permitted", http.MethodPost, historyPath, forbidden, true},
+		{"sending fails temporarily", http.MethodPost, historyPath, serverError, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -203,7 +210,7 @@ func TestReminder_RetriedUntilPostedAfterFailures(t *testing.T) {
 				poll := discord.addPoll(reminderTestChannelID, 72*time.Hour)
 				other := discord.addPoll(reminderTestOtherChannel, 72*time.Hour)
 				discord.intercept = func(method, path string) (*http.Response, error) {
-					if method == tt.method && strings.HasPrefix(path, tt.pathPrefix) && (!tt.exact || path == tt.pathPrefix) {
+					if method == tt.method && path == tt.path(poll) {
 						return tt.fail()
 					}
 					return nil, nil
@@ -234,6 +241,73 @@ func TestReminder_RetriedUntilPostedAfterFailures(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestReminder_RateLimitDelaysOnlyTheLimitedPoll(t *testing.T) {
+	const resetAfter = 3 * time.Hour
+	tests := []struct {
+		name   string
+		method string
+		path   func(poll *discordgo.Message) string
+	}{
+		{"reading the poll", http.MethodGet, pollPath},
+		{"reading the event link", http.MethodGet, eventLinkPath},
+		{"reading the history", http.MethodGet, historyPath},
+		{"sending", http.MethodPost, historyPath},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
+				limited := discord.addPoll(reminderTestChannelID, 72*time.Hour)
+				dueTogether := discord.addPoll(reminderTestOtherChannel, 72*time.Hour)
+				dueLater := discord.addPoll(reminderTestOtherChannel, 72*time.Hour+30*time.Minute)
+				limitedDue := limited.Poll.Expiry.Add(-oneDayBefore)
+				var resetAt time.Time
+				discord.intercept = func(method, path string) (*http.Response, error) {
+					if method != tt.method || path != tt.path(limited) || time.Now().Before(limitedDue) || !resetAt.IsZero() {
+						return nil, nil
+					}
+					resetAt = time.Now().Add(resetAfter)
+					return rateLimitedResponse(resetAfter), nil
+				}
+				startBot(t, discord)
+				time.Sleep(54 * time.Hour)
+
+				if resetAt.IsZero() {
+					t.Fatal("no request was rate limited")
+				}
+				postedFor := map[string]sentReminder{}
+				for _, reminder := range discord.reminders() {
+					postedFor[reminder.Reference.MessageID] = reminder
+				}
+				if len(postedFor) != 3 || len(discord.reminders()) != 3 {
+					t.Fatalf("posted %+v, want one reminder for each of the 3 polls", discord.reminders())
+				}
+				for _, other := range []*discordgo.Message{dueTogether, dueLater} {
+					assertPostedWithinAnHourOf(t, postedFor[other.ID], other.Poll.Expiry.Add(-oneDayBefore))
+				}
+				assertPostedWithinAnHourOf(t, postedFor[limited.ID], resetAt)
+			})
+		})
+	}
+}
+
+func TestReminder_RateLimitOnOneGuildDoesNotDelayOthers(t *testing.T) {
+	reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
+		poll := discord.addPoll(reminderTestChannelID, 72*time.Hour)
+		discord.intercept = func(_, path string) (*http.Response, error) {
+			if strings.HasPrefix(path, "guilds/limited/") {
+				return rateLimitedResponse(11 * time.Hour), nil
+			}
+			return nil, nil
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go RunReminders(ctx, discord.session(t), func() []string { return []string{"limited", testGuildID} }, testBotUserID)
+		time.Sleep(72 * time.Hour)
+
+		assertPostedWithinAnHourOf(t, assertOneReminderFor(t, discord, poll), poll.Poll.Expiry.Add(-oneDayBefore))
+	})
 }
 
 func TestReminder_ContinuesInOtherGuildsWhenOneFails(t *testing.T) {
@@ -344,8 +418,6 @@ func TestReminder_NotPostedForEndedPolls(t *testing.T) {
 }
 
 func TestReminder_NotPostedForCanceledPolls(t *testing.T) {
-	const historyPath = "channels/" + reminderTestChannelID + "/messages"
-
 	t.Run("canceled before the reminder is due", func(t *testing.T) {
 		reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
 			poll := discord.addPoll(reminderTestChannelID, 72*time.Hour)
@@ -362,7 +434,7 @@ func TestReminder_NotPostedForCanceledPolls(t *testing.T) {
 			reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
 				poll := discord.addPoll(reminderTestChannelID, 72*time.Hour)
 				discord.intercept = func(gotMethod, path string) (*http.Response, error) {
-					if gotMethod == method && path == historyPath {
+					if gotMethod == method && path == historyPath(poll) {
 						discord.removeMessage(poll.ChannelID, poll.ID)
 					}
 					return nil, nil
@@ -415,6 +487,7 @@ func TestReminder_PostedOnceForSeveralLinkedEvents(t *testing.T) {
 		reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
 			poll := discord.addPoll(reminderTestChannelID, 72*time.Hour)
 			discord.addEvent(poll, i18nByLocale[discordgo.EnglishUS])
+			discord.removeMessage(poll.ChannelID, poll.InteractionMetadata.OriginalResponseMessageID)
 			startBot(t, discord)
 			time.Sleep(71 * time.Hour)
 			assertOneReminderFor(t, discord, poll)
@@ -423,7 +496,8 @@ func TestReminder_PostedOnceForSeveralLinkedEvents(t *testing.T) {
 
 	t.Run("a failed attempt is not repeated for the second event right away", func(t *testing.T) {
 		reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
-			discord.addEvent(discord.addPoll(reminderTestChannelID, 72*time.Hour), i18nByLocale[discordgo.EnglishUS])
+			poll := discord.addPoll(reminderTestChannelID, 72*time.Hour)
+			discord.addEvent(poll, i18nByLocale[discordgo.EnglishUS])
 			time.Sleep(50 * time.Hour)
 			discord.intercept = func(method, _ string) (*http.Response, error) {
 				if method == http.MethodPost {
@@ -433,7 +507,7 @@ func TestReminder_PostedOnceForSeveralLinkedEvents(t *testing.T) {
 			}
 			startBot(t, discord)
 			synctest.Wait()
-			if got := discord.countRequests(http.MethodPost); got != 1 {
+			if got := discord.countRequests(http.MethodPost, historyPath(poll)); got != 1 {
 				t.Errorf("sent %d messages at once, want 1", got)
 			}
 		})
@@ -500,7 +574,7 @@ func TestReminder_NotRepeatedWhenTheOutcomeOfPostingIsUnknown(t *testing.T) {
 				startBot(t, discord)
 				time.Sleep(71 * time.Hour)
 				assertOneReminderFor(t, discord, poll)
-				if got := discord.countRequests(http.MethodPost); got != 1 {
+				if got := discord.countRequests(http.MethodPost, historyPath(poll)); got != 1 {
 					t.Errorf("sent the message %d times, want 1", got)
 				}
 			})
@@ -586,8 +660,71 @@ func TestReminder_PollsNotDueYetAreReadOnlyOnce(t *testing.T) {
 		poll := discord.addPoll(reminderTestChannelID, 72*time.Hour)
 		startBot(t, discord)
 		time.Sleep(47 * time.Hour)
-		if got := discord.countRequests("GET channels/" + poll.ChannelID + "/messages"); got != 1 {
-			t.Errorf("read the channel %d times before the reminder is due, want 1", got)
+		if got := discord.countRequests(http.MethodGet, pollPath(poll)); got != 1 {
+			t.Errorf("read the poll %d times before the reminder is due, want 1", got)
 		}
 	})
+}
+
+func TestReminder_PollsThatNeverGetAReminderAreReadOnlyOnce(t *testing.T) {
+	tests := []struct {
+		name   string
+		open   time.Duration
+		change func(discord *reminderDiscord, poll *discordgo.Message)
+	}{
+		{"open for a day", 24 * time.Hour, func(*reminderDiscord, *discordgo.Message) {}},
+		{"ended by its duration", 72 * time.Hour, func(*reminderDiscord, *discordgo.Message) { time.Sleep(73 * time.Hour) }},
+		{"ended early", 72 * time.Hour, func(_ *reminderDiscord, poll *discordgo.Message) { poll.Poll.Results.Finalized = true }},
+		{"deleted", 72 * time.Hour, func(discord *reminderDiscord, poll *discordgo.Message) {
+			discord.removeMessage(poll.ChannelID, poll.ID)
+		}},
+		{"posted by someone else", 72 * time.Hour, func(_ *reminderDiscord, poll *discordgo.Message) {
+			poll.Author = &discordgo.User{ID: testCreatorID}
+		}},
+		{"not a poll", 72 * time.Hour, func(_ *reminderDiscord, poll *discordgo.Message) { poll.Poll = nil }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
+				poll := discord.addPoll(reminderTestChannelID, tt.open)
+				tt.change(discord, poll)
+				startBot(t, discord)
+				time.Sleep(20 * time.Hour)
+				if got := discord.countRequests(http.MethodGet, pollPath(poll)); got != 1 {
+					t.Errorf("read the message %d times, want 1", got)
+				}
+			})
+		})
+	}
+}
+
+func TestReminder_PostedOnceTheReasonForNotPostingIsGone(t *testing.T) {
+	tests := []struct {
+		name  string
+		block func(event *discordgo.GuildScheduledEvent, poll *discordgo.Message)
+	}{
+		{"voting prefix missing", func(event *discordgo.GuildScheduledEvent, _ *discordgo.Message) { event.Name = "Team dinner" }},
+		{"poll link missing", func(event *discordgo.GuildScheduledEvent, _ *discordgo.Message) {
+			event.Description, event.EntityMetadata.Location = "", "Shibuya"
+		}},
+		{"expiry missing from the response", func(_ *discordgo.GuildScheduledEvent, poll *discordgo.Message) { poll.Poll.Expiry = nil }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
+				poll := discord.addPollMessage(reminderTestChannelID, 72*time.Hour)
+				event := discord.addEvent(poll, i18nByLocale[discordgo.EnglishUS])
+				originalEvent, originalPoll := *event, *poll.Poll
+				tt.block(event, poll)
+				startBot(t, discord)
+				time.Sleep(50 * time.Hour)
+				assertNoReminder(t, discord)
+
+				restored := time.Now()
+				discord.update(func() { *event, *poll.Poll = originalEvent, originalPoll })
+				time.Sleep(time.Hour)
+				assertPostedWithinAnHourOf(t, assertOneReminderFor(t, discord, poll), restored)
+			})
+		})
+	}
 }
