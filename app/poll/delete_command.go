@@ -190,8 +190,8 @@ func cancelDeletion(session pollSession, interaction *discordgo.Interaction, mod
 
 func executeDeletion(session pollSession, interaction *discordgo.Interaction, mode deleteMode, messageID, botUserID string, i18n I18n, now time.Time) error {
 	// Re-fetched because the poll may have changed since the confirmation was shown.
-	message, err := refetchPollMessage(session, interaction, messageID, i18n)
-	if message == nil {
+	message, rejected, err := refetchPollMessage(session, interaction, messageID, i18n)
+	if rejected {
 		return err
 	}
 	if reason, rejected := deletionTargetRejection(interaction, message, botUserID, i18n); rejected {

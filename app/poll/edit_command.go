@@ -223,8 +223,8 @@ func handleEditModal(session pollSession, interaction *discordgo.Interaction, bo
 		return respondEphemeral(session, interaction, i18n.PollTargetNotFound)
 	}
 	// Re-fetched because the poll and its event may have changed while the modal was open.
-	message, err := refetchPollMessage(session, interaction, messageID, i18n)
-	if message == nil {
+	message, rejected, err := refetchPollMessage(session, interaction, messageID, i18n)
+	if rejected {
 		return err
 	}
 	submitted := map[string]string{}
