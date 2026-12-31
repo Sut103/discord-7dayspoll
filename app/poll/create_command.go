@@ -1,6 +1,7 @@
 package poll
 
 import (
+	"7dayspoll/schedule"
 	"errors"
 	"fmt"
 	"log"
@@ -150,7 +151,7 @@ func parseCreateForm(submitted map[string]string, i18n I18n, now time.Time) (pol
 		spec.title = title
 	}
 
-	spec.start = midnight(now)
+	spec.start = schedule.Midnight(now)
 	if date := strings.TrimSpace(submitted[createStartDateField]); date != "" {
 		if start, ok := parseCreateStartDate(date, now); ok {
 			spec.start = start
@@ -175,9 +176,9 @@ func parseCreateForm(submitted map[string]string, i18n I18n, now time.Time) (pol
 		reject(i18n.PollCreateTimeInvalidFormat)
 		return spec, rejections
 	}
-	start, end, err := resolveEventWindow(finalCandidateDay(spec.start, spec.numDays), startTime, endTime)
+	start, end, err := schedule.ResolveEventWindow(schedule.FinalCandidateDay(spec.start, spec.numDays), startTime, endTime)
 	switch {
-	case errors.Is(err, errScheduleEndsBeforeStart):
+	case errors.Is(err, schedule.ErrScheduleEndsBeforeStart):
 		reject(i18n.PollCreateTimeInvalidRange)
 	case err != nil:
 		reject(i18n.PollCreateTimeInvalidFormat)
@@ -192,7 +193,7 @@ func parseCreateStartDate(value string, now time.Time) (time.Time, bool) {
 	if !createDatePattern.MatchString(value) {
 		return time.Time{}, false
 	}
-	date, err := parseUpcomingDate(value, now)
+	date, err := schedule.ParseUpcomingDate(value, now)
 	if err != nil || date.Format("01/02") != value {
 		return time.Time{}, false
 	}

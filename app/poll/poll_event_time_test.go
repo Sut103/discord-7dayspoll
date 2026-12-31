@@ -1,6 +1,7 @@
 package poll
 
 import (
+	"7dayspoll/schedule"
 	"errors"
 	"reflect"
 	"strings"
@@ -132,20 +133,20 @@ func TestResolvePollEventSchedule_Rejections(t *testing.T) {
 		end     string
 		wantErr error
 	}{
-		{"start 24:00", "24:00", "", errInvalidScheduleFormat},
-		{"end 24:00", "", "24:00", errInvalidScheduleFormat},
-		{"start minute 60", "21:60", "", errInvalidScheduleFormat},
-		{"end minute 60", "", "21:60", errInvalidScheduleFormat},
-		{"start am/pm", "7pm", "", errInvalidScheduleFormat},
-		{"end am/pm", "", "7pm", errInvalidScheduleFormat},
-		{"start kanji", "19時", "", errInvalidScheduleFormat},
-		{"end kanji", "", "19時", errInvalidScheduleFormat},
-		{"start full-width", "１９：００", "", errInvalidScheduleFormat},
-		{"end full-width", "", "１９：００", errInvalidScheduleFormat},
-		{"format error wins over range", "abc", "00:00", errInvalidScheduleFormat},
-		{"same time", "19:00", "19:00", errScheduleEndsBeforeStart},
-		{"end 00:00 only", "", "00:00", errScheduleEndsBeforeStart},
-		{"overnight", "22:00", "02:00", errScheduleEndsBeforeStart},
+		{"start 24:00", "24:00", "", schedule.ErrInvalidScheduleFormat},
+		{"end 24:00", "", "24:00", schedule.ErrInvalidScheduleFormat},
+		{"start minute 60", "21:60", "", schedule.ErrInvalidScheduleFormat},
+		{"end minute 60", "", "21:60", schedule.ErrInvalidScheduleFormat},
+		{"start am/pm", "7pm", "", schedule.ErrInvalidScheduleFormat},
+		{"end am/pm", "", "7pm", schedule.ErrInvalidScheduleFormat},
+		{"start kanji", "19時", "", schedule.ErrInvalidScheduleFormat},
+		{"end kanji", "", "19時", schedule.ErrInvalidScheduleFormat},
+		{"start full-width", "１９：００", "", schedule.ErrInvalidScheduleFormat},
+		{"end full-width", "", "１９：００", schedule.ErrInvalidScheduleFormat},
+		{"format error wins over range", "abc", "00:00", schedule.ErrInvalidScheduleFormat},
+		{"same time", "19:00", "19:00", schedule.ErrScheduleEndsBeforeStart},
+		{"end 00:00 only", "", "00:00", schedule.ErrScheduleEndsBeforeStart},
+		{"overnight", "22:00", "02:00", schedule.ErrScheduleEndsBeforeStart},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

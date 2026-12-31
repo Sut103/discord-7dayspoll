@@ -5,7 +5,7 @@ AIエージェント向けの作業規約。製品に依存しない記述とす
 ## リポジトリ概要
 
 - Discordで日程調整用の投票を作成するBot。Go製、本体は `app/`
-- `app/bot`: 起動・コマンド登録・振り分け / `app/poll`: 投票の作成・終了 / `app/manage`: 管理処理
+- `app/bot`: 起動・コマンド登録・振り分け / `app/poll`: 投票の作成・終了 / `app/schedule`: 日付・時刻の計算 / `app/manage`: 管理処理
 - `infra/`: GCP向けTerraform。変更はIssueで明示された場合に限る
 - 検証コマンド: `cd app && go build ./... && go vet ./... && go test -race ./...`
 

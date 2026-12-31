@@ -1,6 +1,7 @@
 package poll
 
 import (
+	"7dayspoll/schedule"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -148,12 +149,12 @@ func createPoll(session pollSession, interaction *discordgo.Interaction, i18n I1
 	// duration to the time remaining before the event's start. The same
 	// eventStart is passed on to the event creation, so the two can never
 	// disagree on when the event starts.
-	eventStart := resolveEventStartTime(spec.scheduledStart, now)
+	eventStart := schedule.ResolveEventStartTime(spec.scheduledStart, now)
 	poll := &discordgo.Poll{
 		Question:         discordgo.PollMedia{Text: truncateRunes(spec.title, pollQuestionMaxLength)},
 		Answers:          answers,
 		AllowMultiselect: true,
-		Duration:         clampPollDurationToEvent(durationHours, eventStart, now),
+		Duration:         schedule.ClampPollDurationToEvent(durationHours, eventStart, now),
 	}
 	return postPollWithEvent(session, interaction, i18n, spec.title, poll, eventStart, spec.eventEnd)
 }

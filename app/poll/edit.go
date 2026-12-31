@@ -1,18 +1,13 @@
 package poll
 
 import (
+	"7dayspoll/schedule"
 	"errors"
-	"fmt"
 	"log"
 	"strings"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
-)
-
-const (
-	dateFieldMaxLength = len("MM/DD")
-	timeFieldMaxLength = len("HH:MM")
 )
 
 type scheduleInput struct {
@@ -25,11 +20,7 @@ func (s scheduleInput) specified() bool {
 	return strings.TrimSpace(s.date) != "" || strings.TrimSpace(s.startTime) != "" || strings.TrimSpace(s.endTime) != ""
 }
 
-var (
-	errInvalidScheduleFormat   = errors.New("invalid event date or time format")
-	errScheduleEndsBeforeStart = errors.New("event must end after it starts")
-	errScheduleStartsInPast    = errors.New("event must start in the future")
-)
+var errScheduleStartsInPast = errors.New("event must start in the future")
 
 func findScheduledEvent(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string, i18n I18n) (*discordgo.GuildScheduledEvent, string) {
 	events, err := linkedEvents(session, guildID, pollMessage, botUserID)
@@ -67,9 +58,9 @@ type scheduleCheck struct {
 func (c scheduleCheck) err() error {
 	switch {
 	case c.dateInvalid || c.startInvalid || c.endInvalid:
-		return errInvalidScheduleFormat
+		return schedule.ErrInvalidScheduleFormat
 	case c.endsBeforeStart:
-		return errScheduleEndsBeforeStart
+		return schedule.ErrScheduleEndsBeforeStart
 	case c.startsInPast:
 		return errScheduleStartsInPast
 	default:
@@ -105,22 +96,22 @@ func checkSchedule(event *discordgo.GuildScheduledEvent, input scheduleInput, no
 	var check scheduleCheck
 	currentStart, currentEnd := currentSchedule(event, now.Location())
 
-	day := midnight(currentStart)
+	day := schedule.Midnight(currentStart)
 	shiftDays := 0
 	if date := strings.TrimSpace(input.date); date != "" {
-		newDay, err := parseEventDate(date, now)
+		newDay, err := schedule.ParseEventDate(date, now)
 		if err != nil {
 			check.dateInvalid = true
 		} else {
-			shiftDays = daysBetween(day, newDay)
+			shiftDays = schedule.DaysBetween(day, newDay)
 			day = newDay
 		}
 	}
 
-	start, err := atClock(day, strings.TrimSpace(input.startTime), currentStart.AddDate(0, 0, shiftDays))
+	start, err := schedule.AtClock(day, strings.TrimSpace(input.startTime), currentStart.AddDate(0, 0, shiftDays))
 	check.startInvalid = err != nil
 	if endTime := strings.TrimSpace(input.endTime); endTime != "" {
-		resolved, err := atClock(day, endTime, time.Time{})
+		resolved, err := schedule.AtClock(day, endTime, time.Time{})
 		check.endInvalid = err != nil
 		check.end = &resolved
 	} else if currentEnd != nil {
@@ -138,46 +129,9 @@ func checkSchedule(event *discordgo.GuildScheduledEvent, input scheduleInput, no
 	return check
 }
 
-func midnight(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
-}
-
-func daysBetween(from, to time.Time) int {
-	fromDate := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC)
-	toDate := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, time.UTC)
-	return int(toDate.Sub(fromDate).Hours() / 24)
-}
-
-// Next year is also tried so that 02/29 resolves to the coming leap day.
-func parseEventDate(value string, now time.Time) (time.Time, error) {
-	today := midnight(now)
-	for _, year := range []int{now.Year(), now.Year() + 1} {
-		date, err := time.ParseInLocation("2006/01/02", fmt.Sprintf("%d/%s", year, value), now.Location())
-		if err == nil && !date.Before(today) {
-			return date, nil
-		}
-	}
-	return time.Time{}, errInvalidScheduleFormat
-}
-
-func atClock(day time.Time, value string, fallback time.Time) (time.Time, error) {
-	if value == "" {
-		return fallback, nil
-	}
-	clock, err := time.Parse("15:04", value)
-	if err != nil {
-		return time.Time{}, errInvalidScheduleFormat
-	}
-	return time.Date(day.Year(), day.Month(), day.Day(), clock.Hour(), clock.Minute(), 0, 0, day.Location()), nil
-}
-
-func onDayAt(day, clock time.Time) time.Time {
-	return time.Date(day.Year(), day.Month(), day.Day(), clock.Hour(), clock.Minute(), clock.Second(), 0, day.Location())
-}
-
 func scheduleRejection(err error, invalidFormat string, i18n I18n) string {
 	switch {
-	case errors.Is(err, errScheduleEndsBeforeStart):
+	case errors.Is(err, schedule.ErrScheduleEndsBeforeStart):
 		return i18n.PollEditInvalidRange
 	case errors.Is(err, errScheduleStartsInPast):
 		return i18n.PollEditStartInPast

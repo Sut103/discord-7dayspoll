@@ -1,6 +1,7 @@
 package poll
 
 import (
+	"7dayspoll/schedule"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -199,8 +200,8 @@ func TestNativePoll_Guild_HappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parsePollOptions returned unexpected error: %v", err)
 	}
-	wantEventStart := resolveEventStartTime(finalCandidateDay(opts.Start, opts.NumDays), now)
-	wantDuration := clampPollDurationToEvent(defaultDurationDays*24, wantEventStart, now)
+	wantEventStart := schedule.ResolveEventStartTime(schedule.FinalCandidateDay(opts.Start, opts.NumDays), now)
+	wantDuration := schedule.ClampPollDurationToEvent(defaultDurationDays*24, wantEventStart, now)
 
 	poll := postedPoll(t, fake)
 	if poll.Question.Text != "Team meetup" {
