@@ -33,7 +33,6 @@ func getEmojis() []string {
 		"5⃣",
 		"6⃣",
 		"7⃣",
-		"❌",
 	}
 }
 
@@ -48,11 +47,6 @@ func getChoices(i18n I18n, startDate time.Time, numDays int) []Choice {
 			Name:  fmt.Sprintf("%s (%s)", days[i].Format("01/02"), i18n.Weekdays[days[i].Weekday()]),
 		})
 	}
-	absence := Choice{
-		Emoji: emojis[7],
-		Name:  i18n.Absence,
-	}
-	choices = append(choices, absence)
 	return choices
 }
 

@@ -8,7 +8,6 @@ import (
 
 type I18n struct {
 	Weekdays                        []string
-	Absence                         string
 	DefaultTitle                    string
 	VotingPeriod                    string
 	PollMessage                     string
@@ -118,7 +117,6 @@ type I18n struct {
 var i18nByLocale = map[discordgo.Locale]I18n{
 	discordgo.EnglishUS: {
 		Weekdays:                        []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"},
-		Absence:                         "Absence",
 		DefaultTitle:                    "Poll",
 		VotingPeriod:                    "(🗳️Voting)",
 		PollMessage:                     "Poll message",
@@ -226,7 +224,6 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 	},
 	discordgo.Japanese: {
 		Weekdays:                        []string{"日", "月", "火", "水", "木", "金", "土"},
-		Absence:                         "欠席",
 		DefaultTitle:                    "投票",
 		VotingPeriod:                    "(🗳️投票期間中)",
 		PollMessage:                     "投票メッセージ",

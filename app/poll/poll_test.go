@@ -70,7 +70,6 @@ func TestGetEmojis(t *testing.T) {
 		"5⃣",
 		"6⃣",
 		"7⃣",
-		"❌",
 	}
 
 	got := getEmojis()
@@ -83,31 +82,19 @@ func TestGetEmojis(t *testing.T) {
 func TestGetChoices(t *testing.T) {
 	i18n := I18n{
 		Weekdays: []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"},
-		Absence:  "Absence",
 	}
 	start := time.Date(2024, time.March, 4, 0, 0, 0, 0, time.UTC)
 	numDays := 3
 
 	got := getChoices(i18n, start, numDays)
 
-	if len(got) != numDays+1 {
-		t.Fatalf("getChoices returned %d choices, want %d (numDays+1)", len(got), numDays+1)
-	}
-
-	wantDayChoices := []Choice{
+	want := []Choice{
 		{Emoji: "1⃣", Name: "03/04 (Mon)"},
 		{Emoji: "2⃣", Name: "03/05 (Tue)"},
 		{Emoji: "3⃣", Name: "03/06 (Wed)"},
 	}
-	for i, want := range wantDayChoices {
-		if got[i] != want {
-			t.Errorf("choice[%d] = %+v, want %+v", i, got[i], want)
-		}
-	}
-
-	wantAbsence := Choice{Emoji: "❌", Name: "Absence"}
-	if last := got[len(got)-1]; last != wantAbsence {
-		t.Errorf("last choice (absence) = %+v, want %+v", last, wantAbsence)
+	if !slices.Equal(got, want) {
+		t.Errorf("getChoices() = %+v, want %+v", got, want)
 	}
 }
 

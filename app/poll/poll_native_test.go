@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +76,61 @@ func postedPoll(t *testing.T, fake *fakePollSession) discordgo.Poll {
 		t.Fatalf("poll follow-up body %s has no poll", encoded)
 	}
 	return *body.Poll
+}
+
+func TestPollCreation_OffersOnlyConsecutiveDates(t *testing.T) {
+	english := []string{"06/20 (Fri)", "06/21 (Sat)", "06/22 (Sun)", "06/23 (Mon)", "06/24 (Tue)", "06/25 (Wed)", "06/26 (Thu)"}
+	japanese := []string{"06/20 (金)", "06/21 (土)", "06/22 (日)", "06/23 (月)", "06/24 (火)", "06/25 (水)", "06/26 (木)"}
+	emojis := []string{"1⃣", "2⃣", "3⃣", "4⃣", "5⃣", "6⃣", "7⃣"}
+	routes := []struct {
+		name   string
+		create func(t *testing.T, fake *fakePollSession, locale discordgo.Locale, days int) error
+	}{
+		{"/poll", func(t *testing.T, fake *fakePollSession, locale discordgo.Locale, days int) error {
+			interaction := newGuildInteraction(locale, stringOption("start-date", "06/20"), intOption("days", int64(days)))
+			return nativePoll(fake, interaction, pollNow(t))
+		}},
+		{"Create Poll", func(t *testing.T, fake *fakePollSession, locale discordgo.Locale, days int) error {
+			submission := createFormSubmission(t, locale, map[string]string{"start-date": "06/20", "days": strconv.Itoa(days)})
+			return handleCreateModal(fake, submission, pollNow(t))
+		}},
+	}
+
+	for _, route := range routes {
+		for _, tt := range []struct {
+			locale discordgo.Locale
+			names  []string
+		}{
+			{discordgo.Japanese, japanese},
+			{discordgo.EnglishUS, english},
+			{discordgo.French, english},
+		} {
+			for days := minNumDays; days <= maxNumDays; days++ {
+				t.Run(fmt.Sprintf("%s/%s/%d days", route.name, tt.locale, days), func(t *testing.T) {
+					fake := newGuildPollSession()
+
+					if err := route.create(t, fake, tt.locale, days); err != nil {
+						t.Fatalf("creating the poll returned unexpected error: %v", err)
+					}
+
+					poll := postedPoll(t, fake)
+					var got, want []Choice
+					for _, answer := range poll.Answers {
+						got = append(got, Choice{Emoji: answer.Media.Emoji.Name, Name: answer.Media.Text})
+					}
+					for i := range days {
+						want = append(want, Choice{Emoji: emojis[i], Name: tt.names[i]})
+					}
+					if !slices.Equal(got, want) {
+						t.Errorf("answers = %+v, want %+v", got, want)
+					}
+					if !poll.AllowMultiselect {
+						t.Error("AllowMultiselect = false, want true")
+					}
+				})
+			}
+		}
+	}
 }
 
 func TestNativePoll_InteractionRespondError(t *testing.T) {

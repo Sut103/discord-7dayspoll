@@ -307,6 +307,7 @@ func TestScheduleNotice_NotPostedWhenNothingIsSet(t *testing.T) {
 		fake   func(fake *fakePollSession)
 	}{
 		{name: "no votes", poll: newResultPoll()},
+		{name: "no votes on date-only choices", poll: newDateOnlyResultPoll(GetI18n(discordgo.Japanese))},
 		{name: "only absence", poll: newResultPoll(0, 0, 0, 3)},
 		{name: "all top days have passed", poll: newResultPoll(0, 3, 1, 0), now: tokyoDate(t, time.September, 4, 0, 0, 0)},
 		{name: "start cannot be kept before end", poll: newResultPoll(0, 3, 1, 0), now: tokyoDate(t, time.September, 3, 23, 59, 30)},
