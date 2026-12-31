@@ -53,14 +53,18 @@ func CreateFromMessage(session pollSession, interaction *discordgo.Interaction) 
 	if rejected, err := rejectOutsideGuild(session, interaction, i18n); rejected {
 		return err
 	}
-	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
+	return session.InteractionRespond(interaction, createModalResponse(i18n, createModalCustomID, nil))
+}
+
+func createModalResponse(i18n I18n, customID string, values map[string]string) *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseModal,
 		Data: &discordgo.InteractionResponseData{
-			CustomID:   createModalCustomID,
+			CustomID:   customID,
 			Title:      i18n.PollCreateModalTitle,
-			Components: createModalInputs(i18n, nil),
+			Components: createModalInputs(i18n, values),
 		},
-	})
+	}
 }
 
 var createFieldMaxLengths = map[string]int{

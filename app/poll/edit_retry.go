@@ -122,14 +122,8 @@ func reopenEditForm(session pollSession, interaction *discordgo.Interaction, key
 			voiceDescription = i18n.PollEditVoiceChannelReselect
 		}
 	}
-	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseModal,
-		Data: &discordgo.InteractionResponseData{
-			CustomID:   editCustomIDPrefix + editFormKey(messageID, shownDigests) + ":" + reopenedFormNonce(),
-			Title:      i18n.PollEditModalTitle,
-			Components: editModalInputs(i18n, values, voiceDescription),
-		},
-	})
+	customID := editCustomIDPrefix + editFormKey(messageID, shownDigests) + ":" + reopenedFormNonce()
+	return session.InteractionRespond(interaction, editModalResponse(i18n, customID, values, voiceDescription))
 }
 
 func fitsEditForm(values map[string]string) bool {

@@ -162,14 +162,18 @@ func editFromMessage(session pollSession, interaction *discordgo.Interaction, bo
 	}
 	description, _ := splitEventDescription(event.Description, buildMessageURL(interaction.GuildID, message.ChannelID, message.ID))
 	shown := shownModalValues(description, event, location, shownVoiceChannel(session, interaction, event, voiceCheckDeadline))
-	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
+	return session.InteractionRespond(interaction, editModalResponse(i18n, editModalCustomID(message.ID, shown), shown, voiceChannelDescription(i18n, event)))
+}
+
+func editModalResponse(i18n I18n, customID string, shown map[string]string, voiceChannelDescription string) *discordgo.InteractionResponse {
+	return &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseModal,
 		Data: &discordgo.InteractionResponseData{
-			CustomID:   editModalCustomID(message.ID, shown),
+			CustomID:   customID,
 			Title:      i18n.PollEditModalTitle,
-			Components: editModalInputs(i18n, shown, voiceChannelDescription(i18n, event)),
+			Components: editModalInputs(i18n, shown, voiceChannelDescription),
 		},
-	})
+	}
 }
 
 func EditFromSlash(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
