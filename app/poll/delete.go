@@ -58,7 +58,7 @@ func deletePollEvent(session pollSession, guildID string, pollMessage *discordgo
 	}
 
 	deletion, err := deleteEvents(session, guildID, events)
-	eventFailed, linkFailed := finishEventDeletion(session, guildID, pollMessage, botUserID, deletion, err)
+	eventFailed, linkFailed := deleteLinksAfterEventDeletion(session, guildID, pollMessage, botUserID, deletion, err)
 	return eventDeletionResult{eventFailed: eventFailed, linkFailed: linkFailed, events: deletion.canceled}
 }
 
@@ -83,11 +83,11 @@ func deletePollWithEvent(session pollSession, guildID string, pollMessage *disco
 	}
 
 	deletion, err := deleteLinkedEvents(session, guildID, pollMessage, botUserID)
-	eventFailed, linkFailed := finishEventDeletion(session, guildID, pollMessage, botUserID, deletion, err)
+	eventFailed, linkFailed := deleteLinksAfterEventDeletion(session, guildID, pollMessage, botUserID, deletion, err)
 	return deletionResult{pollDeleted: true, eventFailed: eventFailed, linkFailed: linkFailed, events: deletion.canceled}
 }
 
-func finishEventDeletion(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string, deletion eventDeletion, deletionErr error) (eventFailed, linkFailed bool) {
+func deleteLinksAfterEventDeletion(session pollSession, guildID string, pollMessage *discordgo.Message, botUserID string, deletion eventDeletion, deletionErr error) (eventFailed, linkFailed bool) {
 	if deletionErr != nil {
 		log.Println("Failed to delete the poll's scheduled event:", deletionErr)
 	}
