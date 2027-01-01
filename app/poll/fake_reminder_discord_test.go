@@ -21,6 +21,7 @@ const (
 	reminderNonceTTL         = 3 * time.Minute
 	reminderTestChannelID    = "111111111111111111"
 	reminderTestOtherChannel = "111111111111111112"
+	reminderTestPollTitle    = "Team dinner @everyone @here <@&999999999999999999> <@888888888888888888>"
 )
 
 type sentReminder struct {
@@ -126,7 +127,7 @@ func (d *reminderDiscord) addPollMessage(channelID string, open time.Duration) *
 			OriginalResponseMessageID: link.ID,
 		},
 		Poll: &discordgo.Poll{
-			Question: discordgo.PollMedia{Text: "Team dinner @everyone <@&999999999999999999> <@888888888888888888>"},
+			Question: discordgo.PollMedia{Text: reminderTestPollTitle},
 			Expiry:   &expiry,
 			Results:  &discordgo.PollResults{},
 		},

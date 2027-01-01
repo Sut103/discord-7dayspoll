@@ -76,7 +76,7 @@ A poll normally closes when its duration runs out. To close it sooner, either:
 Only the member who created the poll, or a member with the "Manage Messages" permission, can end it. `/poll-end` only accepts a message in the channel you run it from.
 
 ### Reminder before a poll ends
-One day (24 hours) before a poll ends, the bot replies to the poll in its channel with a reminder that voting closes soon, asking anyone who has not voted yet to vote. The reminder is posted within an hour of that point and shows when the poll ends, in each viewer's own time zone. It is written in Japanese if the poll's creator uses Discord in Japanese, and in English otherwise. The reminder never notifies anyone through mentions.
+One day (24 hours) before a poll ends, the bot replies to the poll in its channel with a reminder that shows the poll's title and when the poll ends. The reminder is posted within an hour of that point, and the end date and time are shown in each viewer's own time zone. It is written in Japanese if the poll's creator uses Discord in Japanese, and in English otherwise. The reminder never notifies anyone through mentions.
 
 Each poll gets one reminder. If it cannot be posted on time (for example, because the bot was offline or cannot send messages in the channel), it is posted within an hour of the bot being able to post again, as long as the poll is still open. To post it, the bot needs the **View Channel**, **Send Messages**, and **Read Message History** permissions in the poll's channel, all of which the invitation link above includes.
 
