@@ -14,25 +14,30 @@ import (
 
 func localeDefinitionProblems(definitions map[discordgo.Locale]I18n) []string {
 	var problems []string
-	locales := slices.Sorted(maps.Keys(definitions))
-	for i, locale := range locales {
-		i18n := definitions[locale]
+	codes := make([]string, 0, len(definitions))
+	for locale := range definitions {
+		codes = append(codes, string(locale))
+	}
+	slices.Sort(codes)
+	for i, code := range codes {
+		i18n := definitions[discordgo.Locale(code)]
 		v := reflect.ValueOf(i18n)
 		for f := 0; f < v.NumField(); f++ {
 			for _, problem := range unfilledProblems(v.Type().Field(f).Name, v.Field(f)) {
-				problems = append(problems, fmt.Sprintf("%s: %s", locale, problem))
+				problems = append(problems, fmt.Sprintf("%s: %s", code, problem))
 			}
 		}
 		if n := len(i18n.Weekdays); n != 0 && n != 7 {
-			problems = append(problems, fmt.Sprintf("%s: Weekdays has %d elements, want 7 (indexed by time.Weekday)", locale, n))
+			problems = append(problems, fmt.Sprintf("%s: Weekdays has %d elements, want 7 (indexed by time.Weekday)", code, n))
 		}
 		if _, err := time.LoadLocation(i18n.TimeZone); err != nil {
-			problems = append(problems, fmt.Sprintf("%s: TimeZone %q cannot be loaded", locale, i18n.TimeZone))
+			problems = append(problems, fmt.Sprintf("%s: TimeZone %q cannot be loaded", code, i18n.TimeZone))
 		}
-		for _, other := range locales[i+1:] {
-			if votingPrefixesOverlap(i18n.VotingPeriod, definitions[other].VotingPeriod) {
+		for _, otherCode := range codes[i+1:] {
+			other := definitions[discordgo.Locale(otherCode)]
+			if votingPrefixesOverlap(i18n.VotingPeriod, other.VotingPeriod) {
 				problems = append(problems, fmt.Sprintf("%s: VotingPeriod %q overlaps %q of %s, so an event name does not identify its locale",
-					locale, i18n.VotingPeriod, definitions[other].VotingPeriod, other))
+					code, i18n.VotingPeriod, other.VotingPeriod, otherCode))
 			}
 		}
 	}
