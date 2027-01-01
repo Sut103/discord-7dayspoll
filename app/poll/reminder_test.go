@@ -127,15 +127,15 @@ func TestReminder_Content(t *testing.T) {
 	}{
 		{
 			"japanese", GetI18n(discordgo.Japanese),
-			"この投票の締め切りが近づいています。締め切り: <t:%d:f>\nまだ投票していない方は、締め切りまでに投票をお願いします。",
+			"投票「" + reminderTestPollTitle + "」の締め切り: <t:%d:f>",
 		},
 		{
 			"english", GetI18n(discordgo.EnglishUS),
-			"This poll is closing soon. Voting ends on <t:%d:f>.\nIf you haven't voted yet, please cast your vote before then.",
+			"Voting deadline for the poll \"" + reminderTestPollTitle + "\": <t:%d:f>",
 		},
 		{
 			"another language", GetI18n(discordgo.French),
-			"This poll is closing soon. Voting ends on <t:%d:f>.\nIf you haven't voted yet, please cast your vote before then.",
+			"Voting deadline for the poll \"" + reminderTestPollTitle + "\": <t:%d:f>",
 		},
 	}
 	for _, tt := range tests {
@@ -556,6 +556,22 @@ func TestReminder_NotRepeatedAfterRestart(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestReminder_NotRepeatedForAPollThatGotTheEarlierWording(t *testing.T) {
+	reminderTest(t, func(t *testing.T, discord *reminderDiscord) {
+		poll := discord.addPoll(reminderTestChannelID, 72*time.Hour)
+		time.Sleep(49 * time.Hour)
+		discord.addMessage(reminderTestChannelID, &discordgo.Message{
+			Type:             discordgo.MessageTypeReply,
+			MessageReference: &discordgo.MessageReference{ChannelID: reminderTestChannelID, MessageID: poll.ID},
+			Content: fmt.Sprintf("This poll is closing soon. Voting ends on <t:%d:f>.\n"+
+				"If you haven't voted yet, please cast your vote before then.", poll.Poll.Expiry.Unix()),
+		})
+		startBot(t, discord)
+		time.Sleep(time.Hour)
+		assertNoReminder(t, discord)
+	})
 }
 
 func TestReminder_NotRepeatedWhenTheOutcomeOfPostingIsUnknown(t *testing.T) {
