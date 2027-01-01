@@ -214,6 +214,21 @@ func TestEditForm_FetchesResultsMissingFromTheMenuTarget(t *testing.T) {
 
 		assertEphemeralRejection(t, fake, GetI18n(p.locale).PollTargetNotFound)
 	})
+
+	t.Run("not for another member", func(t *testing.T) {
+		p := newEndedPoll(t)
+		fake := p.session()
+		interaction := withEditMessageCommandData(inGuild(newBystanderInteraction()), withoutResults(p))
+
+		if err := handleCommand(fake, interaction, testBotUser, p.now); err != nil {
+			t.Fatalf("handleCommand returned unexpected error: %v", err)
+		}
+
+		if len(fake.calls) != 1 {
+			t.Errorf("calls = %v, want only the response", fake.calls)
+		}
+		assertEphemeralRejection(t, fake, GetI18n(discordgo.EnglishUS).PollEditNoPermission)
+	})
 }
 
 func TestEditAfterEnd_ChangedDateIsFinal(t *testing.T) {
