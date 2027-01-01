@@ -1,0 +1,84 @@
+{%- if page.lang == 'ja' -%}
+{%- assign d_apps = 'アプリ' -%}
+{%- assign d_create = '投票を作成' -%}
+{%- assign d_end = '投票を終了' -%}
+{%- assign d_edit = 'イベントを編集' -%}
+{%- assign d_cancel = 'イベントを中止' -%}
+{%- assign d_voters = '投票者を表示' -%}
+{%- assign d_title_label = '投票のタイトル' -%}
+{%- assign d_title_ph = '例: 定例会' -%}
+{%- assign d_date_label = '候補の初日（MM/DD）' -%}
+{%- assign d_date_ph = '例: 08/31' -%}
+{%- assign d_days_label = '候補の日数' -%}
+{%- assign d_days_ph = '例: 3' -%}
+{%- assign d_dur_label = '投票の受付日数' -%}
+{%- assign d_dur_ph = '例: 3' -%}
+{%- assign d_time_label = 'イベントの開始・終了時刻（HH:MM-HH:MM）' -%}
+{%- assign d_time_ph = '例: 19:00-21:00' -%}
+{%- assign d_submit = '送信' -%}
+{%- else -%}
+{%- assign d_apps = 'Apps' -%}
+{%- assign d_create = 'Create Poll' -%}
+{%- assign d_end = 'End Poll' -%}
+{%- assign d_edit = 'Edit Event' -%}
+{%- assign d_cancel = 'Cancel Event' -%}
+{%- assign d_voters = 'View Voters' -%}
+{%- assign d_title_label = 'Poll title' -%}
+{%- assign d_title_ph = 'e.g. Team meetup' -%}
+{%- assign d_date_label = 'First date option (MM/DD)' -%}
+{%- assign d_date_ph = 'e.g. 08/31' -%}
+{%- assign d_days_label = 'Number of date options' -%}
+{%- assign d_days_ph = 'e.g. 3' -%}
+{%- assign d_dur_label = 'Days the poll stays open' -%}
+{%- assign d_dur_ph = 'e.g. 3' -%}
+{%- assign d_time_label = 'Event start and end time (HH:MM-HH:MM)' -%}
+{%- assign d_time_ph = 'e.g. 19:00-21:00' -%}
+{%- assign d_submit = 'Submit' -%}
+{%- endif -%}
+<figure class="ui-diagram" aria-hidden="true">
+<div class="ui-flow">
+<div class="ui-menu-stack">
+<div class="ui-menu">
+<div class="ui-menu-item ui-menu-active"><span>{{ d_apps }}</span><span class="ui-arrow-r">&#9656;</span></div>
+</div>
+<div class="ui-menu ui-submenu">
+<div class="ui-menu-item ui-menu-selected">{{ d_create }}</div>
+<div class="ui-menu-item ui-menu-muted">{{ d_end }}</div>
+<div class="ui-menu-item ui-menu-muted">{{ d_edit }}</div>
+<div class="ui-menu-item ui-menu-muted">{{ d_cancel }}</div>
+<div class="ui-menu-item ui-menu-muted">{{ d_voters }}</div>
+</div>
+</div>
+<div class="ui-step-arrow"></div>
+<div class="ui-modal">
+<div class="ui-modal-head">{{ d_create }}</div>
+<div class="ui-modal-body">
+<div class="ui-field">
+<div class="ui-label">{{ d_title_label }}</div>
+<div class="ui-input">{{ d_title_ph }}</div>
+</div>
+<div class="ui-field">
+<div class="ui-label">{{ d_date_label }}</div>
+<div class="ui-input">{{ d_date_ph }}</div>
+</div>
+<div class="ui-field-row">
+<div class="ui-field">
+<div class="ui-label">{{ d_days_label }}</div>
+<div class="ui-input">{{ d_days_ph }}</div>
+</div>
+<div class="ui-field">
+<div class="ui-label">{{ d_dur_label }}</div>
+<div class="ui-input">{{ d_dur_ph }}</div>
+</div>
+</div>
+<div class="ui-field">
+<div class="ui-label">{{ d_time_label }}</div>
+<div class="ui-input">{{ d_time_ph }}</div>
+</div>
+</div>
+<div class="ui-modal-foot">
+<span class="ui-btn ui-btn-primary">{{ d_submit }}</span>
+</div>
+</div>
+</div>
+</figure>

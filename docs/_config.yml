@@ -1,0 +1,8 @@
+title: 7DaysPoll
+baseurl: /discord-7dayspoll
+lang: en
+markdown: kramdown
+kramdown:
+  input: GFM
+  auto_ids: true
+  smart_quotes: apos,apos,quot,quot
