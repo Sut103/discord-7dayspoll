@@ -94,15 +94,30 @@ func showVoters(session pollSession, interaction *discordgo.Interaction, message
 	}); err != nil {
 		return err
 	}
+	var sentIDs []string
 	for _, content := range messages[1:] {
-		if _, err := session.FollowupMessageCreate(interaction, true, &discordgo.WebhookParams{
+		message, err := session.FollowupMessageCreate(interaction, true, &discordgo.WebhookParams{
 			Content:         content,
 			Flags:           discordgo.MessageFlagsEphemeral,
 			AllowedMentions: &discordgo.MessageAllowedMentions{},
-		}); err != nil {
+		})
+		if err != nil {
 			log.Println("Failed to show the rest of the poll's voters:", err)
+			withdrawFollowups(session, interaction, sentIDs, i18n.PollVotersFailed)
 			return editResponse(session, interaction, i18n.PollVotersFailed)
+		}
+		// discordgo returns (nil, nil) when the response body is null.
+		if message != nil {
+			sentIDs = append(sentIDs, message.ID)
 		}
 	}
 	return nil
+}
+
+func withdrawFollowups(session pollSession, interaction *discordgo.Interaction, messageIDs []string, content string) {
+	for _, messageID := range messageIDs {
+		if _, err := session.FollowupMessageEdit(interaction, messageID, &discordgo.WebhookEdit{Content: &content}); err != nil {
+			log.Println("Failed to withdraw a part of the poll's voter list:", err)
+		}
+	}
 }
