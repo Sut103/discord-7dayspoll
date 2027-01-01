@@ -21,6 +21,7 @@ The bot can create polls with 2-7 potential dates starting from a specified date
 - Customizable poll duration (1-32 days)
 - Automatically creates a guild scheduled event linked to the poll
 - End a poll early, before its duration is up
+- Post a reminder in the channel one day before a poll ends
 - Set the linked event's date and time to the most-voted day after the poll ends, and announce it in the channel
 - Cancel an event: delete the poll and its event, or delete only the linked event after the poll ends, and announce it in the channel
 - Edit the linked event's description, location (a voice channel or text), and date and time
@@ -73,6 +74,17 @@ A poll normally closes when its duration runs out. To close it sooner, either:
 - Run `/poll-end message:[link or ID]` — start typing and this bot's unfinished polls in the current channel are offered as suggestions, so you rarely need to paste anything
 
 Only the member who created the poll, or a member with the "Manage Messages" permission, can end it. `/poll-end` only accepts a message in the channel you run it from.
+
+### Reminder before a poll ends
+One day (24 hours) before a poll ends, the bot replies to the poll in its channel with a reminder that voting closes soon, asking anyone who has not voted yet to vote. The reminder is posted within an hour of that point and shows when the poll ends, in each viewer's own time zone. It is written in Japanese if the poll's creator uses Discord in Japanese, and in English otherwise. The reminder never notifies anyone through mentions.
+
+Each poll gets one reminder. If it cannot be posted on time (for example, because the bot was offline or cannot send messages in the channel), it is posted within an hour of the bot being able to post again, as long as the poll is still open. To post it, the bot needs the **View Channel**, **Send Messages**, and **Read Message History** permissions in the poll's channel, all of which the invitation link above includes.
+
+No reminder is posted in the following cases:
+
+- The poll is open for 24 hours or less, either because its duration is 1 day or because it was shortened to end before an event that starts soon
+- The poll has already ended, for example because it was ended early, or was canceled
+- The poll has no linked event, the linked event has already started, or the voting prefix ("(🗳️Voting)" or "(🗳️投票期間中)") or the link to the poll was removed from the event
 
 ### After a poll ends
 When a poll ends, whether its duration runs out or it is ended early, the bot sets the date and time of the linked scheduled event to match the results. It moves the event to the day with the most votes, keeping the event's start and end times, and removes the voting prefix ("(🗳️Voting)" or "(🗳️投票期間中)") from the event's name. If the start time on that day has already passed, the event starts one minute after it is set. If several days tie for the most votes, the earliest of them that has not passed yet is chosen. If the bot was offline when the poll ended, it sets the event the next time it starts.

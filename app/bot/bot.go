@@ -3,6 +3,7 @@ package bot
 import (
 	"7dayspoll/manage"
 	"7dayspoll/poll"
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -136,6 +137,16 @@ func messageCreateHandler(s *discordgo.Session, m *discordgo.MessageCreate) {
 	}
 }
 
+func joinedGuildIDs(state *discordgo.State) []string {
+	state.RLock()
+	defer state.RUnlock()
+	return readyGuildIDs(&state.Ready)
+}
+
+func runReminders(ctx context.Context, s *discordgo.Session) {
+	poll.RunReminders(ctx, s, func() []string { return joinedGuildIDs(s.State) }, s.State.User.ID)
+}
+
 func (b *Bot) Run() error {
 	s, err := discordgo.New(fmt.Sprintf("%s %s", "Bot", b.token))
 	if err != nil {
@@ -152,6 +163,10 @@ func (b *Bot) Run() error {
 	defer s.Close()
 
 	manage.Register(s, s.State.User.ID)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go runReminders(ctx, s)
 
 	log.Println("=====start=====")
 	signalChan := make(chan os.Signal, 1)
