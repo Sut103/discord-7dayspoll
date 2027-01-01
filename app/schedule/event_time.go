@@ -34,11 +34,15 @@ func ResolveEventStartTime(scheduledStart, now time.Time) time.Time {
 }
 
 func ResolveCorrectedEventTimes(confirmedDay, currentStart time.Time, currentEnd *time.Time, now time.Time) (time.Time, time.Time) {
-	location := confirmedDay.Location()
-	start := ResolveEventStartTime(onDayAt(confirmedDay, currentStart.In(location)), now)
-	end := EndOfDay(confirmedDay)
-	if currentEnd != nil {
-		end = onDayAt(confirmedDay, currentEnd.In(location))
+	start, end := EventTimesOnDay(confirmedDay, currentStart, currentEnd)
+	return ResolveEventStartTime(start, now), end
+}
+
+func EventTimesOnDay(day, currentStart time.Time, currentEnd *time.Time) (time.Time, time.Time) {
+	location := day.Location()
+	start := onDayAt(day, currentStart.In(location))
+	if currentEnd == nil {
+		return start, EndOfDay(day)
 	}
-	return start, end
+	return start, onDayAt(day, currentEnd.In(location))
 }

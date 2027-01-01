@@ -75,19 +75,23 @@ func TestPollEdit_StartTimePassingWhileThePollIsFetched(t *testing.T) {
 	})
 }
 
-func TestEditEvent_VoiceChannelLookupDeadlineStartsAtTheCommand(t *testing.T) {
+func TestEditEvent_VoiceChannelLookupDeadlineStartsAtTheInteraction(t *testing.T) {
 	tests := []struct {
-		name       string
-		latency    time.Duration
-		wantLookup bool
+		name         string
+		interaction  interactionBuilder
+		slowEndpoint func(channelID string) string
+		latency      time.Duration
+		wantLookup   bool
 	}{
-		{"fetching the event leaves time for the lookup", time.Second, true},
-		{"fetching the event uses up the time for the lookup", 2 * time.Second, false},
+		{"fetching the event leaves time for the lookup", messageCommand("Edit Event"), guildEventsEndpoint, time.Second, true},
+		{"fetching the event uses up the time for the lookup", messageCommand("Edit Event"), guildEventsEndpoint, 2 * time.Second, false},
+		{"fetching the button's poll leaves time for the lookup", button(openEditButtonID), openPollEndpoint, time.Second, true},
+		{"fetching the button's poll uses up the time for the lookup", button(openEditButtonID), openPollEndpoint, 2 * time.Second, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				calls := handleSlowly(t, messageCommand("Edit Event"), guildEventsEndpoint, tt.latency, func(d *fakeDiscord) {
+				calls := handleSlowly(t, tt.interaction, tt.slowEndpoint, tt.latency, func(d *fakeDiscord) {
 					event := votingEvent(d.channelID, testOpenPollID, testOpenEventID)
 					event.Description = testI18n.PollMessage + ": " + event.EntityMetadata.Location
 					event.EntityType = discordgo.GuildScheduledEventEntityTypeVoice

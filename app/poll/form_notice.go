@@ -77,7 +77,7 @@ func (n formNotice) render() (noticeMessage, bool) {
 	message := noticeMessage{
 		content:    strings.Join(lines, "\n"),
 		embeds:     embeds,
-		components: retryButtonRow(n.buttonLabel, n.buttonID, false),
+		components: buttonRow(n.buttonLabel, n.buttonID, false),
 	}
 	return message, message.withinDiscordLimits(n.buttonLabel, n.buttonID)
 }
@@ -122,7 +122,7 @@ func (m noticeMessage) ephemeralResponse() *discordgo.InteractionResponse {
 func retiredNotice(content, retryID string, i18n I18n) *discordgo.WebhookEdit {
 	components := []discordgo.MessageComponent{}
 	if retryID != "" {
-		components = retryButtonRow(i18n.PollFormRetryButton, retryID, true)
+		components = buttonRow(i18n.PollFormRetryButton, retryID, true)
 	}
 	return &discordgo.WebhookEdit{Content: &content, Components: &components}
 }
@@ -142,7 +142,7 @@ func retireNoticeMessage(session pollSession, interaction *discordgo.Interaction
 	}
 }
 
-func retryButtonRow(label, customID string, disabled bool) []discordgo.MessageComponent {
+func buttonRow(label, customID string, disabled bool) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{
 		discordgo.ActionsRow{
 			Components: []discordgo.MessageComponent{

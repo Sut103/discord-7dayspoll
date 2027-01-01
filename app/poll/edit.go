@@ -68,6 +68,22 @@ func (c scheduleCheck) err() error {
 	}
 }
 
+// Until the correction moves the event, its times are judged and reported as they will be after the
+// move. A kept start that has passed there is fine as long as the correction can delay it.
+func (c scheduleCheck) afterMove(correction *eventCorrection, startEntered bool, now time.Time) scheduleCheck {
+	if c.startInvalid {
+		return c
+	}
+	move := correction.move(c.start, c.end, now)
+	impossible := !c.endInvalid && !move.possible()
+	c.endsBeforeStart = c.endsBeforeStart || !c.endInvalid && !move.undelayedStart.Before(move.end)
+	c.startsInPast = !move.undelayedStart.After(now) && (startEntered || impossible)
+	c.start = move.start.In(now.Location())
+	end := move.end.In(now.Location())
+	c.end = &end
+	return c
+}
+
 func (c scheduleCheck) formReasons(i18n I18n) []string {
 	var reasons []string
 	for _, problem := range []struct {
