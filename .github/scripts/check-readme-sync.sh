@@ -2,13 +2,14 @@
 set -euo pipefail
 
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
-  echo "usage: $0 <english-readme> <japanese-readme> [changed-files-list]" >&2
+  echo "usage: $0 <english-file> <japanese-file> [changed-files-list]" >&2
   exit 2
 fi
 
 en=$1
 ja=$2
 changed_list=${3-}
+site=https://sut103.github.io/discord-7dayspoll
 
 if [ -n "$changed_list" ] && [ ! -f "$changed_list" ]; then
   echo "file not found: $changed_list" >&2
@@ -32,8 +33,9 @@ heading_levels() {
   ' "$1"
 }
 
+# Each version links to the published site pages in its own language.
 urls() {
-  grep -oE "https?://[^][:space:])>\"'<\`]+" "$1" || true
+  { grep -oE "https?://[^][:space:])>\"'<\`]+" "$1" || true; } | sed "s|^$site/$2/|$site/<lang>/|"
 }
 
 if [ -n "$changed_list" ]; then
@@ -50,7 +52,7 @@ fi
 
 for f in "$en" "$ja"; do
   if [ ! -f "$f" ]; then
-    warn "$f" "$f not found. Both README versions must exist."
+    warn "$f" "$f not found. Both language versions must exist."
     exit 0
   fi
 done
@@ -69,10 +71,10 @@ if [ "$en_levels" != "$ja_levels" ]; then
   warn "$ja" "Heading structure differs from $en: first mismatch at heading #$mismatch ($en has $en_count headings, $ja has $ja_count)."
 fi
 
-if [ "$(urls "$en")" != "$(urls "$ja")" ]; then
+if [ "$(urls "$en" en)" != "$(urls "$ja" ja)" ]; then
   warn "$ja" "URLs differ from $en. Keep the same URLs in the same order in both versions."
 fi
 
 if [ "$warnings" -eq 0 ]; then
-  echo "README versions are in sync."
+  echo "$en and $ja are in sync."
 fi
