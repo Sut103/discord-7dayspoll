@@ -117,6 +117,15 @@ urls_in_docs "[Guide]($site/en/) $site/en/#bot-permissions <$site/en/page.html>"
   "[ガイド]($site/ja/) $site/ja/#bot-permissions <$site/ja/page.html>"
 check "site URLs of each language pass" no_warnings
 
+urls_in_docs "$site/en $site/en#vote" "$site/ja $site/ja#vote"
+check "site URLs without a trailing slash pass" no_warnings
+
+urls_in_docs "$site/english/" "$site/japanese/"
+check "site paths that only start with a language differ" warns_only "$ja" "URLs differ"
+
+urls_in_docs "https://sut103xgithub.io/discord-7dayspoll/en/" "$site/ja/"
+check "similar host name differs" warns_only "$ja" "URLs differ"
+
 urls_in_docs "$site/ja/" "$site/ja/"
 check "English version points to the Japanese page" warns_only "$ja" "URLs differ"
 
