@@ -35,7 +35,7 @@ heading_levels() {
 
 # Each version links to the published site pages in its own language.
 urls() {
-  { grep -oE "https?://[^][:space:])>\"'<\`]+" "$1" || true; } | sed "s|^$site/$2/|$site/<lang>/|"
+  { grep -oE "https?://[^][:space:])>\"'<\`]+" "$1" || true; } | sed -E "s,^${site//./\\.}/$2([/?#]|\$),$site/<lang>\1,"
 }
 
 if [ -n "$changed_list" ]; then
