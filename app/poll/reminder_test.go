@@ -787,7 +787,7 @@ func TestReminder_LinkToAnotherGuildsPoll(t *testing.T) {
 
 			reminder := assertOneReminderFor(t, discord, poll)
 			assertPostedWithinAnHourOf(t, reminder, poll.Poll.Expiry.Add(-oneDayBefore))
-			if want := fmt.Sprintf(i18nByLocale[discordgo.EnglishUS].PollReminder, discordTimestamp(*poll.Poll.Expiry, "f")); reminder.Content != want {
+			if want := fmt.Sprintf(i18nByLocale[discordgo.EnglishUS].PollReminder, reminderTestPollTitle, discordTimestamp(*poll.Poll.Expiry, "f")); reminder.Content != want {
 				t.Errorf("reminder = %q, want the poll's own language %q", reminder.Content, want)
 			}
 		})
