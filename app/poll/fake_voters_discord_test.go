@@ -143,6 +143,15 @@ func (d *votersDiscord) RoundTrip(request *http.Request) (*http.Response, error)
 		})
 	case request.Method == http.MethodPost && path == "webhooks/"+votersTestApplicationID+"/"+votersTestToken:
 		return d.show(request, func(message shownMessage) { d.shown = append(d.shown, message) })
+	case request.Method == http.MethodPatch && strings.HasPrefix(path, "webhooks/"+votersTestApplicationID+"/"+votersTestToken+"/messages/"):
+		index, err := strconv.Atoi(parts[4])
+		if err != nil || index < 1 || index >= len(d.shown) {
+			return unknownMessageResponse(), nil
+		}
+		return d.show(request, func(message shownMessage) {
+			message.ephemeral = d.shown[index].ephemeral
+			d.shown[index] = message
+		})
 	case request.Method == http.MethodGet && parts[0] == "channels" && len(parts) == 4 && parts[2] == "messages":
 		if message := d.messages[parts[3]]; message != nil && message.ChannelID == parts[1] {
 			return jsonResponse(http.StatusOK, message), nil
@@ -190,7 +199,8 @@ func (d *votersDiscord) show(request *http.Request, add func(shownMessage)) (*ht
 		return jsonResponse(http.StatusBadRequest, map[string]any{"code": 50035, "message": "Invalid Form Body"}), nil
 	}
 	add(body.shown())
-	return jsonResponse(http.StatusOK, map[string]any{"id": "1"}), nil
+	// A follow-up is identified by its position, so that it can be edited later.
+	return jsonResponse(http.StatusOK, map[string]any{"id": strconv.Itoa(len(d.shown) - 1)}), nil
 }
 
 func (d *votersDiscord) votersPage(answerID int, query url.Values) (*http.Response, error) {

@@ -3,6 +3,7 @@ package poll
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -300,6 +301,247 @@ func TestViewVoters_ReportsAListThatCouldNotBeShownInFull(t *testing.T) {
 	}
 
 	assertOnlyContent(t, viewVoters(t, discord, viewVotersFromMenu(discord.poll())), votersTestFailure)
+}
+
+func rawResponse(body string) *http.Response {
+	response := jsonResponse(http.StatusOK, nil)
+	response.Body = io.NopCloser(strings.NewReader(body))
+	return response
+}
+
+func TestViewVoters_NamesAVoterWhoseMemberResponseIsUnreadable(t *testing.T) {
+	for name, body := range map[string]string{"null": "null", "empty": "", "truncated": `{"nick":`, "not JSON": "<html>"} {
+		t.Run(name, func(t *testing.T) {
+			discord := newVotersDiscord("08/29 (Fri)")
+			discord.addVoter("Nickname", 1)
+			unreadable := discord.addVoter("Unreadable nickname", 1)
+			discord.users[unreadable].GlobalName = "Account name"
+			usernameOnly := discord.addVoter("Another unreadable nickname", 1)
+			discord.users[usernameOnly].GlobalName = ""
+			discord.users[usernameOnly].Username = "username_only"
+			discord.intercept = func(_, path string, _ url.Values) (*http.Response, error) {
+				if strings.HasSuffix(path, "/members/"+unreadable) || strings.HasSuffix(path, "/members/"+usernameOnly) {
+					return rawResponse(body), nil
+				}
+				return nil, nil
+			}
+
+			shown := viewVoters(t, discord, viewVotersFromMenu(discord.poll()))
+
+			if got, want := listedNames(t, shown), []string{"Account name", "Nickname", "username_only"}; !reflect.DeepEqual(got, want) {
+				t.Errorf("names = %q, want %q", got, want)
+			}
+			if want := "Voters for the poll \"Team dinner\": 3\n"; !strings.HasPrefix(shown[0].content, want) {
+				t.Errorf("content = %q, want it to start with %q", shown[0].content, want)
+			}
+		})
+	}
+}
+
+func TestViewVoters_SharesOneRateLimitAmongMemberLookups(t *testing.T) {
+	const resetAfter = 5 * time.Second
+	synctest.Test(t, func(t *testing.T) {
+		discord := newVotersDiscord("08/29 (Fri)")
+		discord.addVoter("Alice", 1)
+		discord.addVoter("Bob", 1)
+		var requestedAt []time.Time
+		discord.intercept = func(_, path string, _ url.Values) (*http.Response, error) {
+			if !isMemberPath(path) {
+				return nil, nil
+			}
+			requestedAt = append(requestedAt, time.Now())
+			response := jsonResponse(http.StatusOK, discord.members[path[strings.LastIndex(path, "/")+1:]])
+			response.Header.Set("X-RateLimit-Remaining", "0")
+			response.Header.Set("X-RateLimit-Reset-After", fmt.Sprint(resetAfter.Seconds()))
+			return response, nil
+		}
+
+		viewVoters(t, discord, viewVotersFromMenu(discord.poll()))
+
+		if len(requestedAt) != 2 || requestedAt[1].Sub(requestedAt[0]) < resetAfter {
+			t.Errorf("members were requested at %v, want the second after the limit of the first is reset", requestedAt)
+		}
+	})
+}
+
+// newCrowdedVotersDiscord has enough voters that their list takes more than three messages.
+func newCrowdedVotersDiscord() *votersDiscord {
+	discord := newVotersDiscord("08/29 (Fri)")
+	for i := range 200 {
+		discord.addVoter(fmt.Sprintf("%03d%s", i, strings.Repeat("_", 29)), 1)
+	}
+	return discord
+}
+
+func isOriginalEdit(method, path string) bool {
+	return method == http.MethodPatch && strings.HasSuffix(path, "/messages/@original")
+}
+
+func isFollowUpCreation(method, path string) bool {
+	return method == http.MethodPost && strings.HasPrefix(path, "webhooks/")
+}
+
+func isFollowUpEdit(method, path string) bool {
+	return method == http.MethodPatch && strings.HasPrefix(path, "webhooks/") && !isOriginalEdit(method, path)
+}
+
+func TestViewVoters_LeavesNoNamesWhenTheRestOfTheListCannotBeSent(t *testing.T) {
+	discord := newCrowdedVotersDiscord()
+	followUps := 0
+	discord.intercept = func(method, path string, _ url.Values) (*http.Response, error) {
+		if isFollowUpCreation(method, path) {
+			if followUps++; followUps == 3 {
+				return missingPermissionsResponse(), nil
+			}
+		}
+		return nil, nil
+	}
+
+	shown := viewVoters(t, discord, viewVotersFromMenu(discord.poll()))
+
+	if len(shown) != 3 {
+		t.Fatalf("%d messages were shown, want the first one and two follow-ups", len(shown))
+	}
+	for i, message := range shown {
+		if message.content != votersTestFailure {
+			t.Errorf("message %d = %q, want %q", i, message.content, votersTestFailure)
+		}
+	}
+}
+
+func TestViewVoters_WithdrawsWhatItCanOfAnIncompleteList(t *testing.T) {
+	tests := []struct {
+		name      string
+		intercept func(followUps int, method, path string) (*http.Response, error)
+	}{
+		{"a sent part cannot be edited", func(_ int, method, path string) (*http.Response, error) {
+			if isFollowUpEdit(method, path) && strings.HasSuffix(path, "/messages/1") {
+				return nil, errConnectionLost
+			}
+			return nil, nil
+		}},
+		{"a sent part is not returned", func(followUps int, method, path string) (*http.Response, error) {
+			if isFollowUpCreation(method, path) && followUps == 1 {
+				return rawResponse("null"), nil
+			}
+			return nil, nil
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			discord := newCrowdedVotersDiscord()
+			followUps := 0
+			discord.intercept = func(method, path string, _ url.Values) (*http.Response, error) {
+				if isFollowUpCreation(method, path) {
+					if followUps++; followUps == 3 {
+						return missingPermissionsResponse(), nil
+					}
+				}
+				return tt.intercept(followUps, method, path)
+			}
+
+			shown := viewVoters(t, discord, viewVotersFromMenu(discord.poll()))
+
+			for _, i := range []int{0, len(shown) - 1} {
+				if shown[i].content != votersTestFailure {
+					t.Errorf("message %d = %q, want %q", i, shown[i].content, votersTestFailure)
+				}
+			}
+		})
+	}
+}
+
+// assertNoRequestURLLogged runs the handler and logs its error as the bot does.
+func assertNoRequestURLLogged(t *testing.T, handle func() error) {
+	t.Helper()
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+
+	if err := handle(); err != nil {
+		log.Println(err)
+	}
+
+	if !strings.Contains(logged.String(), errConnectionLost.Error()) {
+		t.Errorf("log %q does not report the failure", logged.String())
+	}
+	for _, secret := range []string{votersTestToken, "https://"} {
+		if strings.Contains(logged.String(), secret) {
+			t.Errorf("log %q contains %q", logged.String(), secret)
+		}
+	}
+}
+
+func TestViewVoters_LogsNoInteractionToken(t *testing.T) {
+	fromMenu := func(d *votersDiscord) *discordgo.Interaction { return viewVotersFromMenu(d.poll()) }
+	failedFollowUp := false
+	followUps := 0
+	tests := []struct {
+		name        string
+		interaction func(*votersDiscord) *discordgo.Interaction
+		lost        func(method, path string) bool
+	}{
+		{"deferring the reply", fromMenu, func(method, path string) bool {
+			return method == http.MethodPost && strings.HasPrefix(path, "interactions/")
+		}},
+		{"refusing an unusable reference", func(*votersDiscord) *discordgo.Interaction {
+			return viewVotersFromSlash("not a message")
+		}, isOriginalEdit},
+		{"refusing a message without a poll", func(d *votersDiscord) *discordgo.Interaction {
+			d.poll().Poll = nil
+			return viewVotersFromMenu(d.poll())
+		}, isOriginalEdit},
+		{"reporting a failed lookup", fromMenu, func(method, path string) bool {
+			return isVotersPath(path) || isOriginalEdit(method, path)
+		}},
+		{"showing the list", fromMenu, isOriginalEdit},
+		{"sending the rest of the list", fromMenu, isFollowUpCreation},
+		{"reporting the rest as missing", fromMenu, func(method, path string) bool {
+			failedFollowUp = failedFollowUp || isFollowUpCreation(method, path)
+			return isFollowUpCreation(method, path) || failedFollowUp && isOriginalEdit(method, path)
+		}},
+		{"withdrawing a sent part", fromMenu, func(method, path string) bool {
+			if isFollowUpCreation(method, path) {
+				followUps++
+				return followUps == 2
+			}
+			return isFollowUpEdit(method, path)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			discord := newCrowdedVotersDiscord()
+			interaction := tt.interaction(discord)
+			discord.intercept = func(method, path string, _ url.Values) (*http.Response, error) {
+				if tt.lost(method, path) {
+					return nil, errConnectionLost
+				}
+				return nil, nil
+			}
+
+			assertNoRequestURLLogged(t, func() error {
+				return HandleCommand(discord.session(t), interaction, testBotUser)
+			})
+		})
+	}
+
+	t.Run("suggesting polls", func(t *testing.T) {
+		discord := newVotersDiscord("08/29 (Fri)")
+		interaction := viewVotersFromSlash("")
+		interaction.Type = discordgo.InteractionApplicationCommandAutocomplete
+		// The candidates are cached by channel, so this one is shared with no other test.
+		interaction.ChannelID = "111111111111111117"
+		discord.intercept = func(method, _ string, _ url.Values) (*http.Response, error) {
+			if method == http.MethodGet {
+				return jsonResponse(http.StatusOK, []any{}), nil
+			}
+			return nil, errConnectionLost
+		}
+
+		assertNoRequestURLLogged(t, func() error {
+			return HandleAutocomplete(discord.session(t), interaction, testBotUser)
+		})
+	})
 }
 
 func TestViewVoters_NamesVotersAsTheServerDoes(t *testing.T) {

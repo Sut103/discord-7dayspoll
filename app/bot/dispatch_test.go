@@ -347,7 +347,7 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 	deferReply := respond(discordgo.InteractionResponseDeferredChannelMessageWithSource)
 	expirePoll := expectedCall{method: http.MethodPost, url: discordgo.EndpointPollExpire(channelPlaceholder, testOpenPollID)}
 	openPollVoters := discordgo.EndpointPollAnswerVoters(channelPlaceholder, testOpenPollID, 1) + "?limit=100"
-	showNoVoters := editResponse(fmt.Sprintf("The poll %q has no voters.", testPollTitle))
+	showNoVoters := editResponse(fmt.Sprintf(testI18n.PollNoVoters, testPollTitle))
 	confirmCancellation := respondMessage(fmt.Sprintf(testI18n.PollDeleteConfirm, testPollTitle))
 
 	tests := []struct {
