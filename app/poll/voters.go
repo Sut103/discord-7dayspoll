@@ -94,13 +94,11 @@ func voterNames(ctx context.Context, session pollSession, guildID string, voters
 	names := make([]string, 0, len(voters))
 	failures := 0
 	for _, voter := range voters {
-		member, err := waitUntilDone(ctx, func() (*discordgo.Member, error) {
-			return session.GuildMember(guildID, voter.ID, discordgo.WithContext(ctx))
-		})
+		member, err := fetchMember(ctx, session, guildID, voter.ID)
 		if err != nil && !isDiscordNotFoundError(err, discordgo.ErrCodeUnknownMember) {
 			failures++
 		}
-		if err == nil && member != nil && member.Nick != "" {
+		if err == nil && member.Nick != "" {
 			names = append(names, member.Nick)
 		} else {
 			names = append(names, voter.DisplayName())
@@ -111,6 +109,25 @@ func voterNames(ctx context.Context, session pollSession, guildID string, voters
 	}
 	slices.Sort(names)
 	return names
+}
+
+// fetchMember sends the request itself because discordgo's GuildMember panics on a body it cannot
+// decode into a member.
+func fetchMember(ctx context.Context, session pollSession, guildID, userID string) (*discordgo.Member, error) {
+	body, err := waitUntilDone(ctx, func() ([]byte, error) {
+		return session.RequestWithBucketID(http.MethodGet, discordgo.EndpointGuildMember(guildID, userID), nil, discordgo.EndpointGuildMember(guildID, ""), discordgo.WithContext(ctx))
+	})
+	if err != nil {
+		return nil, err
+	}
+	var member *discordgo.Member
+	if err := json.Unmarshal(body, &member); err != nil {
+		return nil, fmt.Errorf("decode member response: %w", err)
+	}
+	if member == nil {
+		return nil, errors.New("member response is null")
+	}
+	return member, nil
 }
 
 // waitUntilDone gives up on a request once ctx is done, which the request alone would not do because
@@ -137,7 +154,7 @@ func waitUntilDone[T any](ctx context.Context, request func() (T, error)) (T, er
 	}
 }
 
-// A page is requested by the ID of the voter before it, which must not reach the log.
+// Request URLs carry voter IDs and interaction tokens, which must not reach the log.
 func withoutRequestURL(err error) error {
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
