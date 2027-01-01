@@ -197,7 +197,7 @@ func (c *candidateCache) autocomplete(session pollSession, interaction *discordg
 }
 
 func (c *candidateCache) votersAutocomplete(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
-	return c.respondWithChoices(session, interaction, botUserID, false, func(candidate, linkedEventStates) bool { return true })
+	return c.respondWithChoices(urlRedactingSession{session}, interaction, botUserID, false, func(candidate, linkedEventStates) bool { return true })
 }
 
 // An unfinished poll is cancelable without any event because canceling deletes the poll itself.

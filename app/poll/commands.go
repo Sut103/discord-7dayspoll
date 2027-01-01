@@ -116,6 +116,7 @@ func handleCommand(session pollSession, interaction *discordgo.Interaction, botU
 	}
 	reply := respondEphemeral
 	if command.defersReply {
+		session = urlRedactingSession{session}
 		if err := deferResponse(session, interaction, deferredEphemeralMessage(), "Failed to defer the command's interaction:"); err != nil {
 			return err
 		}
