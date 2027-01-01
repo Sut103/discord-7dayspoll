@@ -83,6 +83,7 @@ func TestResolveComponentKind(t *testing.T) {
 		{name: "edit event retry button", customID: "poll-retry:edit:v3:222222222222222222:0123456789abcdef0123456789abcdef01234567", wantKind: componentKindFormRetry, wantOk: true},
 		{name: "retry button of another form", customID: "poll-retry:create:", wantKind: componentKindFormRetry, wantOk: true},
 		{name: "create poll retry button", customID: "poll-retry:create:v1", wantKind: componentKindFormRetry, wantOk: true},
+		{name: "edit event button", customID: "poll-edit-open:222222222222222222", wantKind: componentKindEditEvent, wantOk: true},
 		{name: "unrelated component is not ok", customID: "other:confirm:1", wantOk: false},
 		{name: "empty custom ID is not ok", customID: "", wantOk: false},
 	}

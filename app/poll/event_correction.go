@@ -147,16 +147,14 @@ func correctLatestEvent(session pollSession, guildID, eventID string, pollMessag
 }
 
 func correctEvent(session pollSession, guildID string, event *discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, now time.Time) (*eventSetting, error) {
-	parsed, ok, err := parseVotingEventTitle(event.Name)
-	if err != nil || !ok {
+	correction, err := resolveEventCorrection(event, pollMessage, now)
+	if err != nil || correction == nil {
 		return nil, err
 	}
-	params := &discordgo.GuildScheduledEventParams{
-		Name: correctedEventName(parsed),
-	}
+	params := &discordgo.GuildScheduledEventParams{Name: correction.name}
 	var setting *eventSetting
-	if confirmedDay, ok := resolvePollConfirmedDay(pollMessage, parsed, now); ok {
-		start, end := schedule.ResolveCorrectedEventTimes(confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime, now)
+	if correction.movesEvent() {
+		start, end := schedule.ResolveCorrectedEventTimes(*correction.confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime, now)
 		// Discord rejects an event whose start is not before its end.
 		if start.Before(end) {
 			params.ScheduledStartTime = &start
@@ -164,7 +162,7 @@ func correctEvent(session pollSession, guildID string, event *discordgo.GuildSch
 			setting = &eventSetting{
 				name:  params.Name,
 				start: start,
-				i18n:  parsed.I18n,
+				i18n:  correction.i18n,
 			}
 		}
 	}
@@ -173,6 +171,37 @@ func correctEvent(session pollSession, guildID string, event *discordgo.GuildSch
 		return nil, err
 	}
 	return setting, nil
+}
+
+type eventCorrection struct {
+	name         string
+	i18n         I18n
+	confirmedDay *time.Time
+}
+
+func (c *eventCorrection) movesEvent() bool {
+	return c != nil && c.confirmedDay != nil
+}
+
+// An event without the voting prefix has already been corrected or given its final date, so it has none.
+func resolveEventCorrection(event *discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, now time.Time) (*eventCorrection, error) {
+	parsed, ok, err := parseVotingEventTitle(event.Name)
+	if err != nil || !ok {
+		return nil, err
+	}
+	correction := &eventCorrection{name: correctedEventName(parsed), i18n: parsed.I18n}
+	if confirmedDay, ok := resolvePollConfirmedDay(pollMessage, parsed, now); ok {
+		correction.confirmedDay = &confirmedDay
+	}
+	return correction, nil
+}
+
+// The correction runs only once Discord posts the poll's result, so an edit can come before it.
+func awaitedEventCorrection(event *discordgo.GuildScheduledEvent, pollMessage *discordgo.Message, now time.Time) (*eventCorrection, error) {
+	if !isFinalized(pollMessage.Poll, now) {
+		return nil, nil
+	}
+	return resolveEventCorrection(event, pollMessage, now)
 }
 
 // The event's start may have been moved during voting, so only the poll message's

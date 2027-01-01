@@ -45,14 +45,15 @@ type editFormSubmission struct {
 	input     eventEditInput
 	submitted map[string]string
 	retryID   string
+	// The Edit event button's message also comes with its form, but must stay as it is.
+	fromNotice bool
 }
 
 // A form reopened from a notice reports in a message of its own, so a failed update of the notice
 // never hides the result, and the notice is retired only once that result has been sent.
 func submitEditForm(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, form editFormSubmission, i18n I18n, now time.Time) error {
-	fromNotice := interaction.Message != nil
 	deferral := deferredEphemeralMessage()
-	if fromNotice {
+	if form.fromNotice {
 		// Deferred as an update of the retry notice so that the notice can be retired later.
 		deferral = deferredMessageUpdate()
 	}
@@ -62,7 +63,7 @@ func submitEditForm(session pollSession, interaction *discordgo.Interaction, mes
 	outcome := attemptEventEdit(session, interaction, message, botUserID, form.input, i18n, now)
 	reply, isNotice := editFormReply(outcome, form, i18n)
 
-	if !fromNotice {
+	if !form.fromNotice {
 		switch {
 		case outcome.succeeded():
 			return editSummaryResponse(session, interaction, outcome.summary)

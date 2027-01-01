@@ -26,6 +26,7 @@ func NewBot(token string) *Bot {
 const (
 	componentKindDeletePoll = "delete-poll"
 	componentKindFormRetry  = "form-retry"
+	componentKindEditEvent  = "edit-event"
 
 	modalKindEditEvent  = "edit-event"
 	modalKindCreatePoll = "create-poll"
@@ -37,6 +38,9 @@ func resolveComponentKind(customID string) (kind string, ok bool) {
 	}
 	if poll.IsFormRetryButton(customID) {
 		return componentKindFormRetry, true
+	}
+	if poll.IsEditButton(customID) {
+		return componentKindEditEvent, true
 	}
 	return "", false
 }
@@ -61,6 +65,8 @@ func handleComponent(s *discordgo.Session, i *discordgo.InteractionCreate) error
 		return poll.HandleDeleteButton(s, i.Interaction, s.State.User.ID)
 	case componentKindFormRetry:
 		return poll.HandleFormRetryButton(s, i.Interaction)
+	case componentKindEditEvent:
+		return poll.HandleEditButton(s, i.Interaction, s.State.User.ID)
 	}
 	return nil
 }

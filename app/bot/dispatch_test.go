@@ -377,16 +377,14 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 			want:        []expectedCall{respond(discordgo.InteractionResponseModal, `"custom_id":"poll-create"`)},
 		},
 		{
-			name:          "End Poll command",
-			interaction:   messageCommand("End Poll"),
-			want:          []expectedCall{deferReply, expirePoll, get(guildEvents), offerEditing},
-			usesBotUserID: true,
+			name:        "End Poll command",
+			interaction: messageCommand("End Poll"),
+			want:        []expectedCall{deferReply, expirePoll, get(guildEvents), offerEditing},
 		},
 		{
-			name:          "poll-end command",
-			interaction:   command("poll-end", pollOption),
-			want:          []expectedCall{get(openPoll), deferReply, expirePoll, get(guildEvents), offerEditing},
-			usesBotUserID: true,
+			name:        "poll-end command",
+			interaction: command("poll-end", pollOption),
+			want:        []expectedCall{get(openPoll), deferReply, expirePoll, get(guildEvents), offerEditing},
 		},
 		{
 			name:          "Cancel Event command",

@@ -17,6 +17,7 @@ type I18n struct {
 	PollEndNoPermission             string
 	PollEndFailed                   string
 	PollEndSuccess                  string
+	PollEndEditButton               string
 	PollInvalidMessage              string
 	PollTargetNotFound              string
 	PollDeleteNoPermission          string
@@ -132,6 +133,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEndNoPermission:             "Only the poll's creator or a member with Manage Messages can end it.",
 		PollEndFailed:                   "Failed to end the poll. Please try again.",
 		PollEndSuccess:                  "The poll has been ended.",
+		PollEndEditButton:               "Edit event",
 		PollInvalidMessage:              "That doesn't look like a message in this channel. Use a message link or ID from this channel.",
 		PollTargetNotFound:              "That poll message could not be found in this channel.",
 		PollDeleteNoPermission:          "Only the poll's creator can cancel its event.",
@@ -245,6 +247,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollEndNoPermission:             "投票を終了できるのは投稿者か「メッセージの管理」権限を持つメンバーのみです。",
 		PollEndFailed:                   "投票の終了に失敗しました。もう一度お試しください。",
 		PollEndSuccess:                  "投票を終了しました。",
+		PollEndEditButton:               "イベントを編集",
 		PollInvalidMessage:              "このチャンネル内のメッセージとして認識できませんでした。このチャンネルのメッセージリンクかIDを指定してください。",
 		PollTargetNotFound:              "このチャンネルでその投票メッセージを見つけられませんでした。",
 		PollDeleteNoPermission:          "イベントを中止できるのは投票の投稿者のみです。",

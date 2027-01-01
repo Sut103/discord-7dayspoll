@@ -1,6 +1,7 @@
 package poll
 
 import (
+	"7dayspoll/schedule"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,6 +25,7 @@ const (
 	editEndTimeField            = "end-time"
 	scheduleInputMaxLength      = 10
 	shownValueDigestSize        = 4
+	shownDateLayout             = "01/02"
 	clockLayout                 = "15:04"
 	labelDescriptionMaxLength   = 100
 	labelDescriptionEllipsis    = "…"
@@ -139,11 +141,14 @@ func editSlashCommand() *discordgo.ApplicationCommand {
 	}
 }
 
-// The voice channel lookup must end within its budget from the command's receipt so that the modal
-// still opens within Discord's 3-second response window, whatever time fetching the event took.
 func runEditMessageCommand(session pollSession, request commandRequest) error {
-	interaction, message, i18n, botUserID := request.interaction, request.target, request.i18n, request.botUser.ID
-	voiceCheckDeadline := request.receivedAt.Add(shownVoiceChannelTimeBudget)
+	return openEditForm(session, request.interaction, request.target, request.botUser.ID, request.i18n, request.receivedAt)
+}
+
+// The voice channel lookup must end within its budget from the interaction's receipt so that the modal
+// still opens within Discord's 3-second response window, whatever time fetching the event took.
+func openEditForm(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n, receivedAt time.Time) error {
+	voiceCheckDeadline := receivedAt.Add(shownVoiceChannelTimeBudget)
 	event, reason := editableEvent(session, interaction, message, botUserID, i18n)
 	if event == nil {
 		return respondEphemeral(session, interaction, reason)
@@ -153,8 +158,25 @@ func runEditMessageCommand(session pollSession, request commandRequest) error {
 		log.Println("Failed to load the time zone for poll-edit:", err)
 		return respondEphemeral(session, interaction, i18n.PollEditFailed)
 	}
+	// Discord may leave the results out of the message a menu command carries.
+	if hasVotingPrefix(event.Name) && isFinalized(message.Poll, receivedAt) && message.Poll.Results == nil {
+		fetched, rejected, err := refetchPollMessage(session, interaction, message.ID, i18n)
+		if rejected {
+			return err
+		}
+		message = fetched
+	}
+	correction, err := awaitedEventCorrection(event, message, receivedAt)
+	if err != nil {
+		log.Println("Failed to resolve the event's awaited correction:", err)
+		return respondEphemeral(session, interaction, i18n.PollEditFailed)
+	}
 	description, _ := splitEventDescription(event.Description, buildMessageURL(interaction.GuildID, message.ChannelID, message.ID))
 	shown := shownModalValues(description, event, location, shownVoiceChannel(session, interaction, event, voiceCheckDeadline))
+	if correction.movesEvent() {
+		start, _ := schedule.EventTimesOnDay(*correction.confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime)
+		shown[editDateField] = start.In(location).Format(shownDateLayout)
+	}
 	return session.InteractionRespond(interaction, editModalResponse(i18n, editModalCustomID(message.ID, shown), shown, voiceChannelDescription(i18n, event)))
 }
 
@@ -215,9 +237,10 @@ func handleEditModal(session pollSession, interaction *discordgo.Interaction, bo
 	submitted := map[string]string{}
 	collectModalInputs(submitted, data.Components)
 	form := editFormSubmission{
-		input:     modalEditInput(submitted, shownDigests),
-		submitted: submitted,
-		retryID:   editRetryButtonID(messageID, shownDigests),
+		input:      modalEditInput(submitted, shownDigests),
+		submitted:  submitted,
+		retryID:    editRetryButtonID(messageID, shownDigests),
+		fromNotice: interaction.Message != nil && isReopenedEditForm(data.CustomID),
 	}
 	return submitEditForm(session, interaction, message, botUserID, form, i18n, now)
 }
@@ -408,19 +431,24 @@ func attemptEventEdit(session pollSession, interaction *discordgo.Interaction, m
 		return failedEdit(i18n.PollEditFailed, i18n)
 	}
 
-	pollURL := buildMessageURL(interaction.GuildID, message.ChannelID, message.ID)
 	withLatestEvent(session, interaction.GuildID, found.ID, func(event *discordgo.GuildScheduledEvent, fetchErr error) {
 		if reason := latestEventRejection(event, fetchErr, botUserID, i18n); reason != "" {
 			outcome = failedEdit(reason, i18n)
 			return
 		}
-		outcome = applyEventEdit(session, interaction, event, pollURL, botUserID, input, i18n, now.In(location))
+		outcome = applyEventEdit(session, interaction, event, message, botUserID, input, i18n, now.In(location))
 	})
 	return outcome
 }
 
-func applyEventEdit(session pollSession, interaction *discordgo.Interaction, event *discordgo.GuildScheduledEvent, pollURL, botUserID string, input eventEditInput, i18n I18n, now time.Time) eventEditOutcome {
-	plan, reasons := planEventEdit(event, pollURL, input, i18n, now)
+func applyEventEdit(session pollSession, interaction *discordgo.Interaction, event *discordgo.GuildScheduledEvent, message *discordgo.Message, botUserID string, input eventEditInput, i18n I18n, now time.Time) eventEditOutcome {
+	correction, err := awaitedEventCorrection(event, message, now)
+	if err != nil {
+		log.Println("Failed to resolve the event's awaited correction:", err)
+		return failedEdit(i18n.PollEditFailed, i18n)
+	}
+	pollURL := buildMessageURL(interaction.GuildID, message.ChannelID, message.ID)
+	plan, reasons := planEventEdit(event, correction, pollURL, input, i18n, now)
 	if plan.voiceChannelID != "" && (input.fromForm || len(reasons) == 0) {
 		access := checkVoiceAccess(session, interaction.GuildID, plan.voiceChannelID, interaction.Member, botUserID, now)
 		if reason := voiceAccessRejection(access, plan.keepsVoiceChannel, input.fromForm, i18n); reason != "" {
@@ -466,21 +494,34 @@ type eventEditPlan struct {
 }
 
 // Every problem is listed in the order /poll-edit has always reported the first of them.
-func planEventEdit(event *discordgo.GuildScheduledEvent, pollURL string, input eventEditInput, i18n I18n, now time.Time) (eventEditPlan, []string) {
+func planEventEdit(event *discordgo.GuildScheduledEvent, correction *eventCorrection, pollURL string, input eventEditInput, i18n I18n, now time.Time) (eventEditPlan, []string) {
 	var plan eventEditPlan
 	var reasons []string
 
 	if input.schedule.specified() {
 		check := checkSchedule(event, input.schedule, now)
+		sent := check
+		dateEntered := strings.TrimSpace(input.schedule.date) != ""
+		if correction.movesEvent() && !dateEntered {
+			check = check.onConfirmedDay(*correction.confirmedDay, strings.TrimSpace(input.schedule.startTime) != "", now)
+			// Discord rejects a start in the past, even on a day the correction is about to replace.
+			if sent.startsInPast {
+				sent = check
+			}
+		}
 		if input.fromForm {
 			reasons = append(reasons, check.formReasons(i18n)...)
 		} else if err := check.err(); err != nil {
 			reasons = append(reasons, scheduleRejection(err, i18n.PollEditInvalidFormat, i18n))
 		}
 		if len(reasons) == 0 {
-			plan.params.ScheduledStartTime = &check.start
-			plan.params.ScheduledEndTime = check.end
+			plan.params.ScheduledStartTime = &sent.start
+			plan.params.ScheduledEndTime = sent.end
 			plan.newSchedule = formatSchedule(check.start, check.end)
+			// Without the voting prefix the correction leaves the event, and so the entered date, alone.
+			if correction != nil && dateEntered {
+				plan.params.Name = correction.name
+			}
 		}
 	}
 
@@ -586,7 +627,7 @@ func collectModalInputs(values map[string]string, components []discordgo.Message
 func shownModalValues(description string, event *discordgo.GuildScheduledEvent, location *time.Location, voiceChannelID string) map[string]string {
 	start, end := currentSchedule(event, location)
 	shown := map[string]string{
-		editDateField:         start.Format("01/02"),
+		editDateField:         start.Format(shownDateLayout),
 		editStartTimeField:    start.Format(clockLayout),
 		editEndTimeField:      "",
 		editVoiceChannelField: voiceChannelID,
@@ -646,6 +687,11 @@ func parseEditModalCustomID(customID string) (messageID string, shownDigests map
 		shownDigests[field] = digests[i*digestLength : (i+1)*digestLength]
 	}
 	return messageID, shownDigests, true
+}
+
+func isReopenedEditForm(customID string) bool {
+	key, current := strings.CutPrefix(customID, editCustomIDPrefix+editFormVersion)
+	return current && strings.Count(key, ":") > 1
 }
 
 func editModalInputs(i18n I18n, shown map[string]string, voiceChannelDescription string) []discordgo.MessageComponent {

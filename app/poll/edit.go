@@ -68,6 +68,23 @@ func (c scheduleCheck) err() error {
 	}
 }
 
+// Until the correction moves the event, its times are judged and reported as they will be on the
+// confirmed day. A kept start that has passed there is fine as long as the correction can delay it.
+func (c scheduleCheck) onConfirmedDay(confirmedDay time.Time, startEntered bool, now time.Time) scheduleCheck {
+	if c.startInvalid {
+		return c
+	}
+	start, end := schedule.EventTimesOnDay(confirmedDay, c.start, c.end)
+	delayedStart := schedule.ResolveEventStartTime(start, now)
+	fits := c.endInvalid || delayedStart.Before(end)
+	c.endsBeforeStart = c.endsBeforeStart || !c.endInvalid && !start.Before(end)
+	c.startsInPast = !start.After(now) && (startEntered || !fits)
+	c.start = delayedStart.In(now.Location())
+	end = end.In(now.Location())
+	c.end = &end
+	return c
+}
+
 func (c scheduleCheck) formReasons(i18n I18n) []string {
 	var reasons []string
 	for _, problem := range []struct {

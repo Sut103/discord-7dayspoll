@@ -380,6 +380,19 @@ func TestEditAfterEnd_TimesAreCheckedOnTheConfirmedDay(t *testing.T) {
 		})
 	}
 
+	t.Run("times across midnight in either time zone", func(t *testing.T) {
+		for _, changes := range []map[string]string{
+			{"start-time": "20:00", "end-time": "02:00"},
+			{"start-time": "10:00", "end-time": "20:00"},
+		} {
+			p := newEndedPoll(t)
+			p.locale = discordgo.EnglishUS
+			slash := p.editBy("/poll-edit", changes)
+			assertNotEdited(t, slash)
+			assertDeferredRejection(t, slash, GetI18n(p.locale).PollEditInvalidRange)
+		}
+	})
+
 	t.Run("malformed times", func(t *testing.T) {
 		form := newEndedPoll(t).withVotes(3).editBy("form", map[string]string{"start-time": "11:00", "end-time": "25:00"})
 		assertNotEdited(t, form)
