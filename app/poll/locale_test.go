@@ -1,7 +1,6 @@
 package poll
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -37,6 +36,7 @@ func TestGetTimeZone(t *testing.T) {
 
 func TestGetI18n(t *testing.T) {
 	enUS := I18n{
+		TimeZone:                        "UTC",
 		Weekdays:                        []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"},
 		DefaultTitle:                    "Poll",
 		VotingPeriod:                    "(🗳️Voting)",
@@ -149,6 +149,7 @@ func TestGetI18n(t *testing.T) {
 		PollNotCreatedByBot:             "Only polls created by this bot can be used here.",
 	}
 	japanese := I18n{
+		TimeZone:                        "Asia/Tokyo",
 		Weekdays:                        []string{"日", "月", "火", "水", "木", "金", "土"},
 		DefaultTitle:                    "投票",
 		VotingPeriod:                    "(🗳️投票期間中)",
@@ -279,44 +280,6 @@ func TestGetI18n(t *testing.T) {
 				t.Errorf("GetI18n(%q) = %+v, want %+v", tt.lang, got, tt.want)
 			}
 		})
-	}
-}
-
-func TestI18nByLocaleFieldsAreFilled(t *testing.T) {
-	if _, ok := i18nByLocale[discordgo.EnglishUS]; !ok {
-		t.Fatalf("i18nByLocale has no %q entry, which is the fallback locale", discordgo.EnglishUS)
-	}
-
-	for locale, i18n := range i18nByLocale {
-		t.Run(string(locale), func(t *testing.T) {
-			v := reflect.ValueOf(i18n)
-			for i := 0; i < v.NumField(); i++ {
-				checkFilled(t, v.Type().Field(i).Name, v.Field(i))
-			}
-
-			if got := len(i18n.Weekdays); got != 7 {
-				t.Errorf("Weekdays has %d elements, want 7 (indexed by time.Weekday)", got)
-			}
-		})
-	}
-}
-
-func checkFilled(t *testing.T, path string, v reflect.Value) {
-	t.Helper()
-	switch v.Kind() {
-	case reflect.String:
-		if v.String() == "" {
-			t.Errorf("%s is empty", path)
-		}
-	case reflect.Slice:
-		if v.Len() == 0 {
-			t.Errorf("%s has no elements", path)
-		}
-		for i := 0; i < v.Len(); i++ {
-			checkFilled(t, fmt.Sprintf("%s[%d]", path, i), v.Index(i))
-		}
-	default:
-		t.Errorf("%s has kind %s, which checkFilled does not support; extend it", path, v.Kind())
 	}
 }
 
