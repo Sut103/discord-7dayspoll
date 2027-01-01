@@ -132,7 +132,7 @@ git -c core.hooksPath=/dev/null -c core.fsmonitor= worktree remove --force "$dir
    - 競合が生じた場合は `git merge --abort` で中止し、AGENTS.md「3. 検収と統合」に従い取り込み済みの作業ブランチを基点とした新規 `worktree`・枝ブランチで実装ワーカーへ再委任する。委任時は `git show`・`git diff` で参照できるよう前回の検収済みSHAを参考として渡す。作業ディレクトリが変わるため、会話は新規に起動する。旧 `worktree` と旧枝ブランチは、再委任した単位の取り込み完了後に削除する
    - 取り込み後の作業ブランチのHEADで検証コマンドを実行し、成功を確認する。失敗した場合は AGENTS.md「3. 検収と統合」に従い新規 `worktree`・枝ブランチで修正を委任する
    - 取り込みと検証が完了した `worktree` と枝ブランチを、`git -c core.hooksPath=/dev/null -c core.fsmonitor= worktree remove --force "$wt"` および `git -c core.hooksPath=/dev/null -c core.fsmonitor= branch -D "<枝ブランチ>"` で削除する
-   - 全単位の統合後、全体の差分とREADME同期を AGENTS.md「3. 検収と統合」に従い確認する。`git push` は CLAUDE.md「コミットの作成者の設定」に従いリモートと参照を明示して実行する
+   - 全単位の統合後、全体の差分と文書の英日同期を AGENTS.md「3. 検収と統合」に従い確認する。`git push` は CLAUDE.md「コミットの作成者の設定」に従いリモートと参照を明示して実行する
 
 ## セルフレビュー
 

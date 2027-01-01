@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="{{ page.lang | default: 'en' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page.title | default: site.title }}</title>
+  <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
+{%- unless page.is_landing %}
+  <link rel="stylesheet" href="{{ '/assets/classic.css' | relative_url }}">
+  <script>
+(function () {
+  try {
+    if (localStorage.getItem('7dp-guide-mode') === 'classic') {
+      var r = document.documentElement;
+      r.setAttribute('data-guide-mode', 'classic');
+      document.addEventListener('DOMContentLoaded', function () {
+        setTimeout(function () {
+          if (r.getAttribute('data-guide-mode') === 'classic' && !r.hasAttribute('data-classic-ready')) {
+            r.removeAttribute('data-guide-mode');
+          }
+        }, 300);
+      });
+    }
+  } catch (e) {}
+})();
+  </script>
+{%- endunless %}
+</head>
+<body id="top">
+{%- if page.lang == 'ja' -%}
+  {%- assign skip_label = '本文へスキップ' -%}
+  {%- assign lang_nav_label = '言語切替' -%}
+  {%- assign back_to_top_label = 'ページの先頭へ' -%}
+{%- else -%}
+  {%- assign skip_label = 'Skip to content' -%}
+  {%- assign lang_nav_label = 'Language' -%}
+  {%- assign back_to_top_label = 'Back to top' -%}
+{%- endif -%}
+<a class="skip-link" href="#main-content">{{ skip_label }}</a>
+<header class="site-header">
+  <div class="site-header-inner">
+    <div class="header-left">
+      {%- if page.is_landing -%}
+      <a href="{{ '/' | relative_url }}" class="site-brand" aria-current="page">7DaysPoll</a>
+      {%- else -%}
+      <a href="#top" class="site-brand" aria-current="page">7DaysPoll</a>
+      {%- endif -%}
+    </div>
+    {%- unless page.is_landing -%}
+    <div class="header-actions">
+      <button type="button" class="classic-toggle" id="classic-toggle" aria-pressed="false" hidden></button>
+      <nav class="lang-switch" aria-label="{{ lang_nav_label }}">
+        {%- if page.lang == 'ja' -%}
+        <a href="{{ '/en/' | relative_url }}" lang="en">English</a><span class="lang-sep" aria-hidden="true">|</span><span class="lang-current" lang="ja">日本語</span>
+        {%- else -%}
+        <span class="lang-current" lang="en">English</span><span class="lang-sep" aria-hidden="true">|</span><a href="{{ '/ja/' | relative_url }}" lang="ja">日本語</a>
+        {%- endif -%}
+      </nav>
+    </div>
+    {%- endunless -%}
+  </div>
+</header>
+<main id="main-content" class="main-b{% if page.is_landing %} landing-page{% else %} guide-page{% endif %}">
+  <article class="content"{% unless page.is_landing %} data-faq-id="faq"{% endunless %}>
+{{ content }}
+    {%- unless page.is_landing -%}
+    <div class="back-to-top">
+      <a href="#top">&uarr; {{ back_to_top_label }}</a>
+    </div>
+    {%- endunless -%}
+  </article>
+</main>
+{%- unless page.is_landing -%}
+<script src="{{ '/assets/site.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/classic.js' | relative_url }}" defer></script>
+{%- endunless -%}
+</body>
+</html>

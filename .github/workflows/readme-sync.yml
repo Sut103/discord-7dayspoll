@@ -1,9 +1,15 @@
-name: README sync
+name: Docs sync
 
 on:
   pull_request:
     types: [opened, reopened, synchronize]
-    paths: [README.md, README.ja.md]
+    paths:
+      - README.md
+      - README.ja.md
+      - docs/en/index.md
+      - docs/ja/index.md
+      - DEVELOPMENT.md
+      - DEVELOPMENT.ja.md
 
 permissions:
   contents: read
@@ -16,10 +22,12 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - name: Check README sync
+      - name: Check docs sync
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           git diff --name-only "$BASE_SHA"..."$HEAD_SHA" > "$RUNNER_TEMP/changed-files.txt"
-          .github/scripts/check-readme-sync.sh README.md README.ja.md "$RUNNER_TEMP/changed-files.txt"
+          for pair in README.md:README.ja.md docs/en/index.md:docs/ja/index.md DEVELOPMENT.md:DEVELOPMENT.ja.md; do
+            .github/scripts/check-readme-sync.sh "${pair%:*}" "${pair#*:}" "$RUNNER_TEMP/changed-files.txt"
+          done
