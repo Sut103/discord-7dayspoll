@@ -52,6 +52,40 @@ func TestNativePoll_OutsideGuild_IsRejected(t *testing.T) {
 	}
 }
 
+func TestNativePoll_RejectsInvalidStartDate(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		now   time.Time
+	}{
+		{"date in Japanese", "5月15日", time.Time{}},
+		{"day not in the month", "06/31", time.Time{}},
+		{"month 13", "13/01", time.Time{}},
+		{"date with hyphens", "05-15", time.Time{}},
+		{"date with a single digit month", "6/20", time.Time{}},
+		{"date as text", "today", time.Time{}},
+		{"leap day in a common year", "02/29", time.Date(2025, time.January, 10, 10, 0, 0, 0, time.UTC)},
+		{"leap day rolling over to a common year", "02/29", time.Date(2028, time.March, 1, 10, 0, 0, 0, time.UTC)},
+	}
+	for _, locale := range []discordgo.Locale{discordgo.EnglishUS, discordgo.Japanese, discordgo.French} {
+		for _, tt := range tests {
+			t.Run(string(locale)+"/"+tt.name, func(t *testing.T) {
+				now := tt.now
+				if now.IsZero() {
+					now = pollNow(t)
+				}
+				fake := newGuildPollSession()
+
+				if err := nativePoll(fake, newGuildInteraction(locale, stringOption("start-date", tt.value)), now); err != nil {
+					t.Fatalf("nativePoll returned unexpected error: %v", err)
+				}
+
+				assertCreateRejected(t, fake, GetI18n(locale).PollCreateDateInvalid)
+			})
+		}
+	}
+}
+
 func newGuildInteraction(locale discordgo.Locale, opts ...*discordgo.ApplicationCommandInteractionDataOption) *discordgo.Interaction {
 	interaction := newInteraction(locale, opts...)
 	interaction.AppID = "app-1"
