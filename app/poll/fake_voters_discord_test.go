@@ -43,7 +43,6 @@ type votersDiscord struct {
 	// votes holds the IDs of the users who chose each answer.
 	votes map[int][]string
 
-	latency time.Duration
 	// intercept runs before a request is handled; a non-nil result or error replaces the handling.
 	intercept func(method, path string, query url.Values) (*http.Response, error)
 
@@ -102,13 +101,11 @@ func (d *votersDiscord) session(t *testing.T) *discordgo.Session {
 }
 
 func (d *votersDiscord) RoundTrip(request *http.Request) (*http.Response, error) {
+	if err := request.Context().Err(); err != nil {
+		return nil, err
+	}
 	path := strings.TrimPrefix(request.URL.Path, "/api/v"+discordgo.APIVersion+"/")
 	query := request.URL.Query()
-	select {
-	case <-time.After(d.latency):
-	case <-request.Context().Done():
-		return nil, request.Context().Err()
-	}
 	if d.intercept != nil {
 		if response, err := d.intercept(request.Method, path, query); response != nil || err != nil {
 			return response, err
