@@ -138,8 +138,8 @@ func handleCreateModal(session pollSession, interaction *discordgo.Interaction, 
 	return nil
 }
 
-// Unlike /poll, whose options Discord checks as they are typed, the form takes any text, so an
-// invalid field is rejected rather than corrected to keep a mistyped poll from being posted.
+// The form takes any text, so an invalid field is rejected rather than corrected to keep a
+// mistyped poll from being posted.
 func parseCreateForm(submitted map[string]string, i18n I18n, now time.Time) (pollSpec, []string) {
 	spec := pollSpec{title: i18n.DefaultTitle, numDays: defaultNumDays, durationDays: defaultDurationDays}
 	var rejections []string
@@ -151,13 +151,9 @@ func parseCreateForm(submitted map[string]string, i18n I18n, now time.Time) (pol
 		spec.title = title
 	}
 
-	spec.start = schedule.Midnight(now)
-	if date := strings.TrimSpace(submitted[createStartDateField]); date != "" {
-		if start, ok := parseCreateStartDate(date, now); ok {
-			spec.start = start
-		} else {
-			reject(i18n.PollCreateDateInvalid)
-		}
+	var validStart bool
+	if spec.start, validStart = parseCreateStartDate(submitted[createStartDateField], now); !validStart {
+		reject(i18n.PollCreateDateInvalid)
 	}
 
 	if days, ok := parseCreateNumber(submitted[createDaysField], minNumDays, maxNumDays, defaultNumDays); ok {
@@ -188,14 +184,21 @@ func parseCreateForm(submitted map[string]string, i18n I18n, now time.Time) (pol
 	return spec, rejections
 }
 
-// A leap day that would roll over into March is rejected instead of moving silently to another date.
+// An invalid value still yields today so that the form can validate its other fields against a
+// real date. A leap day that would roll over into March is rejected instead of moving silently to
+// another date.
 func parseCreateStartDate(value string, now time.Time) (time.Time, bool) {
+	today := schedule.Midnight(now)
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return today, true
+	}
 	if !createDatePattern.MatchString(value) {
-		return time.Time{}, false
+		return today, false
 	}
 	date, err := schedule.ParseUpcomingDate(value, now)
 	if err != nil || date.Format("01/02") != value {
-		return time.Time{}, false
+		return today, false
 	}
 	return date, true
 }

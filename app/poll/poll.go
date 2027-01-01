@@ -78,15 +78,13 @@ func parsePollOptions(interaction *discordgo.Interaction, i18n I18n, now time.Ti
 	}
 	// judgement start date
 	now = now.In(timezone)
-	start := schedule.Midnight(now)
+	startDate := ""
 	if option, ok := optMap[pollStartDateOptionName]; ok {
-		if date := strings.TrimSpace(option.StringValue()); date != "" {
-			upcoming, valid := parseCreateStartDate(date, now)
-			if !valid {
-				return nil, errInvalidStartDate
-			}
-			start = upcoming
-		}
+		startDate = option.StringValue()
+	}
+	start, valid := parseCreateStartDate(startDate, now)
+	if !valid {
+		return nil, errInvalidStartDate
 	}
 	return &pollOptions{
 		Title:   title,
