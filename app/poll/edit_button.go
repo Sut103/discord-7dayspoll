@@ -19,6 +19,7 @@ func IsEditButton(customID string) bool {
 
 func HandleEditButton(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
 	receivedAt := time.Now()
+	session = urlRedactingSession{session}
 	i18n := GetI18n(interaction.Locale)
 	messageID := strings.TrimPrefix(interaction.MessageComponentData().CustomID, editButtonCustomIDPrefix)
 	if !messageIDPattern.MatchString(messageID) {
@@ -28,5 +29,5 @@ func HandleEditButton(session pollSession, interaction *discordgo.Interaction, b
 	if rejected {
 		return err
 	}
-	return openEditForm(session, interaction, message, botUserID, i18n, receivedAt)
+	return openEditForm(session, interaction, message, true, botUserID, i18n, receivedAt)
 }

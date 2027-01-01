@@ -142,12 +142,12 @@ func editSlashCommand() *discordgo.ApplicationCommand {
 }
 
 func runEditMessageCommand(session pollSession, request commandRequest) error {
-	return openEditForm(session, request.interaction, request.target, request.botUser.ID, request.i18n, request.receivedAt)
+	return openEditForm(session, request.interaction, request.target, false, request.botUser.ID, request.i18n, request.receivedAt)
 }
 
 // The voice channel lookup must end within its budget from the interaction's receipt so that the modal
 // still opens within Discord's 3-second response window, whatever time fetching the event took.
-func openEditForm(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, botUserID string, i18n I18n, receivedAt time.Time) error {
+func openEditForm(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message, messageFetched bool, botUserID string, i18n I18n, receivedAt time.Time) error {
 	voiceCheckDeadline := receivedAt.Add(shownVoiceChannelTimeBudget)
 	event, reason := editableEvent(session, interaction, message, botUserID, i18n)
 	if event == nil {
@@ -159,7 +159,7 @@ func openEditForm(session pollSession, interaction *discordgo.Interaction, messa
 		return respondEphemeral(session, interaction, i18n.PollEditFailed)
 	}
 	// Discord may leave the results out of the message a menu command carries.
-	if hasVotingPrefix(event.Name) && isFinalized(message.Poll, receivedAt) && message.Poll.Results == nil {
+	if !messageFetched && hasVotingPrefix(event.Name) && isFinalized(message.Poll, receivedAt) && message.Poll.Results == nil {
 		fetched, rejected, err := refetchPollMessage(session, interaction, message.ID, i18n)
 		if rejected {
 			return err
