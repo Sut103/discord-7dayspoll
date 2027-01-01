@@ -8,7 +8,7 @@ import (
 )
 
 func TestBotHandler_RoutesCommandNames(t *testing.T) {
-	names := []string{"poll", "Create Poll", "End Poll", "poll-end", "Cancel Event", "poll-cancel", "Edit Event", "poll-edit"}
+	names := []string{"poll", "Create Poll", "End Poll", "poll-end", "Cancel Event", "poll-cancel", "Edit Event", "poll-edit", "View Voters", "poll-voters"}
 	for _, name := range names {
 		if len(callsFor(t, command(name))) == 0 {
 			t.Errorf("command %q is not routed", name)
@@ -17,7 +17,7 @@ func TestBotHandler_RoutesCommandNames(t *testing.T) {
 }
 
 func TestBotHandler_RoutesAutocompleteNames(t *testing.T) {
-	for _, name := range []string{"poll-end", "poll-cancel", "poll-edit"} {
+	for _, name := range []string{"poll-end", "poll-cancel", "poll-edit", "poll-voters"} {
 		if len(callsFor(t, autocomplete(name))) == 0 {
 			t.Errorf("autocomplete of %q is not routed", name)
 		}

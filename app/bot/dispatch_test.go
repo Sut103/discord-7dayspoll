@@ -74,6 +74,7 @@ func newFakeDiscord() *fakeDiscord {
 			discordgo.EndpointGuildScheduledEvents(testGuildID):                   []any{openPollEvent, endedPollEvent},
 			discordgo.EndpointGuildScheduledEvent(testGuildID, openPollEvent.ID):  openPollEvent,
 			discordgo.EndpointGuildScheduledEvent(testGuildID, endedPollEvent.ID): endedPollEvent,
+			discordgo.EndpointPollAnswerVoters(channelID, openPoll.ID, 1):         map[string]any{"users": []any{}},
 		},
 	}
 }
@@ -88,6 +89,7 @@ func pollMessage(channelID, messageID string, finalized bool) *discordgo.Message
 		},
 		Poll: &discordgo.Poll{
 			Question: discordgo.PollMedia{Text: testPollTitle},
+			Answers:  []discordgo.PollAnswer{{AnswerID: 1, Media: &discordgo.PollMedia{Text: "08/29 (Fri)"}}},
 			Results:  &discordgo.PollResults{Finalized: finalized},
 		},
 	}
@@ -344,6 +346,8 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 
 	deferReply := respond(discordgo.InteractionResponseDeferredChannelMessageWithSource)
 	expirePoll := expectedCall{method: http.MethodPost, url: discordgo.EndpointPollExpire(channelPlaceholder, testOpenPollID)}
+	openPollVoters := discordgo.EndpointPollAnswerVoters(channelPlaceholder, testOpenPollID, 1) + "?limit=100"
+	showNoVoters := editResponse(fmt.Sprintf("The poll %q has no voters.", testPollTitle))
 	confirmCancellation := respondMessage(fmt.Sprintf(testI18n.PollDeleteConfirm, testPollTitle))
 
 	tests := []struct {
@@ -398,6 +402,24 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 			name:          "poll-edit command",
 			interaction:   command("poll-edit", pollOption),
 			want:          []expectedCall{get(openPoll), deferReply, editResponse(testI18n.PollEditNothingToChange)},
+			usesBotUserID: true,
+		},
+		{
+			name:          "View Voters command",
+			interaction:   messageCommand("View Voters"),
+			want:          []expectedCall{deferReply, get(openPollVoters), showNoVoters},
+			usesBotUserID: true,
+		},
+		{
+			name:          "poll-voters command",
+			interaction:   command("poll-voters", pollOption),
+			want:          []expectedCall{deferReply, get(openPoll), get(openPollVoters), showNoVoters},
+			usesBotUserID: true,
+		},
+		{
+			name:          "poll-voters autocomplete",
+			interaction:   autocomplete("poll-voters", emptyQueryOption),
+			want:          []expectedCall{recentMessages, respondChoices(testOpenPollID, testEndedPollID, testEventlessPollID)},
 			usesBotUserID: true,
 		},
 		{
