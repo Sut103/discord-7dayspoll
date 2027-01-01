@@ -140,7 +140,7 @@ Long-press or right-click a poll message you created, choose `Apps` → `Cancel 
 | `start-time` | Event start time (`HH:MM`, e.g. `19:00`) | 00:00 |
 | `end-time` | Event end time (`HH:MM`, e.g. `21:00`) | 23:59 |
 
-If `start-date` has already passed this year, it is treated as next year. An invalid format like `05-15` doesn't show an error—it falls back to today.
+If `start-date` has already passed this year, it is treated as next year. If it isn't an existing date written as `MM/DD` (e.g. `05-15` or `06/31`), no poll is created and only you see why.
 
 ### Other commands {#manage-commands}
 

@@ -166,7 +166,9 @@ func TestParsePollOptions_StartDate(t *testing.T) {
 		{"earlier date rolls to next year", fixedNow, "06/14", utcDate(2026, time.June, 14)},
 		{"January 1st on December 31st rolls to next year", time.Date(2025, time.December, 31, 23, 59, 0, 0, time.UTC), "01/01", utcDate(2026, time.January, 1)},
 		{"December 31st on January 1st stays in the same year", time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC), "12/31", utcDate(2025, time.December, 31)},
-		{"unparseable date falls back to today", fixedNow, "not-a-date", utcDate(2025, time.June, 15)},
+		{"blank date is treated as omitted", fixedNow, "     ", utcDate(2025, time.June, 15)},
+		{"leap day before it passes", time.Date(2028, time.February, 1, 10, 0, 0, 0, time.UTC), "02/29", utcDate(2028, time.February, 29)},
+		{"leap day on the day itself", time.Date(2028, time.February, 29, 10, 0, 0, 0, time.UTC), "02/29", utcDate(2028, time.February, 29)},
 	}
 
 	for _, tt := range tests {

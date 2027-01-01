@@ -100,6 +100,9 @@ func nativePoll(session pollSession, interaction *discordgo.Interaction, now tim
 		return err
 	}
 	opts, err := parsePollOptions(interaction, i18n, now)
+	if errors.Is(err, errInvalidStartDate) {
+		return respondEphemeral(session, interaction, i18n.PollCreateDateInvalid)
+	}
 	if err != nil {
 		return err
 	}

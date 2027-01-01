@@ -43,6 +43,8 @@ func getChoices(i18n I18n, startDate time.Time, numDays int) []Choice {
 	return choices
 }
 
+var errInvalidStartDate = errors.New("invalid start date")
+
 type pollOptions struct {
 	Title   string
 	Start   time.Time
@@ -76,11 +78,13 @@ func parsePollOptions(interaction *discordgo.Interaction, i18n I18n, now time.Ti
 	}
 	// judgement start date
 	now = now.In(timezone)
-	start := schedule.Midnight(now)
-	if date, ok := optMap[pollStartDateOptionName]; ok {
-		if upcoming, err := schedule.ParseUpcomingDate(date.StringValue(), now); err == nil {
-			start = upcoming
-		}
+	startDate := ""
+	if option, ok := optMap[pollStartDateOptionName]; ok {
+		startDate = option.StringValue()
+	}
+	start, valid := parseCreateStartDate(startDate, now)
+	if !valid {
+		return nil, errInvalidStartDate
 	}
 	return &pollOptions{
 		Title:   title,
