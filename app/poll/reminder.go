@@ -148,7 +148,7 @@ func (r *pollReminders) checkPoll(ctx context.Context, guildID string, events []
 		if err != nil || pollMessage == nil {
 			return err
 		}
-		if err := r.post(ctx, ref, i18n, *pollMessage.Poll.Expiry); err != nil {
+		if err := r.post(ctx, ref, i18n, pollMessage.Poll); err != nil {
 			return err
 		}
 	}
@@ -271,14 +271,14 @@ type reminderMessage struct {
 
 // post sends the request itself because discordgo's MessageSend has no nonce. Discord returns the
 // existing message for a nonce it has just seen, which covers a restart while a post is in flight.
-func (r *pollReminders) post(ctx context.Context, ref pollMessageRef, i18n I18n, expiry time.Time) error {
-	ctx, cancel := context.WithDeadline(ctx, expiry)
+func (r *pollReminders) post(ctx context.Context, ref pollMessageRef, i18n I18n, poll *discordgo.Poll) error {
+	ctx, cancel := context.WithDeadline(ctx, *poll.Expiry)
 	defer cancel()
 
 	failIfNotExists := true
 	message := reminderMessage{
 		MessageSend: &discordgo.MessageSend{
-			Content:         fmt.Sprintf(i18n.PollReminder, discordTimestamp(expiry, "f")),
+			Content:         fmt.Sprintf(i18n.PollReminder, poll.Question.Text, discordTimestamp(*poll.Expiry, "f")),
 			AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 			Reference: &discordgo.MessageReference{
 				ChannelID:       ref.channelID,
