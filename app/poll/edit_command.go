@@ -1,7 +1,6 @@
 package poll
 
 import (
-	"7dayspoll/schedule"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -174,8 +173,8 @@ func openEditForm(session pollSession, interaction *discordgo.Interaction, messa
 	description, _ := splitEventDescription(event.Description, buildMessageURL(interaction.GuildID, message.ChannelID, message.ID))
 	shown := shownModalValues(description, event, location, shownVoiceChannel(session, interaction, event, voiceCheckDeadline))
 	if correction.movesEvent() {
-		start, _ := schedule.EventTimesOnDay(*correction.confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime)
-		shown[editDateField] = start.In(location).Format(shownDateLayout)
+		move := correction.move(event.ScheduledStartTime, event.ScheduledEndTime, receivedAt)
+		shown[editDateField] = move.undelayedStart.In(location).Format(shownDateLayout)
 	}
 	return session.InteractionRespond(interaction, editModalResponse(i18n, editModalCustomID(message.ID, shown), shown, voiceChannelDescription(i18n, event)))
 }
@@ -225,22 +224,22 @@ func HandleEditModal(session pollSession, interaction *discordgo.Interaction, bo
 func handleEditModal(session pollSession, interaction *discordgo.Interaction, botUserID string, now time.Time) error {
 	i18n := GetI18n(interaction.Locale)
 	data := interaction.ModalSubmitData()
-	messageID, shownDigests, ok := parseEditModalCustomID(data.CustomID)
+	opened, ok := parseEditModalCustomID(data.CustomID)
 	if !ok {
 		return respondEphemeral(session, interaction, i18n.PollTargetNotFound)
 	}
 	// Re-fetched because the poll and its event may have changed while the modal was open.
-	message, rejected, err := refetchPollMessage(session, interaction, messageID, i18n)
+	message, rejected, err := refetchPollMessage(session, interaction, opened.messageID, i18n)
 	if rejected {
 		return err
 	}
 	submitted := map[string]string{}
 	collectModalInputs(submitted, data.Components)
 	form := editFormSubmission{
-		input:      modalEditInput(submitted, shownDigests),
+		input:      modalEditInput(submitted, opened.shownDigests),
 		submitted:  submitted,
-		retryID:    editRetryButtonID(messageID, shownDigests),
-		fromNotice: interaction.Message != nil && isReopenedEditForm(data.CustomID),
+		retryID:    editRetryButtonID(opened.messageID, opened.shownDigests),
+		fromNotice: interaction.Message != nil && opened.reopened,
 	}
 	return submitEditForm(session, interaction, message, botUserID, form, i18n, now)
 }
@@ -503,7 +502,7 @@ func planEventEdit(event *discordgo.GuildScheduledEvent, correction *eventCorrec
 		sent := check
 		dateEntered := strings.TrimSpace(input.schedule.date) != ""
 		if correction.movesEvent() && !dateEntered {
-			check = check.onConfirmedDay(*correction.confirmedDay, strings.TrimSpace(input.schedule.startTime) != "", now)
+			check = check.afterMove(correction, strings.TrimSpace(input.schedule.startTime) != "", now)
 			// Discord rejects a start in the past, even on a day the correction is about to replace.
 			if sent.startsInPast {
 				sent = check
@@ -663,35 +662,39 @@ func editFormKey(messageID string, shownDigests map[string]string) string {
 	return editFormVersion + messageID + ":" + digests.String()
 }
 
-// Modals of an earlier layout come back as nil shown digests, so their fields are never read as
-// fields of this one. Anything after the digests only tells reopened forms apart and is ignored.
-func parseEditModalCustomID(customID string) (messageID string, shownDigests map[string]string, ok bool) {
+type editFormID struct {
+	messageID string
+	// Nil for a form of an earlier layout, so its fields are never read as fields of this one.
+	shownDigests map[string]string
+	reopened     bool
+}
+
+// Only a form reopened from a retry notice carries anything after the digests. What it carries just
+// makes the ID unique, so its presence is all that is read.
+func parseEditModalCustomID(customID string) (editFormID, bool) {
 	rest, found := strings.CutPrefix(customID, editCustomIDPrefix)
 	if !found {
-		return "", nil, false
+		return editFormID{}, false
 	}
 	rest, current := strings.CutPrefix(rest, editFormVersion)
 	messageID, digests, _ := strings.Cut(rest, ":")
-	if current {
-		digests, _, _ = strings.Cut(digests, ":")
-	}
 	if !messageIDPattern.MatchString(messageID) {
-		return "", nil, false
+		return editFormID{}, false
 	}
+	form := editFormID{messageID: messageID}
+	if !current {
+		return form, true
+	}
+	digests, _, form.reopened = strings.Cut(digests, ":")
 	digestLength := hex.EncodedLen(shownValueDigestSize)
-	if !current || len(digests) != digestLength*len(editModalShownValues) {
-		return messageID, nil, true
+	if len(digests) != digestLength*len(editModalShownValues) {
+		return form, true
 	}
-	shownDigests = map[string]string{}
+	form.shownDigests = map[string]string{}
 	for i, field := range editModalShownValues {
-		shownDigests[field] = digests[i*digestLength : (i+1)*digestLength]
+		form.shownDigests[field] = digests[i*digestLength : (i+1)*digestLength]
 	}
-	return messageID, shownDigests, true
-}
-
-func isReopenedEditForm(customID string) bool {
-	key, current := strings.CutPrefix(customID, editCustomIDPrefix+editFormVersion)
-	return current && strings.Count(key, ":") > 1
+	return form, true
 }
 
 func editModalInputs(i18n I18n, shown map[string]string, voiceChannelDescription string) []discordgo.MessageComponent {

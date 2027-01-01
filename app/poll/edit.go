@@ -68,19 +68,18 @@ func (c scheduleCheck) err() error {
 	}
 }
 
-// Until the correction moves the event, its times are judged and reported as they will be on the
-// confirmed day. A kept start that has passed there is fine as long as the correction can delay it.
-func (c scheduleCheck) onConfirmedDay(confirmedDay time.Time, startEntered bool, now time.Time) scheduleCheck {
+// Until the correction moves the event, its times are judged and reported as they will be after the
+// move. A kept start that has passed there is fine as long as the correction can delay it.
+func (c scheduleCheck) afterMove(correction *eventCorrection, startEntered bool, now time.Time) scheduleCheck {
 	if c.startInvalid {
 		return c
 	}
-	start, end := schedule.EventTimesOnDay(confirmedDay, c.start, c.end)
-	delayedStart := schedule.ResolveEventStartTime(start, now)
-	fits := c.endInvalid || delayedStart.Before(end)
-	c.endsBeforeStart = c.endsBeforeStart || !c.endInvalid && !start.Before(end)
-	c.startsInPast = !start.After(now) && (startEntered || !fits)
-	c.start = delayedStart.In(now.Location())
-	end = end.In(now.Location())
+	move := correction.move(c.start, c.end, now)
+	impossible := !c.endInvalid && !move.possible()
+	c.endsBeforeStart = c.endsBeforeStart || !c.endInvalid && !move.undelayedStart.Before(move.end)
+	c.startsInPast = !move.undelayedStart.After(now) && (startEntered || impossible)
+	c.start = move.start.In(now.Location())
+	end := move.end.In(now.Location())
 	c.end = &end
 	return c
 }

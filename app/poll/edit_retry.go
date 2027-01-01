@@ -115,9 +115,9 @@ func editFormReply(outcome eventEditOutcome, form editFormSubmission, i18n I18n)
 func reopenEditForm(session pollSession, interaction *discordgo.Interaction, key string, voiceCheckDeadline time.Time) error {
 	i18n := GetI18n(interaction.Locale)
 	key, currentNotice := strings.CutPrefix(key, editNoticeVersion)
-	messageID, shownDigests, ok := parseEditModalCustomID(editCustomIDPrefix + key)
+	opened, ok := parseEditModalCustomID(editCustomIDPrefix + key)
 	values, restored := restoreNoticeValues(interaction.Message, editNoticeSlots)
-	if !currentNotice || !ok || shownDigests == nil || !restored || !fitsEditForm(values) {
+	if !currentNotice || !ok || opened.shownDigests == nil || !restored || !fitsEditForm(values) {
 		return respondEphemeral(session, interaction, i18n.PollFormRestoreFailed)
 	}
 
@@ -128,7 +128,7 @@ func reopenEditForm(session pollSession, interaction *discordgo.Interaction, key
 			voiceDescription = i18n.PollEditVoiceChannelReselect
 		}
 	}
-	customID := editCustomIDPrefix + editFormKey(messageID, shownDigests) + ":" + reopenedFormNonce()
+	customID := editCustomIDPrefix + editFormKey(opened.messageID, opened.shownDigests) + ":" + reopenedFormNonce()
 	return session.InteractionRespond(interaction, editModalResponse(i18n, customID, values, voiceDescription))
 }
 

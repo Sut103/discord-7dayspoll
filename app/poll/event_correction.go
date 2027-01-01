@@ -154,14 +154,12 @@ func correctEvent(session pollSession, guildID string, event *discordgo.GuildSch
 	params := &discordgo.GuildScheduledEventParams{Name: correction.name}
 	var setting *eventSetting
 	if correction.movesEvent() {
-		start, end := schedule.ResolveCorrectedEventTimes(*correction.confirmedDay, event.ScheduledStartTime, event.ScheduledEndTime, now)
-		// Discord rejects an event whose start is not before its end.
-		if start.Before(end) {
-			params.ScheduledStartTime = &start
-			params.ScheduledEndTime = &end
+		if move := correction.move(event.ScheduledStartTime, event.ScheduledEndTime, now); move.possible() {
+			params.ScheduledStartTime = &move.start
+			params.ScheduledEndTime = &move.end
 			setting = &eventSetting{
 				name:  params.Name,
-				start: start,
+				start: move.start,
 				i18n:  correction.i18n,
 			}
 		}
@@ -181,6 +179,26 @@ type eventCorrection struct {
 
 func (c *eventCorrection) movesEvent() bool {
 	return c != nil && c.confirmedDay != nil
+}
+
+// eventMove is where the correction puts an event on the confirmed day.
+type eventMove struct {
+	// The start before it is delayed for having passed.
+	undelayedStart time.Time
+	start          time.Time
+	end            time.Time
+}
+
+func (c *eventCorrection) move(start time.Time, end *time.Time, now time.Time) eventMove {
+	var move eventMove
+	move.undelayedStart, _ = schedule.EventTimesOnDay(*c.confirmedDay, start, end)
+	move.start, move.end = schedule.ResolveCorrectedEventTimes(*c.confirmedDay, start, end, now)
+	return move
+}
+
+// Discord rejects an event whose start is not before its end.
+func (m eventMove) possible() bool {
+	return m.start.Before(m.end)
 }
 
 // An event without the voting prefix has already been corrected or given its final date, so it has none.
