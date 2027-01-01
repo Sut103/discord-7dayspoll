@@ -51,7 +51,9 @@ type fakeDiscord struct {
 	resources map[string]any
 	// latencies delays the responses to GET requests by endpoint.
 	latencies map[string]time.Duration
-	calls     []apiCall
+	// failures answers the GET requests to an endpoint with an error status.
+	failures map[string]int
+	calls    []apiCall
 }
 
 var lastChannelNumber atomic.Int64
@@ -125,11 +127,15 @@ func (d *fakeDiscord) RoundTrip(request *http.Request) (*http.Response, error) {
 	})
 
 	var resource any = struct{}{}
+	status := http.StatusOK
 	if request.Method == http.MethodGet {
 		endpoint, _, _ := strings.Cut(request.URL.String(), "?")
 		time.Sleep(d.latencies[endpoint])
 		if found, ok := d.resources[endpoint]; ok {
 			resource = found
+		}
+		if failure, ok := d.failures[endpoint]; ok {
+			resource, status = struct{}{}, failure
 		}
 	}
 	response, err := json.Marshal(resource)
@@ -137,7 +143,7 @@ func (d *fakeDiscord) RoundTrip(request *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	return &http.Response{
-		StatusCode: http.StatusOK,
+		StatusCode: status,
 		Header:     http.Header{},
 		Body:       io.NopCloser(bytes.NewReader(response)),
 		Request:    request,
@@ -348,6 +354,9 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 	expirePoll := expectedCall{method: http.MethodPost, url: discordgo.EndpointPollExpire(channelPlaceholder, testOpenPollID)}
 	openPollVoters := discordgo.EndpointPollAnswerVoters(channelPlaceholder, testOpenPollID, 1) + "?limit=100"
 	showNoVoters := editResponse(fmt.Sprintf(testI18n.PollNoVoters, testPollTitle))
+	offerEditing := editResponse(testI18n.PollEndSuccess)
+	offerEditing.bodyFragments = append(offerEditing.bodyFragments, fmt.Sprintf(`"custom_id":"poll-edit-open:%s"`, testOpenPollID))
+	openEditForm := respond(discordgo.InteractionResponseModal, `"custom_id":"poll-edit:`, testOpenPollID)
 	confirmCancellation := respondMessage(fmt.Sprintf(testI18n.PollDeleteConfirm, testPollTitle))
 
 	tests := []struct {
@@ -368,14 +377,16 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 			want:        []expectedCall{respond(discordgo.InteractionResponseModal, `"custom_id":"poll-create"`)},
 		},
 		{
-			name:        "End Poll command",
-			interaction: messageCommand("End Poll"),
-			want:        []expectedCall{deferReply, expirePoll, editResponse(testI18n.PollEndSuccess)},
+			name:          "End Poll command",
+			interaction:   messageCommand("End Poll"),
+			want:          []expectedCall{deferReply, expirePoll, get(guildEvents), offerEditing},
+			usesBotUserID: true,
 		},
 		{
-			name:        "poll-end command",
-			interaction: command("poll-end", pollOption),
-			want:        []expectedCall{get(openPoll), deferReply, expirePoll, editResponse(testI18n.PollEndSuccess)},
+			name:          "poll-end command",
+			interaction:   command("poll-end", pollOption),
+			want:          []expectedCall{get(openPoll), deferReply, expirePoll, get(guildEvents), offerEditing},
+			usesBotUserID: true,
 		},
 		{
 			name:          "Cancel Event command",
@@ -390,12 +401,9 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 			usesBotUserID: true,
 		},
 		{
-			name:        "Edit Event command",
-			interaction: messageCommand("Edit Event"),
-			want: []expectedCall{
-				get(guildEvents),
-				respond(discordgo.InteractionResponseModal, `"custom_id":"poll-edit:`, testOpenPollID),
-			},
+			name:          "Edit Event command",
+			interaction:   messageCommand("Edit Event"),
+			want:          []expectedCall{get(guildEvents), openEditForm},
 			usesBotUserID: true,
 		},
 		{
@@ -464,6 +472,12 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 			want:        []expectedCall{respondMessage(testI18n.PollFormRestoreFailed)},
 		},
 		{
+			name:          "edit event button",
+			interaction:   button("poll-edit-open:" + testOpenPollID),
+			want:          []expectedCall{get(openPoll), get(guildEvents), openEditForm},
+			usesBotUserID: true,
+		},
+		{
 			name:          "edit event form",
 			interaction:   modal("poll-edit:" + testOpenPollID),
 			want:          []expectedCall{get(openPoll), deferReply, editResponse(testI18n.PollEditFormOutdated)},
@@ -500,7 +514,9 @@ func TestBotHandler_CallsNoProcessForUnregisteredInteraction(t *testing.T) {
 		{"autocomplete of a message command", autocomplete("Create Poll")},
 		{"button with an unregistered custom ID", button("other:confirm:1")},
 		{"button with a form's custom ID", button("poll-create")},
+		{"button with the edit form's custom ID", button("poll-edit:" + testOpenPollID)},
 		{"form with an unregistered custom ID", modal("other:modal:1")},
+		{"form with the edit button's custom ID", modal("poll-edit-open:" + testOpenPollID)},
 		{"form with a button's custom ID", modal("poll-retry:create:v1")},
 		{"ping", namedInteraction(discordgo.InteractionPing, "poll")},
 		{"unknown interaction type", namedInteraction(discordgo.InteractionType(99), "poll")},
