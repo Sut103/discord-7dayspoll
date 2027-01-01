@@ -79,6 +79,8 @@ Long-press or right-click the poll message and choose `Apps` → `View Voters`. 
 
 Long-press or right-click the poll message and choose `Apps` → `End Poll`. The date is decided right away. You can't reopen a poll once it has ended.
 
+If you created the poll, the "The poll has been ended." message includes an `Edit event` button. Press it to go straight to [editing the event](#edit-event). The button also appears when you end the poll with the `/poll-end` command. There's no button if the event has already started or there's no event.
+
 ### Why did my poll close early? {#closed-early}
 
 A poll closes no later than the event's start time on the last date option. If you omit the start time, that's 00:00 on that day. To keep voting open longer, create a new poll with different settings:
@@ -100,7 +102,7 @@ The event stays on the last date option. Before it starts, either [edit the even
 
 ### How do I edit an event? {#edit-event}
 
-Long-press or right-click a poll message you created, choose `Apps` → `Edit Event`, update the date and time, voice channel location, or description, and submit. You can edit an event until it starts.
+Long-press or right-click a poll message you created, choose `Apps` → `Edit Event`, update the date and time, voice channel location, or description, and submit. You can edit an event until it starts. If you [end a poll early](#end-poll-early), you can also edit the event the same way with the `Edit event` button shown at that point.
 
 - To set a text location such as a restaurant name, use the [`/poll-edit` command](#manage-commands).
 - If you can't select a voice channel, ask a server admin to grant the [extra voice channel permissions](#voice-permissions).
