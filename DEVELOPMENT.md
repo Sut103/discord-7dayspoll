@@ -2,7 +2,7 @@ English | [日本語](DEVELOPMENT.ja.md)
 
 # Development & Operations Guide
 
-For an overview of the bot and how to use it, see [README.md](README.md).
+For an overview of the bot, see [README.md](README.md). For how to use it, see the [user guide](https://sut103.github.io/discord-7dayspoll/en/).
 
 ## Development Environment
 

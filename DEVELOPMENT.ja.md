@@ -2,7 +2,7 @@
 
 # 開発・運用ガイド
 
-Bot の概要や使い方は [README.ja.md](README.ja.md) を参照してください。
+Bot の概要は [README.ja.md](README.ja.md)、使い方は[ユーザーガイド](https://sut103.github.io/discord-7dayspoll/ja/)を参照してください。
 
 ## 開発環境
 

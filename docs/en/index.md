@@ -26,7 +26,7 @@ Open the [invite link](https://discord.com/api/oauth2/authorize?client_id=120004
 
 1. Long-press or right-click any message in the channel where you want to post the poll.
 2. Choose `Apps` → `Create Poll`.
-3. Fill in the title, first date option, how long the poll stays open, and other fields in the form, then submit it. Leave everything blank to use 7 days starting from today. Dates and times are in [UTC](#timezone-and-language).
+3. Fill in the title, first date option, how long the poll stays open, and other fields in the form, then submit it. Leave everything blank to use 7 days starting from today. Unless your Discord language is Japanese, dates and times are in [UTC](#timezone-and-language).
 4. Let participants know about the poll. The bot does not mention anyone.
 
 {% include create-poll-diagram.html %}
@@ -69,7 +69,7 @@ You can choose up to 7 consecutive days.
 
 ### Why are the times off, or why is the bot posting in Japanese? {#timezone-and-language}
 
-It depends on the Discord language of the person who created the poll. If it's Japanese, the bot uses Japan time and posts in Japanese. Otherwise, it uses UTC and posts in English, so enter dates and times in UTC. Discord shows event times in each viewer's local time zone. If an event's time is wrong, you can fix it by [editing the event](#edit-event).
+It depends on the Discord language of the person who created the poll. If it's Japanese, the bot uses Japan time and posts in Japanese. Otherwise, it uses UTC and posts in English, so enter dates and times in UTC. To switch, change your Discord language before creating the poll. Discord shows event times in each viewer's local time zone. If an event's time is wrong, change your language if needed, then [edit the event](#edit-event) after the poll closes.
 
 ### How do I see who voted? {#view-voters}
 
@@ -109,7 +109,7 @@ Long-press or right-click a poll message you created, choose `Apps` → `Edit Ev
 
 ### How do I cancel an event? {#cancel-event}
 
-Long-press or right-click a poll message you created, choose `Apps` → `Cancel Event`, and press `Delete`. This cannot be undone.
+Long-press or right-click a poll message you created, choose `Apps` → `Cancel Event`, and press `Delete`. This cannot be undone. The bot announces the cancellation in the channel.
 
 - Canceling while the poll is open deletes both the poll and the event.
 - Canceling after the poll has ended deletes only the event; the poll and its results remain.
