@@ -31,7 +31,7 @@ func TestRegister_OverwritesGlobalCommandsInSingleCall(t *testing.T) {
 	}
 }
 
-func TestRegister_RegistersExactlyPollCreateEndDeleteAndEditCommands(t *testing.T) {
+func TestRegister_RegistersExactlyPollCreateEndDeleteEditAndVotersCommands(t *testing.T) {
 	fake := &fakeCommandSession{}
 
 	if err := Register(fake, testAppID); err != nil {
@@ -46,7 +46,7 @@ func TestRegister_RegistersExactlyPollCreateEndDeleteAndEditCommands(t *testing.
 		got = append(got, cmd.Name)
 	}
 	sort.Strings(got)
-	want := []string{"Cancel Event", "Create Poll", "Edit Event", "End Poll", "poll", "poll-cancel", "poll-edit", "poll-end"}
+	want := []string{"Cancel Event", "Create Poll", "Edit Event", "End Poll", "View Voters", "poll", "poll-cancel", "poll-edit", "poll-end", "poll-voters"}
 	if !slices.Equal(got, want) {
 		t.Errorf("registered command names = %v, want %v", got, want)
 	}
@@ -63,7 +63,7 @@ func TestRegister_KeepsTheOrderOfCommands(t *testing.T) {
 	for _, cmd := range fake.bulkOverwriteCalls[0].commands {
 		got = append(got, cmd.Name)
 	}
-	want := []string{"poll", "Create Poll", "End Poll", "poll-end", "Cancel Event", "poll-cancel", "Edit Event", "poll-edit"}
+	want := []string{"poll", "Create Poll", "End Poll", "poll-end", "Cancel Event", "poll-cancel", "Edit Event", "poll-edit", "View Voters", "poll-voters"}
 	if !slices.Equal(got, want) {
 		t.Errorf("registered command names = %v, want %v", got, want)
 	}

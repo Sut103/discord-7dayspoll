@@ -11,6 +11,9 @@ type command struct {
 	resolveTarget func(session pollSession, interaction *discordgo.Interaction, i18n I18n) (target *discordgo.Message, failure string)
 	process       func(session pollSession, request commandRequest) error
 	autocomplete  func(session pollSession, interaction *discordgo.Interaction, botUserID string) error
+	// For a command whose lookups, including the one for its target, can outlast Discord's 3-second
+	// response window; its process must edit the deferred reply instead of responding.
+	defersReply bool
 }
 
 type commandRequest struct {
@@ -68,6 +71,19 @@ var commands = []command{
 		process:       runEditSlashCommand,
 		autocomplete:  cache.editAutocomplete,
 	},
+	{
+		definition:    votersMessageCommand(),
+		resolveTarget: targetFromMessageCommand,
+		process:       runVotersCommand,
+		defersReply:   true,
+	},
+	{
+		definition:    votersSlashCommand(),
+		resolveTarget: targetFromSlash,
+		process:       runVotersCommand,
+		autocomplete:  cache.votersAutocomplete,
+		defersReply:   true,
+	},
 }
 
 // The definitions are copied so that a caller completing them for registration leaves the list intact.
@@ -98,10 +114,18 @@ func handleCommand(session pollSession, interaction *discordgo.Interaction, botU
 	if !ok {
 		return nil
 	}
+	reply := respondEphemeral
+	if command.defersReply {
+		session = urlRedactingSession{session}
+		if err := deferResponse(session, interaction, deferredEphemeralMessage(), "Failed to defer the command's interaction:"); err != nil {
+			return err
+		}
+		reply = editResponse
+	}
 	i18n := GetI18n(interaction.Locale)
 	target, failure := command.resolveTarget(session, interaction, i18n)
 	if failure != "" {
-		return respondEphemeral(session, interaction, failure)
+		return reply(session, interaction, failure)
 	}
 	return command.process(session, commandRequest{
 		interaction: interaction,

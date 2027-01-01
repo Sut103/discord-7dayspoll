@@ -472,6 +472,28 @@ func TestAutocomplete_PollEndExcludesEndedPolls(t *testing.T) {
 	}
 }
 
+func TestAutocomplete_PollVotersOffersPollsOfAnyCreatorAndState(t *testing.T) {
+	messages, _ := eventStateFixture()
+	otherApp := creatorPollMessage("400000000000000011", "other app", testCreatorID)
+	otherApp.Author = &discordgo.User{ID: "other-app"}
+	fake := &fakePollSession{channelMessagesResult: append(messages, otherApp)}
+	interaction := guildAutocompleteInteraction("poll-voters", "bystander-1", "")
+	// The commands share one cache for the whole process, so the channel must not be used elsewhere.
+	interaction.ChannelID = "111111111111111135"
+
+	if err := HandleAutocomplete(fake, interaction, testBotUser); err != nil {
+		t.Fatalf("HandleAutocomplete returned unexpected error: %v", err)
+	}
+
+	want := []string{
+		openScheduled, openInactive, openNoEvent, endedScheduled, endedInactive,
+		endedNoEvent, openMixed, endedCompleted, endedCanceled, othersScheduled,
+	}
+	if got := choiceValues(t, fake); !reflect.DeepEqual(got, want) {
+		t.Errorf("choices = %v, want every poll of this bot %v", got, want)
+	}
+}
+
 func newEditAutocompleteInteraction(options ...*discordgo.ApplicationCommandInteractionDataOption) *discordgo.Interaction {
 	interaction := newAutocompleteInteraction("")
 	interaction.Data = discordgo.ApplicationCommandInteractionData{

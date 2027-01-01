@@ -6,6 +6,29 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
+// urlRedactingSession answers interactions like the session it wraps, but leaves the request URL,
+// which carries the interaction token, out of the errors so that they can be logged.
+type urlRedactingSession struct{ pollSession }
+
+func (s urlRedactingSession) InteractionRespond(interaction *discordgo.Interaction, resp *discordgo.InteractionResponse, options ...discordgo.RequestOption) error {
+	return withoutRequestURL(s.pollSession.InteractionRespond(interaction, resp, options...))
+}
+
+func (s urlRedactingSession) InteractionResponseEdit(interaction *discordgo.Interaction, newresp *discordgo.WebhookEdit, options ...discordgo.RequestOption) (*discordgo.Message, error) {
+	message, err := s.pollSession.InteractionResponseEdit(interaction, newresp, options...)
+	return message, withoutRequestURL(err)
+}
+
+func (s urlRedactingSession) FollowupMessageCreate(interaction *discordgo.Interaction, wait bool, data *discordgo.WebhookParams, options ...discordgo.RequestOption) (*discordgo.Message, error) {
+	message, err := s.pollSession.FollowupMessageCreate(interaction, wait, data, options...)
+	return message, withoutRequestURL(err)
+}
+
+func (s urlRedactingSession) FollowupMessageEdit(interaction *discordgo.Interaction, messageID string, data *discordgo.WebhookEdit, options ...discordgo.RequestOption) (*discordgo.Message, error) {
+	message, err := s.pollSession.FollowupMessageEdit(interaction, messageID, data, options...)
+	return message, withoutRequestURL(err)
+}
+
 func respondEphemeral(session pollSession, interaction *discordgo.Interaction, content string) error {
 	return session.InteractionRespond(interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,

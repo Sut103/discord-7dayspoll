@@ -117,7 +117,7 @@ func fetchCandidates(session pollSession, channelID, botUserID string, now time.
 
 	var candidates []candidate
 	for _, message := range messages {
-		// Another application's poll can be neither ended, deleted nor edited by this bot, so it is never a candidate.
+		// Every command acts only on this bot's own polls, so another application's poll is never a candidate.
 		if message == nil || message.Poll == nil || message.Author == nil || message.Author.ID != botUserID {
 			continue
 		}
@@ -194,6 +194,10 @@ func (c *candidateCache) autocomplete(session pollSession, interaction *discordg
 	return c.respondWithChoices(session, interaction, botUserID, false, func(candidate candidate, _ linkedEventStates) bool {
 		return !candidate.finalized
 	})
+}
+
+func (c *candidateCache) votersAutocomplete(session pollSession, interaction *discordgo.Interaction, botUserID string) error {
+	return c.respondWithChoices(urlRedactingSession{session}, interaction, botUserID, false, func(candidate, linkedEventStates) bool { return true })
 }
 
 // An unfinished poll is cancelable without any event because canceling deletes the poll itself.

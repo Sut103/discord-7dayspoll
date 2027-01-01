@@ -143,6 +143,10 @@ func TestGetI18n(t *testing.T) {
 		PollFormRestoreFailed:           "Your input could not be restored. Open the form again from the message menu.",
 		PollFormNoticeSubmitted:         "This input has been submitted.",
 		PollFormNoticeSuperseded:        "Your latest input is in the newer message.",
+		PollVoters:                      "Voters for the poll \"%s\": %d",
+		PollNoVoters:                    "The poll \"%s\" has no voters.",
+		PollVotersFailed:                "Failed to get the voters. Please try again.",
+		PollNotCreatedByBot:             "Only polls created by this bot can be used here.",
 	}
 	japanese := I18n{
 		Weekdays:                        []string{"日", "月", "火", "水", "木", "金", "土"},
@@ -251,6 +255,10 @@ func TestGetI18n(t *testing.T) {
 		PollFormRestoreFailed:           "入力内容を復元できませんでした。メッセージメニューからフォームを開き直してください。",
 		PollFormNoticeSubmitted:         "この入力内容は送信済みです。",
 		PollFormNoticeSuperseded:        "最新の入力内容は、新しいメッセージに表示しています。",
+		PollVoters:                      "投票「%s」の投票者: %d人",
+		PollNoVoters:                    "投票「%s」の投票者はいません。",
+		PollVotersFailed:                "投票者を取得できませんでした。もう一度お試しください。",
+		PollNotCreatedByBot:             "対象にできるのは、このBotが作成した投票のみです。",
 	}
 
 	tests := []struct {
