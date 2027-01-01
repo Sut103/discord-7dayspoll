@@ -381,6 +381,8 @@ func TestViewVoters_AnswersWhileTheInteractionIsValid(t *testing.T) {
 				if elapsed := shown[len(shown)-1].shownAt.Sub(start); elapsed >= interactionTokenTTL {
 					t.Errorf("answered after %v, want it before the interaction expires", elapsed)
 				}
+				// The request given up on must end within the test.
+				time.Sleep(2 * time.Hour)
 			})
 		})
 	}
