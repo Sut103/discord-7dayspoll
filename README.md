@@ -20,6 +20,7 @@ The bot can create polls with 2-7 potential dates starting from a specified date
 - Uses Discord's built-in poll feature for easy voting (multiple answers allowed)
 - Customizable poll duration (1-32 days)
 - Automatically creates a guild scheduled event linked to the poll
+- View how many members voted in a poll and who they are
 - End a poll early, before its duration is up
 - Post a reminder in the channel one day before a poll ends
 - Set the linked event's date and time to the most-voted day after the poll ends, and announce it in the channel
@@ -66,6 +67,18 @@ A field left blank, or containing only spaces, uses the default. Spaces before a
 Dates and times are interpreted in the same time zone as `/poll`: Asia/Tokyo for Japanese and UTC for every other language. The start must be before the end, including when one of them is a default, so a range that crosses midnight is not accepted.
 
 If any value is invalid, it is not replaced with a default or adjusted to fit the range, and no poll or event is created. Only you see a message that lists every invalid field at once with its reason and correct format, along with the values you submitted and a **Reopen form** button. The button reopens the form filled in with those values, so you can fix them and submit again. If the poll cannot be posted, the public message shows that it was not created, and only you get the same kind of message to submit again. The button keeps working until a submission from the reopened form posts the poll or brings a new message with the button; the earlier message's button is then disabled. If your input cannot be restored, choose **Create Poll** again.
+
+### Viewing the voters of a poll
+To see how many members voted in a poll and who they are, whether or not the poll has ended, either:
+
+- Right-click (long-press on mobile) the poll message and choose **Apps → View Voters**
+- Run `/poll-voters message:[link or ID]` — start typing and this bot's polls in the current channel are offered as suggestions, whoever created them and whether or not they have ended
+
+The list shows the poll's title, a link to the poll message, the number of voters, and the name of every voter. Only you can see it, and it never notifies anyone. Anyone who can run the command sees the same list, not only the poll's creator.
+
+A voter who chose several options is counted and listed once, and different voters with the same name are listed separately. The list reflects the votes at the time you run the command, without showing who chose which option. Voters are listed by their display name in the server; if none is set or it cannot be retrieved, for example because the voter left the server, by the display name of their account or else their username. A list too long for one message continues in further messages that only you can see. The more voters there are, the longer the list takes to appear.
+
+If the voters cannot all be retrieved, no list is shown and a message only you can see says so. Only polls created by this bot can be used, and `/poll-voters` only accepts a message in the channel you run it from.
 
 ### Ending a poll early
 A poll normally closes when its duration runs out. To close it sooner, either:
