@@ -7,6 +7,7 @@ import (
 )
 
 type I18n struct {
+	TimeZone                        string
 	Weekdays                        []string
 	DefaultTitle                    string
 	VotingPeriod                    string
@@ -121,6 +122,7 @@ type I18n struct {
 
 var i18nByLocale = map[discordgo.Locale]I18n{
 	discordgo.EnglishUS: {
+		TimeZone:                        "UTC",
 		Weekdays:                        []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"},
 		DefaultTitle:                    "Poll",
 		VotingPeriod:                    "(🗳️Voting)",
@@ -233,6 +235,7 @@ var i18nByLocale = map[discordgo.Locale]I18n{
 		PollNotCreatedByBot:             "Only polls created by this bot can be used here.",
 	},
 	discordgo.Japanese: {
+		TimeZone:                        "Asia/Tokyo",
 		Weekdays:                        []string{"日", "月", "火", "水", "木", "金", "土"},
 		DefaultTitle:                    "投票",
 		VotingPeriod:                    "(🗳️投票期間中)",
@@ -354,11 +357,8 @@ func GetI18n(lang discordgo.Locale) I18n {
 }
 
 func GetTimeZone(lang discordgo.Locale) (*time.Location, error) {
-	if lang != discordgo.Japanese {
-		return time.UTC, nil
-	}
 	// Can fail without host tzdata (e.g. a minimal self-hosted container);
 	// too environment-dependent to reproduce in tests. UTC is deliberately not
 	// substituted: it would create Japanese events 9 hours off.
-	return time.LoadLocation("Asia/Tokyo")
+	return time.LoadLocation(GetI18n(lang).TimeZone)
 }
