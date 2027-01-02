@@ -26,6 +26,8 @@ func correctEventsFromResultMessage(session pollSession, message *discordgo.Mess
 		return nil
 	}
 	ref := message.MessageReference
+	// The result message proves that the poll has ended, so failing even to fetch it is a failed attempt.
+	defer pollCorrections.begin(correctionKey{message.GuildID, pollMessageRef{ref.ChannelID, ref.MessageID}})()
 	pollMessage, err := session.ChannelMessage(ref.ChannelID, ref.MessageID)
 	if err != nil {
 		return err
@@ -92,6 +94,7 @@ func correctLinkedEventsOnce(session pollSession, guildID string, events []*disc
 	if pollMessage == nil {
 		return nil
 	}
+	defer pollCorrections.begin(correctionKey{guildID, pollMessageRef{pollMessage.ChannelID, pollMessage.ID}})()
 	matched, err := selectLinkedEvents(session, guildID, events, pollMessage, botUserID)
 	if err != nil {
 		return err

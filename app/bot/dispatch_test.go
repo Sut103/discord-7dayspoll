@@ -351,11 +351,8 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 	recentMessages := get(channelMessages + "?limit=100")
 
 	deferReply := respond(discordgo.InteractionResponseDeferredChannelMessageWithSource)
-	expirePoll := expectedCall{method: http.MethodPost, url: discordgo.EndpointPollExpire(channelPlaceholder, testOpenPollID)}
 	openPollVoters := discordgo.EndpointPollAnswerVoters(channelPlaceholder, testOpenPollID, 1) + "?limit=100"
 	showNoVoters := editResponse(fmt.Sprintf(testI18n.PollNoVoters, testPollTitle))
-	offerEditing := editResponse(testI18n.PollEndSuccess)
-	offerEditing.bodyFragments = append(offerEditing.bodyFragments, fmt.Sprintf(`"custom_id":"poll-edit-open:%s"`, testOpenPollID))
 	openEditForm := respond(discordgo.InteractionResponseModal, `"custom_id":"poll-edit:`, testOpenPollID)
 	confirmCancellation := respondMessage(fmt.Sprintf(testI18n.PollDeleteConfirm, testPollTitle))
 
@@ -375,16 +372,6 @@ func TestBotHandler_CallsProcessOfEachInteraction(t *testing.T) {
 			name:        "Create Poll command",
 			interaction: command("Create Poll"),
 			want:        []expectedCall{respond(discordgo.InteractionResponseModal, `"custom_id":"poll-create"`)},
-		},
-		{
-			name:        "End Poll command",
-			interaction: messageCommand("End Poll"),
-			want:        []expectedCall{deferReply, expirePoll, get(guildEvents), offerEditing},
-		},
-		{
-			name:        "poll-end command",
-			interaction: command("poll-end", pollOption),
-			want:        []expectedCall{get(openPoll), deferReply, expirePoll, get(guildEvents), offerEditing},
 		},
 		{
 			name:          "Cancel Event command",
@@ -553,7 +540,7 @@ func TestMessageCreateHandler_CorrectsEventsFromResultMessage(t *testing.T) {
 	handleAs := func(userID string) func(*discordgo.Session, string) {
 		return func(s *discordgo.Session, channelID string) {
 			s.State.User = &discordgo.User{ID: userID}
-			messageCreateHandler(s, &discordgo.MessageCreate{Message: pollResultMessage(channelID)})
+			messageCreateHandler(s, &discordgo.MessageCreate{Message: pollResultMessage(channelID, testEndedPollID)})
 		}
 	}
 	want := []expectedCall{
@@ -570,7 +557,7 @@ func TestMessageCreateHandler_CorrectsEventsFromResultMessage(t *testing.T) {
 func TestMessageCreateHandler_CallsNoProcessWithoutUser(t *testing.T) {
 	assertCallsNoProcess(t, func(s *discordgo.Session, channelID string) {
 		s.State.User = nil
-		messageCreateHandler(s, &discordgo.MessageCreate{Message: pollResultMessage(channelID)})
+		messageCreateHandler(s, &discordgo.MessageCreate{Message: pollResultMessage(channelID, testEndedPollID)})
 	})
 }
 
@@ -578,14 +565,14 @@ func readyEvent(user *discordgo.User) *discordgo.Ready {
 	return &discordgo.Ready{User: user, Guilds: []*discordgo.Guild{{ID: testGuildID}}}
 }
 
-func pollResultMessage(channelID string) *discordgo.Message {
+func pollResultMessage(channelID, pollID string) *discordgo.Message {
 	const messageTypePollResult = discordgo.MessageType(46)
 	return &discordgo.Message{
 		Type:             messageTypePollResult,
 		ChannelID:        channelID,
 		GuildID:          testGuildID,
 		Author:           &discordgo.User{ID: testOtherUserID},
-		MessageReference: &discordgo.MessageReference{ChannelID: channelID, MessageID: testEndedPollID},
+		MessageReference: &discordgo.MessageReference{ChannelID: channelID, MessageID: pollID},
 	}
 }
 

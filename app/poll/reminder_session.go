@@ -66,11 +66,7 @@ func attemptOnce[T any](s *reminderSession, bucket string, options []discordgo.R
 		delete(s.limitedUntil, bucket)
 	}
 
-	response, err := request(append([]discordgo.RequestOption{
-		discordgo.WithContext(s.ctx),
-		discordgo.WithRestRetries(0),
-		discordgo.WithRetryOnRatelimit(false),
-	}, options...))
+	response, err := request(append(singleAttemptOptions(s.ctx), options...))
 	var limited *discordgo.RateLimitError
 	if errors.As(err, &limited) {
 		s.limitedUntil[bucket] = time.Now().Add(limited.RetryAfter)

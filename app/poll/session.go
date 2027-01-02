@@ -1,6 +1,10 @@
 package poll
 
-import "github.com/bwmarrin/discordgo"
+import (
+	"context"
+
+	"github.com/bwmarrin/discordgo"
+)
 
 // pollSession narrows *discordgo.Session so tests can substitute a hand-written fake.
 type pollSession interface {
@@ -27,3 +31,11 @@ type pollSession interface {
 
 // compile-time check: discordgo signature drift surfaces here, not at the call site.
 var _ pollSession = (*discordgo.Session)(nil)
+
+func singleAttemptOptions(ctx context.Context) []discordgo.RequestOption {
+	return []discordgo.RequestOption{
+		discordgo.WithContext(ctx),
+		discordgo.WithRestRetries(0),
+		discordgo.WithRetryOnRatelimit(false),
+	}
+}
