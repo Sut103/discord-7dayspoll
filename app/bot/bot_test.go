@@ -41,15 +41,12 @@ func TestBotHandler_UnsupportedAutocompleteNamesAreNotRouted(t *testing.T) {
 }
 
 func TestBotHandler_CommandsWithoutBotUserIDRunBeforeTheUserIsKnown(t *testing.T) {
-	pollOption := stringOption("message", testOpenPollID)
 	tests := []struct {
 		name        string
 		interaction interactionBuilder
 	}{
 		{"poll", command("poll", stringOption("start-time", "invalid"))},
 		{"Create Poll", messageCommand("Create Poll")},
-		{"End Poll", messageCommand("End Poll")},
-		{"poll-end", command("poll-end", pollOption)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

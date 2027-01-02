@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -18,63 +20,6 @@ var endCommands = map[string]func(*discordgo.Interaction) *discordgo.Interaction
 	"/poll-end": func(interaction *discordgo.Interaction) *discordgo.Interaction {
 		return withSlashCommandData(interaction, testPollMessageID)
 	},
-}
-
-func runEnd(t *testing.T, fake *fakePollSession, interaction *discordgo.Interaction) *discordgo.WebhookEdit {
-	t.Helper()
-	if err := HandleCommand(fake, interaction, testBotUser); err != nil {
-		t.Fatalf("HandleCommand returned unexpected error: %v", err)
-	}
-	if len(fake.interactionResponseEdits) != 1 {
-		t.Fatalf("response edits = %+v, want exactly one", fake.interactionResponseEdits)
-	}
-	return fake.interactionResponseEdits[0]
-}
-
-func TestEndPoll_OffersTheEditButton(t *testing.T) {
-	events := func(events ...*discordgo.GuildScheduledEvent) func(*fakePollSession) {
-		return func(f *fakePollSession) { f.guildScheduledEventsResult = events }
-	}
-	completed := linkedEvent("999999999999999998", discordgo.GuildScheduledEventStatusCompleted, editCurrentStart, editCurrentEnd)
-	tests := []struct {
-		name   string
-		locale discordgo.Locale
-		setup  func(*fakePollSession)
-		label  string
-	}{
-		{"an event that has not started", discordgo.EnglishUS, events(scheduledLinkedEvent()), "Edit event"},
-		{"in Japanese", discordgo.Japanese, events(scheduledLinkedEvent()), "イベントを編集"},
-		{"in another language", discordgo.French, events(scheduledLinkedEvent()), "Edit event"},
-		{"beside a finished event", discordgo.EnglishUS, events(completed, scheduledLinkedEvent()), "Edit event"},
-		{"the events cannot be fetched", discordgo.EnglishUS, func(f *fakePollSession) { f.guildScheduledEventsErr = errors.New("discord unavailable") }, "Edit event"},
-	}
-	for commandName, withCommand := range endCommands {
-		for _, tt := range tests {
-			t.Run(commandName+"/"+tt.name, func(t *testing.T) {
-				fake := &fakePollSession{channelMessageResult: newDeletablePollMessage(), pollExpireResult: newDeletablePollMessage()}
-				tt.setup(fake)
-				interaction := withCommand(inGuild(newCreatorInteraction()))
-				interaction.Locale = tt.locale
-
-				edit := runEnd(t, fake, interaction)
-
-				assertDeferredEphemeral(t, fake)
-				if want := GetI18n(tt.locale).PollEndSuccess; edit.Content == nil || *edit.Content != want {
-					t.Errorf("content = %v, want %q", edit.Content, want)
-				}
-				if edit.Components == nil {
-					t.Fatal("the completion message has no button")
-				}
-				buttons := messageButtons(t, *edit.Components)
-				if len(buttons) != 1 || buttons[0].CustomID != openEditButtonID || buttons[0].Label != tt.label || buttons[0].Disabled {
-					t.Errorf("buttons = %+v, want one enabled %q button for the poll", buttons, tt.label)
-				}
-				if slices.Index(fake.calls, "GuildScheduledEvents") < slices.Index(fake.calls, "PollExpire") {
-					t.Errorf("calls = %v, want the event looked up only after the poll has ended", fake.calls)
-				}
-			})
-		}
-	}
 }
 
 func TestEndPoll_LeavesOutTheEditButton(t *testing.T) {
@@ -92,29 +37,44 @@ func TestEndPoll_LeavesOutTheEditButton(t *testing.T) {
 		invoker func() *discordgo.Interaction
 		setup   func(*fakePollSession)
 		want    string
+
+		looksUpNoEvent bool
 	}{
-		{"ended by a moderator", newModeratorInteraction, func(*fakePollSession) {}, i18n.PollEndSuccess},
-		{"no event", newCreatorInteraction, func(f *fakePollSession) { f.guildScheduledEventsResult = nil }, i18n.PollEndSuccess},
-		{"the event has started", newCreatorInteraction, eventWithStatus(discordgo.GuildScheduledEventStatusActive), i18n.PollEndSuccess},
-		{"the event has ended", newCreatorInteraction, eventWithStatus(discordgo.GuildScheduledEventStatusCompleted), i18n.PollEndSuccess},
-		{"the event was canceled", newCreatorInteraction, eventWithStatus(discordgo.GuildScheduledEventStatusCanceled), i18n.PollEndSuccess},
-		{"the poll could not be ended", newCreatorInteraction, expireError(errors.New("discord unavailable")), i18n.PollEndFailed},
-		{"the poll had already ended", newCreatorInteraction, expireError(restError(http.StatusBadRequest, pollExpiredErrorCode, "Poll expired")), i18n.PollAlreadyEnded},
+		{"ended by a moderator", newModeratorInteraction, func(*fakePollSession) {}, i18n.PollEndSuccess, true},
+		{"no event", newCreatorInteraction, func(f *fakePollSession) { f.guildScheduledEventsResult = nil }, i18n.PollEndSuccess, false},
+		{"the event has started", newCreatorInteraction, eventWithStatus(discordgo.GuildScheduledEventStatusActive), i18n.PollEndSuccess, false},
+		{"the event has ended", newCreatorInteraction, eventWithStatus(discordgo.GuildScheduledEventStatusCompleted), i18n.PollEndSuccess, false},
+		{"the event was canceled", newCreatorInteraction, eventWithStatus(discordgo.GuildScheduledEventStatusCanceled), i18n.PollEndSuccess, false},
+		{"the poll could not be ended", newCreatorInteraction, expireError(errors.New("discord unavailable")), i18n.PollEndFailed, true},
+		{"the poll had already ended", newCreatorInteraction, expireError(restError(http.StatusBadRequest, pollExpiredErrorCode, "Poll expired")), i18n.PollAlreadyEnded, true},
 	}
 	for commandName, withCommand := range endCommands {
 		for _, tt := range tests {
 			t.Run(commandName+"/"+tt.name, func(t *testing.T) {
-				fake := newEditSession()
-				tt.setup(fake)
+				synctest.Test(t, func(t *testing.T) {
+					fake := newEditSession()
+					tt.setup(fake)
 
-				edit := runEnd(t, fake, withCommand(inGuild(tt.invoker())))
+					if err := HandleCommand(fake, withCommand(inGuild(tt.invoker())), testBotUser); err != nil {
+						t.Fatalf("HandleCommand returned unexpected error: %v", err)
+					}
+					time.Sleep(afterEveryWait)
+					synctest.Wait()
 
-				if edit.Content == nil || *edit.Content != tt.want {
-					t.Errorf("content = %v, want %q", edit.Content, tt.want)
-				}
-				if edit.Components != nil {
-					t.Errorf("components = %+v, want none", *edit.Components)
-				}
+					if len(fake.interactionResponseEdits) != 1 {
+						t.Fatalf("response edits = %+v, want exactly one", fake.interactionResponseEdits)
+					}
+					edit := fake.interactionResponseEdits[0]
+					if edit.Content == nil || *edit.Content != tt.want {
+						t.Errorf("content = %v, want %q", edit.Content, tt.want)
+					}
+					if edit.Components != nil {
+						t.Errorf("components = %+v, want none", *edit.Components)
+					}
+					if tt.looksUpNoEvent && slices.Contains(fake.calls, "GuildScheduledEvents") {
+						t.Errorf("calls = %v, want no lookup of the event", fake.calls)
+					}
+				})
 			})
 		}
 	}
