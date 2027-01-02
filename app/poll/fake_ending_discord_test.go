@@ -20,9 +20,8 @@ const (
 	endingTestOtherEvent  = "555555555555555556"
 )
 
-// shownReply is an edit of the command's reply, timed from the moment the poll ended.
 type shownReply struct {
-	after           time.Duration
+	afterPollEnd    time.Duration
 	Content         *string          `json:"content"`
 	AllowedMentions *json.RawMessage `json:"allowed_mentions"`
 	Components      []struct {
@@ -30,8 +29,8 @@ type shownReply struct {
 	} `json:"components"`
 }
 
-// endingDiscord stands in for Discord at the HTTP level, so that the real discordgo session's rate
-// limit buckets and retries take part, and may be used by several handlers at once.
+// Faked at the HTTP level so that the real discordgo session's rate limit buckets and retries take
+// part in the tests.
 type endingDiscord struct {
 	mu          sync.Mutex
 	messages    map[string]*discordgo.Message
@@ -42,7 +41,6 @@ type endingDiscord struct {
 	requests    []string
 	correctedAt map[string]time.Duration
 
-	// intercept runs before a request is handled; a non-nil result or error replaces the handling.
 	intercept func(request *http.Request, path string) (*http.Response, error)
 }
 
@@ -160,7 +158,7 @@ func (d *endingDiscord) RoundTrip(request *http.Request) (*http.Response, error)
 		message.Poll.Results.Finalized = true
 		return jsonResponse(http.StatusOK, message), nil
 	case request.Method == http.MethodPatch && parts[0] == "webhooks":
-		reply := shownReply{after: time.Since(d.endedAt)}
+		reply := shownReply{afterPollEnd: time.Since(d.endedAt)}
 		if err := json.NewDecoder(request.Body).Decode(&reply); err != nil {
 			return nil, err
 		}
@@ -242,7 +240,6 @@ func (d *endingDiscord) endWith(t *testing.T, session pollSession, interaction *
 	}
 }
 
-// postResult delivers the message Discord posts for an ended poll, whose handling corrects its events.
 func (d *endingDiscord) postResult(session pollSession, guildID, pollID string) {
 	message := newPollResultMessage()
 	message.GuildID = guildID
@@ -297,8 +294,8 @@ func (d *endingDiscord) assertButtonAdded(t *testing.T, locale discordgo.Locale,
 		t.Fatalf("shown %+v, want the completion and then its button", replies)
 	}
 	added := replies[1]
-	if added.after < earliest || added.after > latest {
-		t.Errorf("button added %v after the poll ended, want it between %v and %v", added.after, earliest, latest)
+	if added.afterPollEnd < earliest || added.afterPollEnd > latest {
+		t.Errorf("button added %v after the poll ended, want it between %v and %v", added.afterPollEnd, earliest, latest)
 	}
 	if len(added.Components) != 1 || len(added.Components[0].Components) != 1 {
 		t.Fatalf("components = %+v, want one button", added.Components)

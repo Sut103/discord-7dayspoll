@@ -54,7 +54,7 @@ func TestEndPoll_AddsTheEditButtonOnceTheEventIsCorrected(t *testing.T) {
 					discord.endWith(t, session, interaction)
 					time.Sleep(5 * time.Second)
 					synctest.Wait()
-					if replies := discord.shownReplies(); len(replies) != 1 || replies[0].after != 0 {
+					if replies := discord.shownReplies(); len(replies) != 1 || replies[0].afterPollEnd != 0 {
 						t.Fatalf("shown before the correction: %+v, want the completion alone and at once", replies)
 					}
 
@@ -80,7 +80,7 @@ func TestEndPoll_ShowsTheCompletionWithoutWaitingForTheEvent(t *testing.T) {
 		time.Sleep(time.Second)
 		synctest.Wait()
 
-		if replies := discord.shownReplies(); len(replies) != 1 || replies[0].after != 0 {
+		if replies := discord.shownReplies(); len(replies) != 1 || replies[0].afterPollEnd != 0 {
 			t.Errorf("shown while the event is looked up: %+v, want the completion at once", replies)
 		}
 		time.Sleep(afterEveryWait)

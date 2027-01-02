@@ -36,8 +36,7 @@ func addEditButtonAfterCorrection(session pollSession, interaction *discordgo.In
 	}
 }
 
-// awaitEditableEvent reports whether the ended poll may have an event left to edit. The button looks
-// the event up again when pressed, so only an event known to be gone rules it out.
+// The button looks the event up again when pressed, so only an event known to be gone rules it out.
 func awaitEditableEvent(session pollSession, guildID string, message *discordgo.Message, correctionEnded <-chan struct{}, deadline time.Time) bool {
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
@@ -121,8 +120,7 @@ func endedPollEventsOf(events []*discordgo.GuildScheduledEvent, botUserID string
 	}
 }
 
-// singleAttemptSession bounds the lookups, because discordgo makes other requests to the same
-// endpoint wait for the one in progress and for its retries.
+// Discordgo makes other requests to the same endpoint wait through the retries of the one in progress.
 type singleAttemptSession struct {
 	pollSession
 	ctx context.Context

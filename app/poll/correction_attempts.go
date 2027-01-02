@@ -9,8 +9,6 @@ type correctionKey struct {
 	poll    pollMessageRef
 }
 
-// correctionAttempts tells the command that ended a poll when the poll's events have been corrected,
-// or have failed to be. An entry exists only while an attempt runs or is awaited.
 type correctionAttempts struct {
 	mu      sync.Mutex
 	entries map[correctionKey]*correctionEntry
@@ -44,7 +42,6 @@ func (a *correctionAttempts) begin(key correctionKey) (end func()) {
 	}
 }
 
-// watch returns a channel that is closed once an attempt has ended and no other is running.
 func (a *correctionAttempts) watch(key correctionKey) (ended <-chan struct{}, stop func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
