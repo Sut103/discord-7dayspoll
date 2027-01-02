@@ -10,9 +10,13 @@ import (
 )
 
 const (
-	editButtonMaxWait        = time.Minute
-	eventLookupTimeout       = 3 * time.Second
-	eventLookupRetryInterval = 10 * time.Second
+	editButtonMaxWait = time.Minute
+	// Operations that discordgo makes wait for a stalled lookup must still be answered within
+	// Discord's 3-second response window.
+	eventLookupTimeout = time.Second
+	// A lookup this short also fails when Discord is merely slow, which must not hold the button
+	// back for long once the correction is over.
+	eventLookupRetryInterval = 5 * time.Second
 )
 
 // Right after a poll ends, opening the edit form can outlast Discord's 3-second response window, so
