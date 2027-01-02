@@ -3,7 +3,6 @@ package poll
 import (
 	"errors"
 	"log"
-	"slices"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -54,7 +53,10 @@ func endPoll(session pollSession, interaction *discordgo.Interaction, message *d
 		return err
 	}
 
+	// Watched before the poll ends, since the correction can be over before PollExpire returns.
+	correctionEnded, stopWatching := pollCorrections.watch(correctionKey{interaction.GuildID, pollMessageRef{message.ChannelID, message.ID}})
 	if _, err := session.PollExpire(message.ChannelID, message.ID); err != nil {
+		stopWatching()
 		log.Println("Failed to expire poll:", err)
 		// The poll can end between the check above and this call; retrying would never help.
 		if isPollExpiredError(err) {
@@ -62,32 +64,23 @@ func endPoll(session pollSession, interaction *discordgo.Interaction, message *d
 		}
 		return editResponse(session, interaction, i18n.PollEndFailed)
 	}
-	if !offersEventEdit(session, interaction, message) {
-		return editResponse(session, interaction, i18n.PollEndSuccess)
+	deadline := time.Now().Add(editButtonMaxWait)
+	err := editResponse(session, interaction, i18n.PollEndSuccess)
+	if !endedByCreator(interaction, message) {
+		stopWatching()
+		return err
 	}
-	components := buttonRow(i18n.PollEndEditButton, editButtonCustomID(message.ID), false)
-	return editInteractionResponse(session, interaction, &discordgo.WebhookEdit{
-		Content:         &i18n.PollEndSuccess,
-		Components:      &components,
-		AllowedMentions: &discordgo.MessageAllowedMentions{},
-	})
+	go func() {
+		defer stopWatching()
+		addEditButtonAfterCorrection(session, interaction, message, i18n, correctionEnded, deadline)
+	}()
+	return err
 }
 
 // Only for a poll the bot has just ended, which Discord allows for its own polls alone, so the
-// message's author is the bot. The button looks the event up again when pressed, so it is offered
-// even when this lookup fails.
-func offersEventEdit(session pollSession, interaction *discordgo.Interaction, message *discordgo.Message) bool {
-	if message.Author == nil || !isPollCreator(interaction, message, message.Author.ID) {
-		return false
-	}
-	events, err := linkedEvents(session, interaction.GuildID, message, message.Author.ID)
-	if err != nil {
-		log.Println("Failed to fetch the ended poll's scheduled events:", err)
-		return true
-	}
-	return slices.ContainsFunc(events, func(event *discordgo.GuildScheduledEvent) bool {
-		return event.Status == discordgo.GuildScheduledEventStatusScheduled
-	})
+// message's author is the bot.
+func endedByCreator(interaction *discordgo.Interaction, message *discordgo.Message) bool {
+	return message.Author != nil && isPollCreator(interaction, message, message.Author.ID)
 }
 
 // Discord's JSON error code for an already-expired poll.
