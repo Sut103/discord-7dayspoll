@@ -128,22 +128,14 @@ type singleAttemptSession struct {
 	ctx context.Context
 }
 
-func (s singleAttemptSession) options() []discordgo.RequestOption {
-	return []discordgo.RequestOption{
-		discordgo.WithContext(s.ctx),
-		discordgo.WithRestRetries(0),
-		discordgo.WithRetryOnRatelimit(false),
-	}
-}
-
 func (s singleAttemptSession) ChannelMessage(channelID, messageID string, options ...discordgo.RequestOption) (*discordgo.Message, error) {
-	return s.pollSession.ChannelMessage(channelID, messageID, append(s.options(), options...)...)
+	return s.pollSession.ChannelMessage(channelID, messageID, append(singleAttemptOptions(s.ctx), options...)...)
 }
 
 func (s singleAttemptSession) GuildScheduledEvent(guildID, eventID string, userCount bool, options ...discordgo.RequestOption) (*discordgo.GuildScheduledEvent, error) {
-	return s.pollSession.GuildScheduledEvent(guildID, eventID, userCount, append(s.options(), options...)...)
+	return s.pollSession.GuildScheduledEvent(guildID, eventID, userCount, append(singleAttemptOptions(s.ctx), options...)...)
 }
 
 func (s singleAttemptSession) GuildScheduledEvents(guildID string, userCount bool, options ...discordgo.RequestOption) ([]*discordgo.GuildScheduledEvent, error) {
-	return s.pollSession.GuildScheduledEvents(guildID, userCount, append(s.options(), options...)...)
+	return s.pollSession.GuildScheduledEvents(guildID, userCount, append(singleAttemptOptions(s.ctx), options...)...)
 }
