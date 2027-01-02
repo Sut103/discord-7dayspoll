@@ -90,10 +90,13 @@ func (d *endingDiscord) addEvent(pollID, eventID string) {
 	d.events = append(d.events, event)
 }
 
-// linkEventsByLocation makes the poll's events found through their locations, which lets a poll
-// have several of them.
+// Only events found through their locations let a poll have several of them.
 func (d *endingDiscord) linkEventsByLocation() {
-	d.messages[testPollMessageID].InteractionMetadata.OriginalResponseMessageID = ""
+	for _, message := range d.messages {
+		if message.InteractionMetadata != nil {
+			message.InteractionMetadata.OriginalResponseMessageID = ""
+		}
+	}
 }
 
 func (d *endingDiscord) update(change func()) {
@@ -196,6 +199,29 @@ func (d *endingDiscord) RoundTrip(request *http.Request) (*http.Response, error)
 	return nil, fmt.Errorf("unexpected request %s %s", request.Method, path)
 }
 
+// queuedSession takes over the queueing discordgo does with a mutex per endpoint, because synctest
+// does not see a goroutine waiting for a mutex as waiting and would never let the time pass.
+type queuedSession struct {
+	pollSession
+	channelMessages, guildEvents chan struct{}
+}
+
+func newQueuedSession(session pollSession) queuedSession {
+	return queuedSession{pollSession: session, channelMessages: make(chan struct{}, 1), guildEvents: make(chan struct{}, 1)}
+}
+
+func (s queuedSession) ChannelMessage(channelID, messageID string, options ...discordgo.RequestOption) (*discordgo.Message, error) {
+	s.channelMessages <- struct{}{}
+	defer func() { <-s.channelMessages }()
+	return s.pollSession.ChannelMessage(channelID, messageID, options...)
+}
+
+func (s queuedSession) GuildScheduledEvents(guildID string, userCount bool, options ...discordgo.RequestOption) ([]*discordgo.GuildScheduledEvent, error) {
+	s.guildEvents <- struct{}{}
+	defer func() { <-s.guildEvents }()
+	return s.pollSession.GuildScheduledEvents(guildID, userCount, options...)
+}
+
 func endingInteraction(interaction *discordgo.Interaction) *discordgo.Interaction {
 	interaction = inGuild(interaction)
 	interaction.ID = "999999999999999999"
@@ -204,12 +230,12 @@ func endingInteraction(interaction *discordgo.Interaction) *discordgo.Interactio
 	return interaction
 }
 
-func (d *endingDiscord) end(t *testing.T, session *discordgo.Session) {
+func (d *endingDiscord) end(t *testing.T, session pollSession) {
 	t.Helper()
 	d.endWith(t, session, withSlashCommandData(endingInteraction(newCreatorInteraction()), testPollMessageID))
 }
 
-func (d *endingDiscord) endWith(t *testing.T, session *discordgo.Session, interaction *discordgo.Interaction) {
+func (d *endingDiscord) endWith(t *testing.T, session pollSession, interaction *discordgo.Interaction) {
 	t.Helper()
 	if err := HandleCommand(session, interaction, testBotUser); err != nil {
 		t.Fatalf("HandleCommand returned unexpected error: %v", err)
@@ -217,7 +243,7 @@ func (d *endingDiscord) endWith(t *testing.T, session *discordgo.Session, intera
 }
 
 // postResult delivers the message Discord posts for an ended poll, whose handling corrects its events.
-func (d *endingDiscord) postResult(session *discordgo.Session, guildID, pollID string) {
+func (d *endingDiscord) postResult(session pollSession, guildID, pollID string) {
 	message := newPollResultMessage()
 	message.GuildID = guildID
 	message.MessageReference.MessageID = pollID

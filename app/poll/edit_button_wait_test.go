@@ -310,6 +310,9 @@ func TestEndPoll_KeepsWaitingWhileTheEventsCannotBeFetched(t *testing.T) {
 	t.Run("the correction fails during the outage", func(t *testing.T) {
 		endingWithOutage(t, 15*time.Second, unchanged, 5*time.Second, 15*time.Second, 30*time.Second)
 	})
+	t.Run("the lookup fails once after the correction", func(t *testing.T) {
+		endingWithOutage(t, 6*time.Second, unchanged, 5*time.Second, 6*time.Second, 10*time.Second)
+	})
 	t.Run("no correction is needed after they recover", func(t *testing.T) {
 		needless := func(d *endingDiscord) { d.event(testEventID).Name = "Team dinner" }
 		endingWithOutage(t, 15*time.Second, needless, 0, 15*time.Second, 30*time.Second)
@@ -436,28 +439,55 @@ func TestEndPoll_WaitsForEveryRunningCorrectionOfThePoll(t *testing.T) {
 	})
 }
 
-// Discordgo makes requests to the same endpoint wait for one another, and the edit form must open
-// within 3 seconds.
-func TestEndPoll_WaitingDelaysNoOtherPoll(t *testing.T) {
-	endingTest(t, func(t *testing.T, discord *endingDiscord, session *discordgo.Session) {
-		discord.addPoll(endingTestOtherPollID, endingTestOtherEvent)
-		discord.messages[endingTestOtherPollID].Poll.Results.Finalized = true
-		discord.intercept = func(request *http.Request, path string) (*http.Response, error) {
-			if isEventLookup(request, path) && strings.HasSuffix(path, testEventID) {
-				return hang(request, time.Hour)
-			}
-			return nil, nil
-		}
-		discord.end(t, session)
-		time.Sleep(time.Second)
-		discord.postResult(session, testGuildID, endingTestOtherPollID)
-		time.Sleep(afterEveryWait)
+// Discordgo makes requests to the same endpoint wait for one another, and Discord wants an answer
+// within 3 seconds, most of which must be left to the operation that had to wait.
+func TestEndPoll_AStalledLookupHardlyDelaysAnotherPoll(t *testing.T) {
+	tests := []struct {
+		name       string
+		byLocation bool
+		stalls     func(path string) bool
+		maxDelay   time.Duration
+	}{
+		{"fetching the event", false, func(path string) bool { return strings.HasSuffix(path, "/scheduled-events/"+testEventID) }, 0},
+		{"fetching a message of the same channel", false, func(path string) bool { return strings.HasSuffix(path, "/messages/9"+testPollMessageID[1:]) }, time.Second},
+		{"fetching the events of the same server", true, func(path string) bool { return strings.HasSuffix(path, "/scheduled-events") }, time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			endingTest(t, func(t *testing.T, discord *endingDiscord, session *discordgo.Session) {
+				discord.addPoll(endingTestOtherPollID, endingTestOtherEvent)
+				discord.messages[endingTestOtherPollID].Poll.Results.Finalized = true
+				if tt.byLocation {
+					discord.linkEventsByLocation()
+				}
+				stalled := 0
+				discord.intercept = func(request *http.Request, path string) (*http.Response, error) {
+					if request.Method != http.MethodGet || !tt.stalls(path) {
+						return nil, nil
+					}
+					first := false
+					discord.update(func() { stalled++; first = stalled == 1 })
+					if first {
+						return hang(request, time.Hour)
+					}
+					return nil, nil
+				}
+				queued := newQueuedSession(session)
+				discord.end(t, queued)
+				synctest.Wait()
+				if stalled != 1 {
+					t.Fatalf("%d lookups have stalled, want 1", stalled)
+				}
+				discord.postResult(queued, testGuildID, endingTestOtherPollID)
+				time.Sleep(afterEveryWait)
 
-		discord.assertButtonAddedAt(t, time.Minute)
-		if got := discord.correctedAt[endingTestOtherEvent]; got != time.Second {
-			t.Errorf("the other poll was corrected after %v, want no delay from 1s", got)
-		}
-	})
+				discord.assertButtonAddedAt(t, time.Minute)
+				if got, corrected := discord.correctedAt[endingTestOtherEvent]; !corrected || got > tt.maxDelay {
+					t.Errorf("the other poll was corrected (%v) after %v, want at most %v", corrected, got, tt.maxDelay)
+				}
+			})
+		})
+	}
 }
 
 func TestEndPoll_LooksTheEventUpOnlyAFewTimesWhileWaiting(t *testing.T) {
